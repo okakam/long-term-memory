@@ -1,0 +1,36 @@
+# Cloudflare移行 実装計画(全体ロードマップ)
+
+> **For agentic workers:** この文書は分割計画の索引である。実装は各分割計画に従う。REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement each split plan task-by-task.
+
+**Goal:** `long-term-memory`の実行基盤を、Cloud Run/GCS/FirestoreからCloudflare Workers Free plan(Workers、Durable Objects、D1、R2、Static Assets、Cron Triggers)へ移す。認証はFirebase Authのまま維持する。
+
+**Architecture:** API・MCP・OAuthはHonoで書いたWorker1つに集め、projectごとのDurable Object(内蔵SQLite)にmetadataと検索indexを持たせる。Markdown本文はR2、共通データとtelemetryはD1に置く。UIはVite + React SPAとし、Static Assetsで配信する。
+
+**Spec:** `docs/superpowers/specs/2026-11-28-cloudflare-migration-design.md`
+
+## 分割の方針
+
+設計書の段階計画(7章)に対応させて分割する。Phase 0(PoC)の計測結果次第で、MCP処理の置き場所(設計書5.2)、検索方式、データ量に応じた移行手順が変わる。そのため、詳細計画はPhase 0だけを先に書く。Phase 1以降は、PoC結果(`docs/cloudflare-poc-results.md`)を反映してから、各フェーズの開始時に書く。
+
+| Phase | 分割計画 | 状態 | 完了条件(設計書7章) |
+|---|---|---|---|
+| 0. PoC | `docs/superpowers/plans/2026-11-28-cloudflare-poc.md` | 作成済み | データ規模、bundle size、CPU時間、FTS5 trigram、MCP stateless通信、Firebase ID token検証の結果を記録し、無料枠で成立するか判定する |
+| 1. コア移植 | `docs/superpowers/plans/YYYY-MM-DD-cloudflare-core-port.md` | PoC後に作成 | `src/lib`のドメインロジックをNode API(`node:fs`、`better-sqlite3`、`firebase-admin`)から切り離し、D1/DO/R2のstore実装で既存の単体テストが通る |
+| 2. API・MCP・認証 | `docs/superpowers/plans/YYYY-MM-DD-cloudflare-api-mcp-auth.md` | Phase 1後に作成 | Hono routes、MCP 17 tools、OAuth、web session、PAT、telemetry、source fetcher(設計書5.8)、Cron。`cloud-run-smoke.ts`相当のsmokeが`wrangler dev`で通る |
+| 3. UI | `docs/superpowers/plans/YYYY-MM-DD-cloudflare-spa.md` | Phase 2後に作成 | Vite + React SPAと読み取りAPI。全画面の手動確認 |
+| 4. staging | `docs/superpowers/plans/YYYY-MM-DD-cloudflare-staging.md` | Phase 3後に作成 | staging Workerでsmokeが通り、Codex・Claude CodeのOAuthも実機でPASS |
+| 5. 本番移行 | `docs/superpowers/plans/YYYY-MM-DD-cloudflare-cutover.md` | Phase 4後に作成 | export/import/verifyが全件一致し、新URLでsmokeがPASS。クライアントの再登録も完了 |
+| 6. 後片付け | `docs/superpowers/plans/YYYY-MM-DD-cloudflare-cleanup.md` | 切替から2週間後に作成 | GCPリソースを削除し、文書とCIが新構成に一致 |
+
+Phase 2〜3は、Phase 1のinterfaceが固まれば並行して進めてもよい。Phase 5以降は直列とする。
+
+## 全フェーズ共通の制約
+
+- Cloudflare Workers Free planだけで動かす。有料planが必須になったら作業を止め、設計書を改訂する。
+- Workerに長期有効なGCPサービスアカウント鍵を置かない。GCPへのアクセスは、ローカルでユーザーの`gcloud`認証を使って行う移行作業だけに限る。
+- 認証はFirebase Auth(Identity Platform + `functions/`のBlocking Functions)を維持する。
+- Markdown本文の唯一の正本はR2とし、DO SQLiteとD1に本文全文を永続保存しない。
+- 現行の認可境界(projectごとのmembership再評価、`__shared__`はread-only、owner専用操作、curator専用の共有昇格)を緩めない。
+- 新しいコードは`cloudflare/`配下に、`functions/`と同じく独立したpackage(`cloudflare/package.json`、`cloudflare/pnpm-lock.yaml`、`--ignore-workspace`)として置く。既存のNext.jsアプリはPhase 6で削除するまで動く状態を保ち、Cloud Runの本番deployを壊さない。
+- 文書は日本語で書く。Git Flowの`feature/*`ブランチを使い、PR経由で統合する。各フェーズで`AGENTS.md`と関連文書を更新する。
+- このリポジトリはpublicである。計測結果や設定に、project ID、email、UID、URL、トークン、記憶本文を書かない。
