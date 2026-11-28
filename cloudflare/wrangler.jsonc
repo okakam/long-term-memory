@@ -10,6 +10,8 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*", "/oauth/*", "/.well-known/*"]
   },
+  "durable_objects": { "bindings": [{ "name": "PROJECT_STORE", "class_name": "ProjectStore" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProjectStore"] }],
   "observability": { "enabled": true },
   // FIREBASE_PROJECT_IDの実値はcommitしない。ローカルは.dev.vars、deploy時は--varで渡す。
   "vars": { "FIREBASE_PROJECT_ID": "", "ALLOWED_EMAIL_DOMAIN": "okakam.net" }

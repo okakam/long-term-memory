@@ -2,6 +2,8 @@ import { Hono } from 'hono';
 
 import type { Env } from './env';
 
+export { ProjectStore } from './project-store';
+
 export const app = new Hono<{ Bindings: Env }>();
 
 const workerFirstPrefixes = ['/api/', '/oauth/', '/.well-known/'];
