@@ -1,7 +1,7 @@
 # Cloudflare移行 設計
 
 - 作成日: 2026-11-28
-- 状態: ドラフト(ユーザー承認待ち)
+- 状態: Phase 0(PoC)完了。2026-11-28にPoC結果(`docs/cloudflare-poc-results.md`)を反映した。言語はTypeScriptとする(Rust化は検討したが、ユーザー判断で不採用)
 - 置き換える正本: `docs/superpowers/specs/2026-09-19-cloud-run-firebase-gcs-firestore-design.md` のうち実行基盤・データストア部分。認証(Firebase Authentication with Identity Platform、`functions/`のBlocking Functions)は本設計でも維持する。
 
 ## 1. 目的と背景
@@ -40,14 +40,14 @@
 
 ## 3. 制約
 
-### Cloudflare Free planの制限(PoCで最新値を再確認する)
+### Cloudflare Free planの制限(2026-11-28に公式文書で確認。詳細と出典は`docs/cloudflare-poc-results.md` 6章)
 
 | 項目 | 想定する無料枠 | 設計への影響 |
 |---|---|---|
 | Workers リクエスト | 10万/日 | Static Assetsへのリクエストは課金対象外のため、UIはStatic Assetsで配信する |
 | Workers CPU時間 | 1 invocationあたり10ms | Workerは認証・routing・軽いJSON処理だけを行い、検索・reindex・書き込みはDurable Objectへ委譲する |
-| Worker script size | 圧縮後3MB | Next.js/OpenNextは使わない。MCP SDK、zod、jose、Honoの合計サイズをPoCで測る |
-| Durable Objects (SQLite backend) | Free planで利用可。リクエスト10万/日、duration 13,000 GB-s/日、storage合計5GB | projectごとに1 DOとする |
+| Worker script size | 非圧縮64MiB(2026-09に圧縮後3MBの制限は廃止)。起動時間1秒 | Next.js/OpenNextは使わない。PoCのWorker(MCP SDK、zod、jose、Hono込み)は非圧縮1.43MiB、起動50ms |
+| Durable Objects (SQLite backend) | Free planで利用可。リクエスト10万/日、duration 13,000 GB-s/日、SQL rows read 500万/日・written 10万/日、storage合計5GB、1 objectあたり1GB | projectごとに1 DOとする。現行最大projectのmetadata・indexは数MB程度 |
 | D1 | 読み取り500万行/日、書き込み10万行/日、5GB | 共通データとtelemetryを置く |
 | R2 | 10GB、Class A 100万/月、Class B 1000万/月、egress無料 | Markdown本文を置く。アカウントへの支払い方法の登録が必要な場合がある |
 | Cron Triggers | アカウントあたり5本 | TTL削除と孤立object掃除に使う |
@@ -99,7 +99,7 @@ Firebase Auth / Identity Platform + Blocking Functions (GCP、変更なし)
 
 ### 5.2 MCP処理の置き場所
 
-- 第一案: WorkerでMCP SDKのWeb標準Streamable HTTP transport(stateless)を動かし、tool実装からDO RPCを呼ぶ。
+- 第一案(PoCの結果、採用): WorkerでMCP SDKのWeb標準Streamable HTTP transport(stateless)を動かし、tool実装からDO RPCを呼ぶ。PoCのCPU時間は定常1〜3msだったが、新しいisolateの初回requestは9〜11msで上限付近だった(`docs/cloudflare-poc-results.md` 4章)。Phase 2では`McpServer`の構築とtool定義(zod→JSON Schema変換)をisolate単位でcacheし、17 toolsで再計測する。初回が恒常的に10msを超える場合は、次の代替を採る。
 - PoCでWorkerのCPU時間が10msに収まらない場合の代替: MCP JSON-RPCの処理全体を`McpRouter` DO(singleton又はUIDごと)へ移す。DOにはWorkersの10ms制限がかからない。
 - 代替案を採る場合、`McpRouter`はsingletonにせず、認証済みprincipal(UID、又はPAT/maintenance token単位)ごとに`idFromName`で分ける。これで利用者間の直列化を避ける。DOリクエストは1回のMCP呼び出しにつき最大2回(router + ProjectStore)消費するが、想定規模では10万/日に十分収まる。
 - 現行の`Mcp-Session-Id`(telemetry集計専用のUUID)は、`initialize`応答で発行してtelemetryに記録する挙動を維持する。sessionは認可に使わない。
@@ -168,7 +168,7 @@ curatorの日次実行は引き続きローカルのtimerで行い、Cloudflare 
 1. **export**(GCP側、ローカルから実行): GCSの全Markdown object、Firestoreの全collection(projects/members/memories/names/tombstones/revisions/maintenance/curation/mcpTokens/telemetryEvents。OAuth関連は対象外)をJSONLとMarkdownファイルへ書き出す。ユーザーの`gcloud`認証で実行し、SA鍵は作らない。
 2. **import**: R2へ本文をupload、D1へ共通データを投入、各`ProjectStore` DOへはWorkerのmaintenance-only import endpoint(`LTM_MAINTENANCE_TOKEN`必須、移行完了後に無効化)からpage単位で投入する。
 3. **verify**: project別の記憶件数、name一覧、content hash、tombstone、membership、PAT件数、telemetry件数を旧新で比較し、全一致で合格とする。
-4. telemetryは移行対象とする(400日保存の方針を維持)。件数が多くD1の書き込み上限(10万行/日)に当たる場合は、数日に分けて投入する。
+4. telemetryは移行対象とする(400日保存の方針を維持)。PoC時点の件数は326件で、D1の書き込み上限(10万行/日)に対して1日で投入できる。切替時点で10万行に近づいている場合だけ、数日に分けて投入する。
 
 ### 6.1 公開URLの変更(ユーザー決定)
 
@@ -204,7 +204,8 @@ Phase 5のDNS切替は、新しい`workers.dev` URLの案内に読み替える�
 
 ## 8. 開発・CI
 
-- ツール: `wrangler`(devDependency)、`@cloudflare/vitest-pool-workers`でWorkers実行環境のテストを書く。Node.js 24とpnpmは維持する。
+- ツール: `wrangler`(devDependency)、`@cloudflare/vitest-plugin`でWorkers実行環境のテストを書く。Node.js 24とpnpmは維持する。
+- `cloudflare/`は独自の`pnpm-workspace.yaml`(`allowBuilds`でesbuild・workerdを許可)を持つworkspace rootである。pnpm 11では`--ignore-workspace`を付けるとこの設定が読まれず、build scriptが拒否されて`pnpm-workspace.yaml`がplaceholderに書き換わる。`pnpm --dir cloudflare <cmd>`又は`cloudflare/`内で`--ignore-workspace`なしに実行する(`functions/`とは扱いが異なる)。
 - GitHub Actions: `main`へのmerge後、verify job → `wrangler deploy`(Cloudflare API tokenはEnvironment secret)。手動dispatchもmainだけ、同時実行禁止という現行ルールを維持する。
 - ローカル開発は`wrangler dev`(Miniflare)で、D1/R2/DOのローカル実体を使う。`AUTH_REQUIRED=0`に相当するローカル用フラグを維持する。
 - 既存の`local`ストレージモード(`LTM_STORAGE_DRIVER=local`、ファイルシステム)は廃止し、ローカルもMiniflareに一本化する(builder判断で残してもよいが、二重実装の保守コストを考えて廃止を推奨)。

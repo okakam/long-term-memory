@@ -75,8 +75,47 @@ Task 3〜5の単体テスト(`cloudflare/test/`)で確認済み。判定は5章�
 
 ## 5. 判定
 
-未記入(Task 7)。
+| 項目 | 根拠 | 判定 |
+|---|---|---|
+| データ規模 | 1章。R2・DO・D1とも無料枠の0.1%未満 | 合格 |
+| bundle size | 2章。非圧縮1.43MiB / 上限64MiB | 合格 |
+| CPU時間 | 4章。定常1〜3ms、新しいisolateの初回だけ9〜11ms | 合格(注意あり。Phase 2で17 toolsにして再計測する) |
+| FTS5 trigram | `cloudflare/test/project-store.test.ts`。日本語3文字以上の語・AND検索・2文字語で空結果・contentless_deleteを確認 | 合格 |
+| MCP stateless通信 | `cloudflare/test/mcp.test.ts`とdeploy後の実測。`nodejs_compat`なしで動く | 合格 |
+| Firebase ID token検証 | `cloudflare/test/firebase-token.test.ts`。別`aud`、期限切れ、`email_verified=false`、domain偽装を拒否 | 合格 |
+
+結論: 不合格の項目はない。設計書5.2の第一案(WorkerでMCPを処理する)のままPhase 1へ進む。
 
 ## 6. 無料枠の上限値の確認
 
-未記入(Task 7)。
+確認日: 2026-11-28。Workers Free planの値。
+
+| 製品 | 項目 | 上限 | 出典 |
+|---|---|---|---|
+| Workers | リクエスト | 10万/日(00:00 UTCにリセット。超過はError 1027) | [limits](https://developers.cloudflare.com/workers/platform/limits/) |
+| Workers | CPU時間 | 10ms/invocation | 同上 |
+| Workers | メモリ | 128MB/isolate | 同上 |
+| Workers | subrequest | 50/invocation(Cloudflare内部サービス宛は1,000) | 同上 |
+| Workers | script size | 非圧縮64MiB | 同上 |
+| Workers | 起動時間 | 1秒 | 同上 |
+| Workers | Cron Triggers | 5/account | 同上 |
+| Workers | Static Assets | 1 versionあたり20,000 files、1 file 25MiB | 同上 |
+| Workers | Workers Logs | 20万events/日、保存3日 | [pricing](https://developers.cloudflare.com/workers/platform/pricing/) |
+| Durable Objects | リクエスト | 10万/日 | 同上 |
+| Durable Objects | duration | 13,000 GB-s/日 | 同上 |
+| Durable Objects | SQL rows read / written | 500万/日 / 10万/日(deleteも書き込みに数える) | 同上 |
+| Durable Objects | storage | account合計5GB。1 objectあたりはFreeで1GB(limitsページの表は10GBだがFAQはFree 1GBと記載。低い方を採る) | [DO limits](https://developers.cloudflare.com/durable-objects/platform/limits/) |
+| D1 | rows read / written | 500万/日 / 10万/日 | [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) |
+| D1 | storage | account合計5GB、1 database 500MB、10 databases | [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) |
+| D1 | 1 invocationあたりのquery数 | 50 | 同上 |
+| D1 | query結果サイズ | 50MB(2026-11-04から適用) | 同上 |
+| R2 | storage | 10GB-month/月(Standardのみ) | [R2 pricing](https://developers.cloudflare.com/r2/pricing/) |
+| R2 | Class A / Class B操作 | 100万/月 / 1,000万/月 | 同上 |
+| R2 | egress | 無料 | 同上 |
+
+設計書3章の想定との差分:
+
+- script sizeは「圧縮後3MB」から「非圧縮64MiB」へ緩和された。
+- DOの1 objectあたりのstorageはFreeで1GB。projectごとに1 DOとする設計で、現行の最大projectはmetadataとindexで数MB程度のため問題ない。
+- Workers Logsの課金は2026-12-01からCloudflare Observabilityの料金体系へ移る(pricingページの告知)。Free planは課金されないが、上限の20万events/日は、Phase 2以降で`observability`の設定とsampling率を決めるときに確認する。
+- R2を有効にするために支払い方法の登録が必要かは、pricingページに記載がなかった。Phase 1でR2 bucketを作るときに確認する。

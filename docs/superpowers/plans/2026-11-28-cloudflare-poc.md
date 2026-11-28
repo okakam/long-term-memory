@@ -13,7 +13,7 @@
 ## 全体制約
 
 - Workers Free planの想定上限(設計書3章): 1 invocationあたりCPU 10ms、script圧縮後3MB、Workers 10万リクエスト/日、DO storage合計5GB、D1書き込み10万行/日、R2 10GB。PoCで最新値を確認し、結果文書に出典URLと確認日を書く。
-- `cloudflare/`は独立したpackageとする。依存の導入と実行は`pnpm --dir cloudflare --ignore-workspace <cmd>`で行う。ルートの`package.json`と`pnpm-lock.yaml`は、Task 1の計測scriptがルートの既存依存を使う場合でも変更しない。
+- `cloudflare/`は独立したpackageとする。依存の導入と実行は`pnpm --dir cloudflare <cmd>`で行う。(2026-11-28訂正: 当初は`--ignore-workspace`を付ける記述だったが、pnpm 11では`cloudflare/pnpm-workspace.yaml`の`allowBuilds`が読まれず失敗するため付けない。以下の手順中の`--ignore-workspace`は読み替える。)ルートの`package.json`と`pnpm-lock.yaml`は、Task 1の計測scriptがルートの既存依存を使う場合でも変更しない。
 - 依存の版は、`@modelcontextprotocol/sdk` ^1.29.0、zod ^4.4.3、TypeScript ^5、Node 24系の型をルートに揃える。wrangler、`@cloudflare/vitest-pool-workers`、vitestは互いに互換な最新安定版を選び、`cloudflare/pnpm-lock.yaml`に固定する。`@cloudflare/vitest-pool-workers`が対応するvitestの版を優先する。
 - `wrangler.jsonc`の`compatibility_date`は実装日とする。`nodejs_compat`は、MCP SDKが必要とする場合だけ有効にし、有効にした理由を結果文書に書く。
 - GCP本番データへのアクセスは、Task 1の読み取り専用計測だけとする。ユーザーの`gcloud auth application-default login`の認証で実行し、サービスアカウント鍵は作らない。

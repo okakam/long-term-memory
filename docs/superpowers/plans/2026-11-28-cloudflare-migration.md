@@ -14,7 +14,7 @@
 
 | Phase | 分割計画 | 状態 | 完了条件(設計書7章) |
 |---|---|---|---|
-| 0. PoC | `docs/superpowers/plans/2026-11-28-cloudflare-poc.md` | 作成済み | データ規模、bundle size、CPU時間、FTS5 trigram、MCP stateless通信、Firebase ID token検証の結果を記録し、無料枠で成立するか判定する |
+| 0. PoC | `docs/superpowers/plans/2026-11-28-cloudflare-poc.md` | 完了(2026-11-28。全6項目合格、結果は`docs/cloudflare-poc-results.md`) | データ規模、bundle size、CPU時間、FTS5 trigram、MCP stateless通信、Firebase ID token検証の結果を記録し、無料枠で成立するか判定する |
 | 1. コア移植 | `docs/superpowers/plans/YYYY-MM-DD-cloudflare-core-port.md` | PoC後に作成 | `src/lib`のドメインロジックをNode API(`node:fs`、`better-sqlite3`、`firebase-admin`)から切り離し、D1/DO/R2のstore実装で既存の単体テストが通る |
 | 2. API・MCP・認証 | `docs/superpowers/plans/YYYY-MM-DD-cloudflare-api-mcp-auth.md` | Phase 1後に作成 | Hono routes、MCP 17 tools、OAuth、web session、PAT、telemetry、source fetcher(設計書5.8)、Cron。`cloud-run-smoke.ts`相当のsmokeが`wrangler dev`で通る |
 | 3. UI | `docs/superpowers/plans/YYYY-MM-DD-cloudflare-spa.md` | Phase 2後に作成 | Vite + React SPAと読み取りAPI。全画面の手動確認 |
@@ -31,6 +31,6 @@ Phase 2〜3は、Phase 1のinterfaceが固まれば並行して進めてもよ�
 - 認証はFirebase Auth(Identity Platform + `functions/`のBlocking Functions)を維持する。
 - Markdown本文の唯一の正本はR2とし、DO SQLiteとD1に本文全文を永続保存しない。
 - 現行の認可境界(projectごとのmembership再評価、`__shared__`はread-only、owner専用操作、curator専用の共有昇格)を緩めない。
-- 新しいコードは`cloudflare/`配下に、`functions/`と同じく独立したpackage(`cloudflare/package.json`、`cloudflare/pnpm-lock.yaml`、`--ignore-workspace`)として置く。既存のNext.jsアプリはPhase 6で削除するまで動く状態を保ち、Cloud Runの本番deployを壊さない。
+- 新しいコードは`cloudflare/`配下に、`functions/`と同じく独立したpackage(`cloudflare/package.json`、`cloudflare/pnpm-lock.yaml`、`cloudflare/pnpm-workspace.yaml`)として置く。ただし`functions/`と違い、pnpm 11では`--ignore-workspace`を付けない(`cloudflare/pnpm-workspace.yaml`の`allowBuilds`が読まれなくなるため)。既存のNext.jsアプリはPhase 6で削除するまで動く状態を保ち、Cloud Runの本番deployを壊さない。
 - 文書は日本語で書く。Git Flowの`feature/*`ブランチを使い、PR経由で統合する。各フェーズで`AGENTS.md`と関連文書を更新する。
 - このリポジトリはpublicである。計測結果や設定に、project ID、email、UID、URL、トークン、記憶本文を書かない。
