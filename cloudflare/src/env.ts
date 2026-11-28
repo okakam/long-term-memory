@@ -5,4 +5,6 @@ export interface Env {
   PROJECT_STORE: DurableObjectNamespace<ProjectStore>;
   FIREBASE_PROJECT_ID: string;
   ALLOWED_EMAIL_DOMAIN: string;
+  /** PoC限定。"1"のときだけ`POST /api/poc/seed`を有効にする。計測後は未設定で再deployする。 */
+  ALLOW_POC_SEED?: string;
 }
