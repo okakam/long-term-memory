@@ -1,0 +1,5 @@
+# cloudflare/ はルートとは独立したpackage。このファイルがあるため、cloudflare/ 自体がworkspace rootになる。
+# wrangler(workerd)とesbuildのnative binary取得に必要なbuild scriptだけを許可する。
+allowBuilds:
+  esbuild: true
+  workerd: true

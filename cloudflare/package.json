@@ -1,0 +1,28 @@
+{
+  "name": "long-term-memory-cloudflare",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.11.0 <25"
+  },
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build": "wrangler deploy --dry-run --outdir dist"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "hono": "^4.13.23",
+    "jose": "^6.2.18",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "~1.9.2",
+    "@cloudflare/workers-types": "5.20261125.1",
+    "@types/node": "^24.19.4",
+    "typescript": "^5.9.3",
+    "vitest": "~4.1.12",
+    "wrangler": "~4.168.0"
+  }
+}
