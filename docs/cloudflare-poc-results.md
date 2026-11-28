@@ -6,7 +6,27 @@
 
 ## 1. データ規模
 
-未計測(Task 1)。ユーザーの`gcloud auth application-default login`が必要。
+計測日: 2026-11-28。`scripts/cloudflare/measure-production-data.ts`を、ユーザーのapplication-default credentialで読み取り専用に実行した(サービスアカウント鍵は使っていない)。
+
+| 項目 | 合計 | project別の最大 |
+|---|---|---|
+| project数(`__shared__`を含む) | 4 | - |
+| memories | 72 | 28 |
+| tombstones | 69 | - |
+| revisions | 0 | - |
+| Markdown object数 | 72 | - |
+| Markdown合計サイズ | 116,601 bytes(約114KiB) | 44,309 bytes |
+| telemetryEvents | 326 | - |
+| mcpTokens(PAT) | 7 | - |
+| members | 4 | - |
+
+無料枠に対する比率:
+
+- R2(10GB): Markdown本文は約0.001%。
+- DO storage(合計5GB): DOに置くのはmetadata・index・FTSだけで、本文の正本はR2にある。72件分のmetadata・indexは高々数MBで、0.1%未満と見積もる。
+- D1書き込み(10万行/日): 移行時に投入する行数は、telemetry 326行、PAT 7行、membership 4行などで、合計1,000行未満である。telemetryは1日で投入できる(数日に分ける必要はない)。
+
+判定: **合格**(R2・DO・D1の各無料枠の50%未満という基準を大きく下回る)。
 
 ## 2. bundle size
 
