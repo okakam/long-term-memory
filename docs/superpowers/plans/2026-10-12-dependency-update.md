@@ -78,6 +78,14 @@ Functionsの直接依存は既存範囲内の解決済み最新版だったた�
 - ホストにCompose pluginがなかったため、一時ディレクトリへ公式Compose v5.6.0を導入し、`docker --config /tmp/ltm-docker-cli compose -f .devcontainer/compose.yaml config --quiet`: 成功。
 - Docker imageビルド・コンテナhealth確認・本番Cloud Run/Firebase smokeは未実行。前者は既存GitHub Actionsの回帰ゲート、後者は外部資格情報が必要な本番受入ゲートとする。
 
+## 2026-12-20 Next.js 16.4.6 セキュリティ更新
+
+`NODE_ENV=production pnpm build`が既知脆弱性の通知で停止した。`pnpm audit --prod`でNext.js `<=16.4.4`のmoderate advisory 7件を確認した(GHSA-mfr8-8qww-v76h・GHSA-vc7v-qv4w-wrv8・GHSA-rhh4-g77r-r9qj・GHSA-vvgp-ww4w-46vf: `use cache`・Cache Componentsのcache漏えい・汚染、GHSA-7qx7-33qx-rqx2: Image OptimizationのSVG拒否回避、GHSA-f3mh-rxg3-f5g2: HttpOnly cookieの内部header経由の露出、GHSA-pc58-hwjq-p385: self-hostedでのcross-client response injection)。修正版のうち16.4系の最新である`next`・`eslint-config-next` 16.4.6へ固定指定を更新した。React/React DOMは19.3.0を維持する(16.4.6のpeer範囲`^19.0.0`に含まれる)。
+
+- 更新後の`pnpm audit --prod`にNext.jsのadvisoryは残っていない。間接依存(websocket-driver、cross-spawn、hono、zod等)のadvisoryは別途扱う。
+- 全テスト(121ファイル・435テスト)、`pnpm lint`、`tsc --noEmit`、`NODE_ENV=production pnpm build`: 成功。buildは1回目で通り、脆弱性通知は出なくなった。
+- Docker imageの`/api/health`確認とCloud Run smokeは既存CI・deploy後の受入ゲートで確認する。
+
 ## 2026-10-25 Next.js 16.4.1 セキュリティ更新
 
 `NODE_ENV=production pnpm build`が既知脆弱性の通知で停止し、`pnpm audit --prod`でNext.js `>=16.0.0 <=16.4.0`のcritical advisory（GHSA-2464-fhr4-w9xw: SVG使用時のImage Optimization API RCE、GHSA-673q-mjm6-r5xr: `use cache`のtyped array RCE）とhigh（Server ActionsのDoS）を確認した。修正版の`next`・`eslint-config-next` 16.4.1へ固定指定を更新した。React/React DOMは19.3.0を維持する。更新後の`pnpm audit --prod`にNext.jsのadvisoryは残っていない（間接依存の別advisoryは別途扱う）。
