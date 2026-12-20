@@ -64,6 +64,13 @@ export interface HttpDeps {
   sessions: WebSessionPort;
   users: UserDirectoryPort;
   memory(principal: WebPrincipal): MemoryServicePort;
+  /**
+   * project作成(`authStore.createProject`)のあとに、記憶store側のprojectを用意する。
+   * WorkerはProjectStore DOの`ensureProject`(D1とDOは別のstore)。失敗してもproject作成は成功とし、
+   * `DoMemoryRouter`が最初の書き込みでD1のownerから補う。
+   * Cloud Runは認証storeと記憶のmetadataが同じ(Firestoreのproject文書、localはSQLite)なので持たない。
+   */
+  provisionProject?(projectId: string, ownerUserId: string): Promise<void>;
   telemetry: TelemetryStoreLike;
   firebaseWebConfig(): FirebaseWebConfig;
   /** 現在時刻(ISO 8601)。 */

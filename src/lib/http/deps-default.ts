@@ -19,6 +19,8 @@ import type { HttpDeps, UserDirectoryPort, WebSessionPort } from './deps';
 /**
  * methodを呼んだ時点で`open()`のstoreへ委譲する。requestがstoreを使うまで開かず、
  * test用の差し替え(`set*StoreForTests`、`vi.mock`)にも呼び出し時に従う。
+ * どのproperty名にも関数を返すので、省略可能なmethod(`close?`等)も存在するように見える。
+ * handlerはmethodの有無で分岐せず、必須methodだけを呼ぶ(storeにないmethodは呼び出し時に`TypeError`)。
  */
 function lazyStore<T extends object>(open: () => Promise<T>): T {
   return new Proxy({} as T, {

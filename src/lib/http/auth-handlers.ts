@@ -5,7 +5,8 @@ import { ForbiddenFirebaseError } from '@/lib/auth/firebase-errors';
 import { createPat, listPats, revokePat } from '@/lib/auth/pat-core';
 import { SESSION_COOKIE_NAME } from '@/lib/auth/session-cookie';
 
-import type { HttpDeps, WebPrincipal } from './deps';
+import type { HttpDeps } from './deps';
+import { requirePrincipal } from './web-auth';
 
 // Workers-safe: `/api/auth/*`のhandler。Cloud Runのroute.tsとWorkerのHono routeが同じ関数を呼ぶ。
 // status・header・bodyはCloud Runの旧route.tsと同じにする。
@@ -21,14 +22,6 @@ const GrantId = z.string().uuid();
 
 const NO_STORE = { 'cache-control': 'no-store' } as const;
 
-class UnauthorizedWebError extends Error {
-  readonly status = 401;
-  constructor() {
-    super('authentication required');
-    this.name = 'UnauthorizedWebError';
-  }
-}
-
 function cookie(value: string, maxAge: number, secureCookies: boolean): string {
   const secure = secureCookies ? '; Secure' : '';
   return `${SESSION_COOKIE_NAME}=${encodeURIComponent(value)}; Max-Age=${maxAge}; HttpOnly; SameSite=Lax; Path=/${secure}`;
@@ -36,12 +29,6 @@ function cookie(value: string, maxAge: number, secureCookies: boolean): string {
 
 function hasQuery(request: Request): boolean {
   return new URL(request.url).search.length > 0;
-}
-
-async function requirePrincipal(request: Request | undefined, deps: Pick<HttpDeps, 'sessions'>): Promise<WebPrincipal> {
-  const principal = await deps.sessions.principal(request);
-  if (!principal) throw new UnauthorizedWebError();
-  return principal;
 }
 
 function errorResponse(error: unknown, headers?: HeadersInit): Response {
