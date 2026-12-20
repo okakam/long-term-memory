@@ -40,9 +40,12 @@ export class ProjectStore extends DurableObject<Env> {
   /** 最初に受け取ったproject IDを保存し、以後は別のIDでの呼び出しを拒否する。 */
   private async bind(projectIdInput: string): Promise<{ projectId: string; service: CloudMemoryService }> {
     const projectId = assertProjectId(projectIdInput);
-    const bound = await this.ctx.storage.get<string>(PROJECT_ID_KEY);
-    if (bound === undefined) await this.ctx.storage.put(PROJECT_ID_KEY, projectId);
-    else if (bound !== projectId) throw new Error('project store id mismatch');
+    // 読み取りと記録を1つのtransactionにし、未初期化のDOへ別々のIDが同時に届いても片方だけを受け付ける。
+    await this.ctx.storage.transaction(async (txn) => {
+      const bound = await txn.get<string>(PROJECT_ID_KEY);
+      if (bound === undefined) await txn.put(PROJECT_ID_KEY, projectId);
+      else if (bound !== projectId) throw new Error('project store id mismatch');
+    });
     this.service ??= new CloudMemoryService(
       Promise.resolve(this.index),
       new R2MarkdownStore(this.env.MARKDOWN, { projectId }),
@@ -57,8 +60,11 @@ export class ProjectStore extends DurableObject<Env> {
   /** projectのmetadata文書を作る(既にあれば何もしない)。Phase 2ではD1のproject作成と同時に呼ぶ。 */
   async ensureProject(projectIdInput: string, ownerUserId: string): Promise<void> {
     const { projectId } = await this.bind(projectIdInput);
-    if (await this.metadata.getProject(projectId)) return;
-    await this.metadata.createProject(projectId, ownerUserId);
+    // CloudMemoryServiceと同じproject単位のlockで、確認と作成の間に別の要求が入らないようにする。
+    await this.mutex.run(projectId, async () => {
+      if (await this.metadata.getProject(projectId)) return;
+      await this.metadata.createProject(projectId, ownerUserId);
+    });
   }
 
   async save(projectId: string, input: SaveInput): Promise<Memory> {

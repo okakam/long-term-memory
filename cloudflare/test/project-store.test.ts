@@ -41,6 +41,27 @@ describe('ProjectStore RPC', () => {
     expect((await rejection(stub.search('another-project', '長期記憶')))?.message).toBe('project store id mismatch');
   });
 
+  it('同じprojectへの同時のensureProjectとsaveはどちらも成功する', async () => {
+    const { projectId, stub } = freshProject();
+    const input = { name: 'concurrent', description: '同時実行', type: 'project' as const, body: '同時に届いた保存要求' };
+    await Promise.all([stub.ensureProject(projectId, 'owner-uid'), stub.ensureProject(projectId, 'owner-uid')]);
+    const results = await Promise.all([
+      rejection(stub.ensureProject(projectId, 'owner-uid')),
+      rejection(stub.save(projectId, input).then(() => undefined)),
+    ]);
+    expect(results.map((result) => result?.message ?? null)).toEqual([null, null]);
+  });
+
+  it('未初期化のDOへ別々のproject IDが同時に届いたら、片方だけを受け付ける', async () => {
+    const { projectId, stub } = freshProject();
+    const results = await Promise.all([
+      rejection(stub.ensureProject(projectId, 'owner-uid')),
+      rejection(stub.ensureProject(`${projectId}-other`, 'owner-uid')),
+    ]);
+    expect(results.filter((result) => result === null)).toHaveLength(1);
+    expect(results.find((result) => result !== null)?.message).toBe('project store id mismatch');
+  });
+
   it('不正なproject IDを拒否する', async () => {
     const { stub } = freshProject();
     expect((await rejection(stub.ensureProject('../escape', 'owner-uid')))?.message).toContain('invalid project_id');

@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import {
   FirestoreDataError,
   withoutUndefined,
@@ -45,7 +47,10 @@ function parentOf(path: string): string {
  * `runTransaction`は`storage.transaction()`で包み、例外で書き込みをすべて戻す。
  */
 export class DoDocumentGateway implements FirestoreGateway {
-  private transactionDepth = 0;
+  /** 同時に開いたtop-levelのtransactionを順に実行する。 */
+  private queue: Promise<unknown> = Promise.resolve();
+  /** 実行中のtransactionのcallbackの中かどうか。同時実行と入れ子を区別する。 */
+  private readonly inTransaction = new AsyncLocalStorage<true>();
 
   constructor(private readonly storage: DurableObjectStorage) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
@@ -71,20 +76,22 @@ export class DoDocumentGateway implements FirestoreGateway {
     this.remove(path);
   }
 
-  async runTransaction<T>(fn: (transaction: FirestoreTransaction) => Promise<T>): Promise<T> {
-    if (this.transactionDepth > 0) throw new FirestoreDataError('nested transaction');
-    this.transactionDepth += 1;
-    try {
-      return await this.storage.transaction(() => fn({
-        get: async (path) => this.read(path),
-        list: async (collectionPath) => this.readCollection(collectionPath),
-        set: (path, data, merge) => this.write(path, data, merge),
-        update: (path, data) => this.updateExisting(path, data),
-        delete: (path) => this.remove(path),
-      }));
-    } finally {
-      this.transactionDepth -= 1;
-    }
+  /**
+   * Firestoreと同じく、同時に開いた別々のtransactionはどちらも成功させる(DOでは順に実行する)。
+   * callbackの中から呼んだ入れ子のtransactionだけを拒否する。
+   */
+  runTransaction<T>(fn: (transaction: FirestoreTransaction) => Promise<T>): Promise<T> {
+    if (this.inTransaction.getStore()) return Promise.reject(new FirestoreDataError('nested transaction'));
+    const run = (): Promise<T> => this.inTransaction.run(true, () => this.storage.transaction(() => fn({
+      get: async (path) => this.read(path),
+      list: async (collectionPath) => this.readCollection(collectionPath),
+      set: (path, data, merge) => this.write(path, data, merge),
+      update: (path, data) => this.updateExisting(path, data),
+      delete: (path) => this.remove(path),
+    })));
+    const result = this.queue.then(run, run);
+    this.queue = result.catch(() => undefined);
+    return result;
   }
 
   private read(path: string): FirestoreDocument {

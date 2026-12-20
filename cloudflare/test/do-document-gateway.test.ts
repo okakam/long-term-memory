@@ -69,6 +69,16 @@ describe('DoDocumentGateway', () => {
     expect((await gateway.get('projects/demo')).exists).toBe(true);
   }));
 
+  test('同時に開いた別々のrunTransactionは入れ子として拒否せず、順に確定する', () => withGateway(async (gateway) => {
+    const increment = () => gateway.runTransaction(async (tx) => {
+      const current = (await tx.get('projects/demo')).data()?.count as number | undefined;
+      await Promise.resolve();
+      await tx.set('projects/demo', { count: (current ?? 0) + 1 });
+    });
+    await Promise.all([increment(), increment(), increment()]);
+    expect((await gateway.get('projects/demo')).data()).toEqual({ count: 3 });
+  }));
+
   test('Firestoreと同じpath規則とnested arrayの禁止を守る', () => withGateway(async (gateway) => {
     await expect(gateway.get('projects')).rejects.toThrow('must point to a document');
     await expect(gateway.list('projects/demo')).rejects.toThrow('must point to a collection');
