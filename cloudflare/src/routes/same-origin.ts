@@ -10,7 +10,7 @@ const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
  * `/api/*`の状態を変える全web API(POST・PUT・PATCH・DELETE)に、Cloud Runと同じsame-origin guard
  * (`Origin`をrequestのhost・protocolと比べる`assertSameOrigin`)をかける。cookieを持つブラウザへ外部siteが
  * 送らせたrequest(CSRF)を、handlerへ届く前に403で止める。handler側の`assertSameOrigin`がない
- * `/api/auth/session`(ログイン・ログアウト)もここで守る。
+ * `/api/auth/session`(ログイン・ログアウト)もここで守る。OAuthの同意(`POST /oauth/authorize`)にも使う。
  * `/api/mcp`はcookieを認証に使わずBearerだけで判定し、別originのMCP clientをCORSで扱うので除く。
  */
 export const sameOriginGuard: MiddlewareHandler = async (c, next) => {

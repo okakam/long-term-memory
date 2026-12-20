@@ -4,7 +4,9 @@ import { workerHttpDeps, workerMcpDeps, type WorkerDepsOptions } from './deps';
 import type { Env } from './env';
 import { authRoutes, type WorkerContext } from './routes/auth';
 import { mcpRoutes } from './routes/mcp';
+import { oauthRoutes } from './routes/oauth';
 import { sameOriginGuard } from './routes/same-origin';
+import { securityHeaders } from './routes/security-headers';
 
 export { ProjectStore } from './project-store';
 
@@ -23,10 +25,13 @@ export function createApp(options: WorkerDepsOptions = {}): Hono<{ Bindings: Env
   const app = new Hono<{ Bindings: Env }>();
   const deps = (c: WorkerContext) => workerHttpDeps(c.env, executionContext(c), options);
 
+  // 全応答(404・Static Assetsのfallbackを含む)に共通security headerとCSPを付ける。
+  app.use('*', securityHeaders);
   app.use('/api/*', sameOriginGuard);
   app.get('/api/health', (c) => c.json({ ok: true }));
   app.route('/', mcpRoutes((c) => workerMcpDeps(c.env, executionContext(c), options)));
   app.route('/', authRoutes(deps));
+  app.route('/', oauthRoutes(deps));
 
   // run_worker_firstでWorkerへ来た未定義pathは、SPAのindex.htmlではなくJSONの404にする。
   // それ以外のpathはStatic Assets(SPA fallback)へ渡す。
