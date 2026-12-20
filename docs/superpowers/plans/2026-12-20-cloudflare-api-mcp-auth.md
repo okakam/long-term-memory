@@ -56,21 +56,30 @@
 ### Task 1: MCPとhandlerの依存をportへ寄せる(src/lib)
 
 **Files:**
-- Create: `src/lib/memory/port.ts`、`src/lib/auth/access-core.ts`、`src/lib/mcp/principal-core.ts`、`src/lib/mcp/session-core.ts`、`src/lib/telemetry/store-core.ts`
-- Modify: `src/lib/mcp/context.ts`、`src/lib/mcp/server.ts`、`src/lib/mcp/tools/{meta,curation,maintenance,read,write}.ts`、`src/lib/mcp/session.ts`、`src/lib/mcp/transport.ts`、`src/lib/mcp/principal.ts`、`src/lib/auth/access.ts`、`src/lib/telemetry/{store,recorder,instrument}.ts`、`src/lib/maintenance/service-core.ts`、`src/lib/curation/service.ts`、`src/lib/workers-safe.ts`
+- Create: `src/lib/memory/port.ts`、`src/lib/auth/access-core.ts`、`src/lib/mcp/principal-core.ts`、`src/lib/mcp/session-core.ts`、`src/lib/telemetry/store-core.ts`、`src/lib/maintenance/source-policy.ts`
+- Modify: `src/lib/mcp/context.ts`、`src/lib/mcp/server.ts`、`src/lib/mcp/tools/{meta,curation,maintenance,read,write}.ts`、`src/lib/mcp/session.ts`、`src/lib/mcp/transport.ts`、`src/lib/mcp/principal.ts`、`src/lib/auth/access.ts`、`src/lib/telemetry/{store,recorder,instrument}.ts`、`src/lib/maintenance/service-core.ts`、`src/lib/maintenance/source-fetcher.ts`、`src/lib/curation/service.ts`、`src/lib/workers-safe.ts`
 - Test: `tests/lib/workers-safe.test.ts`、既存の`tests/lib/mcp/*`、`tests/app/*`
 
 **Interfaces:**
 - Produces:
-  - `interface MemoryServicePort`: `saveAsync`、`updateAsync`、`forgetAsync`、`linkMemoriesAsync`、`get`、`listSummaries`、`searchAssociative`、`searchByTagSummaries`、`findRelated`、`supersededByMap`、`listProjects`、`reindex`、および`MaintenanceServiceCore`・`CurationService`が呼ぶmethodと`maintenanceStore: MaintenanceStore`、`curationStore: CurationStore`。型は`CloudMemoryService`の現行signatureをそのまま写す。
-  - `ToolContext`に`svc: MemoryServicePort`と`authStore: AuthStoreLike`を持たせる。`tools/meta.ts`・`tools/curation.ts`は`getAuthStore()`をやめて`ctx.authStore`を使う。
+  - `interface MemoryServicePort`: 型は`CloudMemoryService`の現行signatureをそのまま写す。次のmethodとpropertyを持つ。
+    - MCP toolsが呼ぶもの: `saveAsync`、`updateAsync`、`forgetAsync`、`linkMemoriesAsync`、`get`、`listSummaries`、`searchAssociative`、`searchByTagSummaries`、`findRelated`、`supersededByMap`、`listProjects`、`reindex`
+    - `MaintenanceServiceCore`・`CurationService`・shared復元・maintenance履歴が呼ぶもの: `applyMutationAsync`、`listMaintenanceMemories`、`listCurationMemories`、`listArchivedMaintenanceMemories`、`getMaintenanceMemory`、`maintenanceNameExists`、`listRevisionsAsync`
+    - property: `maintenanceStore: MaintenanceStore`、`curationStore: CurationStore`
+
+    Step 1で、これらのclassとroute handlerが呼ぶ`svc`のmethodを`grep`で洗い出し、漏れがあれば足す。
+  - `ToolContext`に`svc: MemoryServicePort`、`authStore: AuthStoreLike`、`fetchSource: FetchSource`を持たせる。
+    - `tools/meta.ts`・`tools/curation.ts`は`getAuthStore()`をやめて`ctx.authStore`を使う。
+    - `tools/maintenance.ts`は`MaintenanceService`(Node既定の`fetchPublicSource`を値importする)をやめて、`new MaintenanceServiceCore(ctx.svc, { fetchSource: ctx.fetchSource })`を使う。
+    - Nodeの配線は`fetchPublicSource`を、Workerの配線はTask 8の`workerFetchSource`を渡す。Task 8までは、Workerの配線は`FetchSource`の失敗(取得不可)を返す仮の関数を渡す。
+  - `src/lib/maintenance/source-policy.ts`(Workers-safe): 応答サイズ・時間・redirect回数の上限と、URL規則のうちNode APIを使わない部分を`source-fetcher.ts`から移す。`source-fetcher.ts`はこれをimportする。
   - `assertProjectAccess(principal, projectId, action, store: AuthStoreLike)`(`access-core.ts`、storeは必須)。`access.ts`は既定storeを補う薄い層。
   - `resolveMcpPrincipal(request, deps: { authStore: AuthStoreLike; oauth: OAuthServiceCore | null }): Promise<McpPrincipal>`(`principal-core.ts`)。`principal.ts`はNodeの既定depsを渡す。
   - `handleMcpPost(request, deps: McpDeps): Promise<Response>`(`session-core.ts`)。`McpDeps = { svc; authStore; oauth; telemetry: TelemetryStoreLike; waitUntil?(p: Promise<unknown>): void }`。現行`transport.ts`+`session.ts`の処理(query拒否、JSON検証、principal解決、automation credential、stateless exchange、`Mcp-Session-Id`発行、401/403応答)をここへ移し、`transport.ts`は既定depsを渡すだけにする。
-  - `telemetry/store-core.ts`: `TelemetryStoreLike`、`TelemetryRow`、in-memory `TelemetryStore`。`recordToolCall`・`recordConnect`は`store`を引数で受ける形を追加し、`instrumentRegistrar`は`ToolContext`から渡されたstoreへ記録する。
+  - `telemetry/store-core.ts`: `TelemetryStoreLike`、`TelemetryRow`、in-memory `TelemetryStore`。`user_id`をproject指定のないeventだけに入れる判定は、現行どおり`instrumentRegistrar`が行う。storeは受け取った`userId`をそのまま保存する。`recordToolCall`・`recordConnect`は`store`を引数で受ける形を追加し、`instrumentRegistrar`は`ToolContext`から渡されたstoreへ記録する。
   - `MaintenanceServiceCore`・`CurationService`の`svc`型を`MemoryServicePort`にする。
 
-- [ ] **Step 1:** `WORKERS_SAFE_MODULES`に`mcp/server`、`mcp/session-core`、`mcp/principal-core`、`mcp/context`、`mcp/tools/*`(8 files)、`auth/access-core`、`telemetry/store-core`、`telemetry/instrument`、`memory/port`を追加し、`pnpm vitest run tests/lib/workers-safe.test.ts`が失敗することを確認する。
+- [ ] **Step 1:** `WORKERS_SAFE_MODULES`に`mcp/server`、`mcp/session-core`、`mcp/principal-core`、`mcp/context`、`mcp/tools/*`(8 files)、`auth/access-core`、`telemetry/store-core`、`telemetry/instrument`、`memory/port`、`maintenance/source-policy`を追加し、`pnpm vitest run tests/lib/workers-safe.test.ts`が失敗することを確認する。
 - [ ] **Step 2:** 上のInterfacesのとおりに分割する。process.envの読み方(`authRequired()`、`getOAuthConfiguration()`、`LTM_CURATOR_USER_ID`、`LTM_MAINTENANCE_TOKEN`)は変えない(Workersでは`nodejs_compat`がvars・secretsを`process.env`へ入れる。Task 5で確認する)。
 - [ ] **Step 3:** ルートの`pnpm test`、`pnpm lint`、`tsc --noEmit`が通り、`tests/app/*`と`tests/lib/mcp/*`の件数が変わらないことを確認する。
 - [ ] **Step 4:** commitする。
@@ -89,12 +98,12 @@
   - `ProjectStore.maintenance(projectId, method, args)`と`ProjectStore.curation(method, args)`(`__shared__` DOだけが受ける)。
   - `ProjectStore.stats(projectId): Promise<{ count: number; updated_at: string | null }>`。
   - `class DoMemoryRouter implements MemoryServicePort { constructor(env: Env, authStore: D1AuthStore, options: { grantsSharedWrite: boolean }) }`。
-    - project単位のmethodは第1引数のproject IDで`env.PROJECT_STORE.idFromName(projectId)`へ転送する。
+    - project単位のmethodは、methodごとに決めた位置からproject IDを取り出して`env.PROJECT_STORE.idFromName(projectId)`へ転送する。転送先は`router.ts`の表`PROJECT_ARG: Record<PortMethod, (args) => string>`で決める。ほとんどは`args[0]`だが、`applyMutationAsync`は`args[0].project_id`である。表にないmethodは転送せずに拒否する。testでは、全`PortMethod`が表にあることを型と実行の両方で確かめる。
     - `listProjects()`はD1の`projects`と各DOの`stats`から組み立て、`__shared__`を`shared: true`で加える。
     - 引数なしの`reindex()`はD1の全projectと`__shared__`へ順に転送する。
     - `maintenanceStore`・`curationStore`は`proxies.ts`のproxyで、それぞれproject DOと`__shared__` DOへ転送する。
     - DOが`project not found`を返したら、D1にprojectがあるときだけ`ensureProject(projectId, owner_user_id)`して1回だけ再試行する。D1にないprojectは`AuthorizationError`にする。
-  - 複数projectにまたがる処理: `CloudMemoryService`の各methodを読み、他projectのmetadataを読むものを洗い出す。それらはrouterで対象projectごとに分けて呼ぶ。分けられないものは本Taskで`MemoryServicePort`の別methodに切り出す。
+  - 複数projectにまたがる処理: 他projectのmetadataを読むのは、引数なしの`reindex`(`reindexUnlocked`)だけである(2026-12-20のレビューで確認)。`listProjects`は上のとおりrouterで組み立てる。`findRelated`は1 project内を走査し、`__shared__`はtool側が別に呼ぶ。共有昇格は`CurationService`がproject IDを指定して呼ぶので、routerの表で転送できる。実装時に`CloudMemoryService`へ他projectを読む処理が増えていれば、routerで対象projectごとに分けて呼ぶ。
 
 - [ ] **Step 1:** `cloudflare/test/memory-router.test.ts`を書き、失敗を確認する。testは次のとおり。
   - project `alpha`へsaveし、`get`・`searchAssociative`で読める。
@@ -132,7 +141,7 @@
 
 - [ ] **Step 1:** `defineTelemetryStoreContract(name, open)`を書く。testは次のとおり。
   - tool callとconnectを記録し、期間とprojectで絞って読める。
-  - `user_id`はproject指定のないeventだけに入る。
+  - 受け取った`userId`・`projectId`を変えずに保存する。project指定のないeventだけに`user_id`を入れる判定は`instrumentRegistrar`の責務なので、Task 5のtestで確かめる。
   - 本文に相当するfieldを持たない(行のkeyが`TelemetryRow`のkeyと一致する)。
 
   ルートのin-memory `TelemetryStore`で通し、D1で失敗することを確認する。
@@ -159,8 +168,8 @@
     - `users: UserDirectoryPort`
     - `memory(principal): MemoryServicePort`
     - `telemetry: TelemetryStoreLike`
-    - `maintenance`: maintenance・curation用のstore
     - `now(): string`
+    - `secureCookies: boolean`
     - `waitUntil?(p): void`
   - `WebSessionPort`:
     - `createFromIdToken(idToken: string): Promise<{ cookieValue: string; maxAge: number }>`
@@ -169,7 +178,8 @@
   - Node実装は現行のFirebase session cookie(`src/lib/auth/session.ts`、`firebase.ts`)を包む。Worker実装はPoCの`verifyFirebaseIdToken`(jose、JWKSはisolate内メモリ+Cache API)、`D1WebSessionStore`、`D1UserDirectory.upsert`を使う。
   - `src/lib/http/auth-handlers.ts`: `postSession`、`deleteSession`、`getAuthConfig`、`listTokens`、`createToken`、`revokeToken`、`listOAuthGrants`、`revokeOAuthGrant`。各関数は`(request, deps)`を受け、現行route.tsと同じstatus・header・bodyを返す。cookie文字列の組み立ては現行の`cookie()`をそのまま移す。
   - `resolveWorkerPrincipal(request, deps)`: Bearer(PATかOAuth access token)を`resolveMcpPrincipal`(Task 1)で解決する。web routeではcookieを`sessions.principal`で解決する。`/api/mcp`はcookieを見ない。
-  - same-origin guard(`assertSameOrigin`)は状態を変える全API(POST・PUT・PATCH・DELETE)にかける。`MCP_ALLOWED_ORIGINS`の扱いは現行どおり。
+  - same-origin guard(`assertSameOrigin`)は状態を変える全web API(POST・PUT・PATCH・DELETE)にかける。現行の`assertSameOrigin`は、`Origin`をrequestのhost・protocolと比べる。`MCP_ALLOWED_ORIGINS`は`/api/mcp`のCORSだけに使う(Task 5)。
+  - cookieの`Secure`: 現行のNext routeは`NODE_ENV=production`のときだけ付ける。handlerは`HttpDeps.secureCookies: boolean`で受ける。Nodeは現行どおり`NODE_ENV === 'production'`、Workerは常に`true`を渡す(`http://localhost`のwrangler devでもbrowserは受け付ける)。
 
 - [ ] **Step 1:** `cloudflare/test/auth-routes.test.ts`を書き、失敗を確認する。
   - 有効なFirebase ID token(PoCのtest用鍵で署名)で`POST /api/auth/session`が204と`ltm_session`の`HttpOnly; Secure; SameSite=Lax; Max-Age=432000`を返し、`users`がupsertされる。
@@ -192,6 +202,8 @@
 - Consumes: `handleMcpPost`(Task 1)、`DoMemoryRouter`(Task 2)、`D1TelemetryStore`(Task 3)、`resolveWorkerPrincipal`(Task 4)。
 - Produces:
   - `POST /api/mcp` → `handleMcpPost(request, workerMcpDeps(env, ctx))`。`waitUntil`には`ctx.waitUntil`を渡す。
+  - 現行`src/app/api/mcp/route.ts`と同じく、`OPTIONS`は`MCP_ALLOWED_ORIGINS`に基づくCORS応答、`GET`・`DELETE`は405を返す。
+  - `cloudflare/src/env.ts`と`wrangler.jsonc`の`vars`に、Workerが読む設定を列挙する。vars: `AUTH_REQUIRED`、`MCP_OAUTH_ENABLED`、`MCP_PUBLIC_URL`、`MCP_ALLOWED_ORIGINS`、`FIREBASE_PROJECT_ID`、`ALLOWED_EMAIL_DOMAIN`、`LTM_CURATOR_USER_ID`。secrets: `LTM_MAINTENANCE_TOKEN`、`LTM_AUTO_MAINTENANCE_TOKEN`。実値はcommitしない。
   - tool定義(zodのinput schemaとJSON Schema変換の結果)をisolate単位でcacheする。`McpServer`はrequestごとに作るが、`registerTool`へ渡すschema objectは再利用する。
 
 - [ ] **Step 1:** `cloudflare/test/mcp.test.ts`を書き換え、失敗を確認する。
@@ -200,9 +212,10 @@
   - PATで`remember_reference`→`get_memory`→`update_memory`→`link_memories`→`reindex`→`search_memories`→`forget_memory`が通る。
   - credentialなしは401(`WWW-Authenticate`付き)。
   - memberでないprojectは200の`isError: true`。
-  - `project_id` queryは400。
+  - `project_id` queryは400。`OPTIONS`は許可originにCORS headerを返し、`GET`・`DELETE`は405。
   - curator以外のPATで`__shared__`への書き込みは`isError: true`。
   - `telemetry`のstoreが例外を投げても応答は同じ。
+  - `telemetry_events`の`user_id`は、`list_projects`などproject指定のないtool callの行だけに入り、`project_id`付きの行では`NULL`になる。
   - process.envにvars・secretsが入っている(`authRequired()`がvarsの`AUTH_REQUIRED`を反映する)。
 - [ ] **Step 2:** 実装して通す。
 - [ ] **Step 3:** CPU時間を計測する。`wrangler dev`で新しいisolateの初回とその後の各20回、`tools/list`と`search_memories`を呼び、`wrangler dev`のログ又は`performance.now()`のserver-timingで中央値・最大値を取る。`docs/cloudflare-poc-results.md`に「Phase 2計測」として追記する。初回が恒常的に10msを超えるなら、設計書5.2の代替を採るかをこの文書と設計書9章に記録し、ユーザーの判断を仰ぐ(実装は切り替えない)。
@@ -256,12 +269,12 @@
 
 **Files:**
 - Create: `cloudflare/src/maintenance/source-fetcher.ts`、`cloudflare/src/cron.ts`
-- Modify: `cloudflare/wrangler.jsonc`(`"triggers": { "crons": ["17 3 * * *"] }`)、`cloudflare/src/index.ts`(`scheduled`を加える)、`cloudflare/src/project-store.ts`(`referencedContentKeys`)
+- Modify: `cloudflare/wrangler.jsonc`(`"triggers": { "crons": ["17 3 * * *"] }`)、`cloudflare/src/index.ts`(`scheduled`を加える)、`cloudflare/src/project-store.ts`(`referencedContentKeys`)、`cloudflare/src/deps.ts`(Task 1の仮の`fetchSource`を`workerFetchSource`へ置き換える)
 - Test: `cloudflare/test/source-fetcher.test.ts`、`cloudflare/test/cron.test.ts`
 
 **Interfaces:**
 - Produces:
-  - `workerFetchSource: FetchSource`(`MaintenanceServiceCore`の`fetchSource`へ渡す)。規則は設計書5.8。上限値(応答サイズ、時間、redirect回数)は`src/lib/maintenance/source-fetcher.ts`の現行定数をexportして共有する。
+  - `workerFetchSource: FetchSource`(`MaintenanceServiceCore`の`fetchSource`へ渡す)。規則は設計書5.8。上限値(応答サイズ、時間、redirect回数)とNode APIを使わないURL規則は、Task 1で分けた`src/lib/maintenance/source-policy.ts`から読む。`source-fetcher.ts`はNode専用moduleを値importするので、Workerから読まない。
   - `runScheduled(env, now)`は次を行う。
     - D1の`telemetry_events`・OAuthの期限切れcode/access token/refresh token/transaction・`oauth_rate_limits`・`web_sessions`の期限切れ行を削除する。
     - R2の各project prefixを`list`し、作成から24時間以上経っていて、そのprojectのDOの`referencedContentKeys`に含まれないobjectを削除する。
@@ -283,12 +296,16 @@
 
 **Interfaces:**
 - Produces:
-  - `dev-bootstrap.mjs`: `wrangler d1 migrations apply ltm-core --local`のあと、`wrangler d1 execute ltm-core --local`で次を投入する。
-    - smoke用のuser・project・owner membership
-    - PAT。値はscriptが生成して標準出力へ出し、D1にはhashだけを保存する。
+  - `dev-bootstrap.mjs`は、裏口を作らずに既存のAPIを使ってsmokeの前提を作る。
+    1. `wrangler d1 migrations apply ltm-core --local`を実行する。
+    2. `wrangler d1 execute ltm-core --local`で、smoke用の`users`の行と`web_sessions`の行を投入する。session IDはscriptが生成し、D1にはhashだけを保存する。
+    3. そのsession cookieと`Origin: http://localhost:8787`で、実際のAPIを順に呼ぶ。
+       - `POST /api/projects`: project `smoke`を作る。D1とDOの両方にできる。
+       - `PUT /api/projects/smoke/maintenance`: 自動棚卸しを有効にする。設定はDOの`maintenanceStore`に入る。D1には入れない。
+       - `POST /api/auth/tokens`: PATを作る。
+    4. PATを標準出力へ出し、session cookieは失効させる。値はファイルへ書かない。
 
-    値をファイルへ書かない。
-  - `dev-bootstrap.mjs`は、smoke projectの自動棚卸しを有効にする設定も投入する。`LTM_AUTO_MAINTENANCE_TOKEN`は`.dev.vars`の値を使う。smokeの自動棚卸し部分がこの設定に依存するためである。
+    `LTM_AUTO_MAINTENANCE_TOKEN`は`.dev.vars`の値を使う。
   - `.dev.vars.example`には変数名とダミー値だけを書く(`AUTH_REQUIRED=1`、`MCP_OAUTH_ENABLED=1`、`MCP_PUBLIC_URL=http://localhost:8787`、`FIREBASE_PROJECT_ID=`、`LTM_MAINTENANCE_TOKEN=`等)。
 
 - [ ] **Step 1:** `pnpm --dir cloudflare dev`を起動する。`dev-bootstrap.mjs`のあと、`CLOUD_RUN_URL=http://localhost:8787 LTM_MCP_TOKEN=<bootstrapの出力> LTM_SMOKE_PROJECT_ID=smoke LTM_AUTO_MAINTENANCE_TOKEN=<.dev.varsの値> pnpm dlx tsx scripts/cloud-run-smoke.ts`(CIと同じ起動方法)が通ることを確認し、出力を記録する。token値は記録しない。
