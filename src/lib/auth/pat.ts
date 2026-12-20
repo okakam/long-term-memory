@@ -1,14 +1,9 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 
 import { getAuthStore, type AuthStoreLike, type TokenRecord } from './store';
+import { hashPat, requirePatPrincipal as requirePatPrincipalWith } from './pat-core';
 
-export class UnauthorizedMcpError extends Error {
-  readonly status = 401;
-  constructor() {
-    super('invalid MCP credentials');
-    this.name = 'UnauthorizedMcpError';
-  }
-}
+export { hashPat, UnauthorizedMcpError } from './pat-core';
 
 export class TokenNotFoundError extends Error {
   readonly status = 404;
@@ -16,10 +11,6 @@ export class TokenNotFoundError extends Error {
     super('MCP token not found');
     this.name = 'TokenNotFoundError';
   }
-}
-
-export function hashPat(token: string): string {
-  return createHash('sha256').update(token, 'utf8').digest('hex');
 }
 
 function expiryIso(expiresAt: string | Date | undefined): string | null {
@@ -55,33 +46,15 @@ export async function createPat(
   return { token, tokenId };
 }
 
-function bearerToken(req: Request): string {
-  const header = req.headers.get('authorization');
-  if (!header) throw new UnauthorizedMcpError();
-  const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
-  if (!match || !match[1].startsWith('ltm_') || match[1].startsWith('ltm_oat_') || match[1].length <= 4) {
-    throw new UnauthorizedMcpError();
-  }
-  return match[1];
-}
-
-function usable(record: TokenRecord | null): record is TokenRecord {
-  if (!record || record.audience !== 'mcp' || record.revoked_at !== null) return false;
-  if (!record.expires_at) return true;
-  const expires = Date.parse(record.expires_at);
-  return !Number.isNaN(expires) && expires > Date.now();
-}
-
 export async function requirePatPrincipal(
   req: Request,
   store?: AuthStoreLike,
 ): Promise<{ userId: string; tokenId: string }> {
-  const token = bearerToken(req);
-  const authStore = store ?? await getAuthStore();
-  const record = await authStore.findTokenByHash(hashPat(token));
-  if (!usable(record)) throw new UnauthorizedMcpError();
-  await authStore.touchToken(record.id, undefined, record.token_hash);
-  return { userId: record.user_id, tokenId: record.id };
+  // 既定storeはheaderの検査を通った後に開く(現行の順序を保つ)。
+  return requirePatPrincipalWith(req, store ?? {
+    findTokenByHash: async (hash) => (await getAuthStore()).findTokenByHash(hash),
+    touchToken: async (...args) => (await getAuthStore()).touchToken(...args),
+  });
 }
 
 export async function requireMcpPrincipal(

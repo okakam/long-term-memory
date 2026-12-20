@@ -2,7 +2,10 @@ import { expect, test } from 'vitest';
 
 import { createMcpServer } from '@/lib/mcp/server';
 
-const context = { svc: {} as never, requireProjectAccess: async () => undefined };
+const context = {
+  svc: {} as never, authStore: {} as never, fetchSource: {} as never, telemetry: {} as never,
+  requireProjectAccess: async () => undefined,
+};
 
 test('createMcpServer は 17 ツールを登録する', async () => {
   const server = createMcpServer(context);

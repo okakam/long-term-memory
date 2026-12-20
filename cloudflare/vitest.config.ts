@@ -26,10 +26,14 @@ const sharedRootTests = [
   'tests/lib/mcp/auth.test.ts',
   'tests/lib/mcp/compose.test.ts',
   'tests/lib/mcp/schemas.test.ts',
+  'tests/lib/mcp/principal-core.test.ts',
+  'tests/lib/mcp/session-core.test.ts',
   'tests/lib/telemetry/query.test.ts',
   'tests/lib/telemetry/window.test.ts',
+  'tests/lib/telemetry/store-core.test.ts',
   'tests/lib/auth/auth-error.test.ts',
   'tests/lib/auth/email-domain.test.ts',
+  'tests/lib/auth/access-core.test.ts',
   'tests/lib/eval/metrics.test.ts',
 ].map((path) => resolve(repoRoot, path));
 

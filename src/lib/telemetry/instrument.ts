@@ -1,14 +1,17 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 import { TOOL_CATALOG } from './catalog';
-import { errorCode, recordToolCall } from './recorder';
-import type { TelemetryKind } from './store';
+import { errorCode, recordToolCallTo, type TelemetryKind, type TelemetryStoreLike, type ToolCallRecord } from './store-core';
 
 export interface InstrumentContext {
   projectIdForInput?: (input: unknown) => string;
   sessionId?: string | null;
   userId?: string | null;
   maintenance?: boolean;
+  /** 記録先。`record`を渡さないときに使う。どちらもなければ記録しない。 */
+  telemetry?: TelemetryStoreLike;
+  /** 渡されたら記録を待たずにここへ預ける(Workersの`ctx.waitUntil`)。省略時は記録を待ってから応答する。 */
+  waitUntil?: (promise: Promise<unknown>) => void;
 }
 
 export interface MeasuredResult {
@@ -16,7 +19,7 @@ export interface MeasuredResult {
   resultChars: number;
 }
 
-type RecordToolCall = typeof recordToolCall;
+type RecordToolCall = (event: ToolCallRecord) => Promise<void>;
 type RegisterTool = (name: string, config: unknown, handler: (input: unknown, extra: unknown) => unknown) => unknown;
 
 function resultText(value: unknown): string {
@@ -85,9 +88,16 @@ function logToolError(tool: string, error: unknown): void {
 export function instrumentRegistrar(
   server: McpServer,
   kind?: TelemetryKind,
-  record: RecordToolCall = recordToolCall,
+  record?: RecordToolCall,
   ctx: InstrumentContext = {},
 ): () => void {
+  // ctxのfieldはgetterでもよい(local-sessionではrequestごとに差し替わる)ので、記録のたびに読む。
+  const submit = async (event: ToolCallRecord): Promise<void> => {
+    const telemetry = ctx.telemetry;
+    const pending = record ? record(event) : telemetry ? recordToolCallTo(telemetry, event) : Promise.resolve();
+    if (ctx.waitUntil) ctx.waitUntil(pending);
+    else await pending;
+  };
   const original = server.registerTool.bind(server) as RegisterTool;
   const wrapped = ((name: string, config: unknown, handler: (input: unknown, extra: unknown) => unknown) => (
     original(
@@ -102,7 +112,7 @@ export function instrumentRegistrar(
         try {
           const value = await handler(input, extra);
           const measured = measure(value);
-          await record({
+          await submit({
             projectId,
             sessionId: ctx.sessionId,
             userId,
@@ -117,7 +127,7 @@ export function instrumentRegistrar(
           return value;
         } catch (error) {
           logToolError(name, error);
-          await record({
+          await submit({
             projectId,
             sessionId: ctx.sessionId,
             userId,

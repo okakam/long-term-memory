@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { ulid } from 'ulid';
 
-import type { MemoryServiceLike } from '@/lib/memory/singleton';
+import type { MemoryServicePort } from '@/lib/memory/port';
 import type { Memory, SourceRef } from '@/lib/memory/types';
 import { SHARED_PROJECT_ID, assertProjectId } from '@/lib/slug';
 import { decodeSourceAfter, encodeSourceAfter, readCurationPageToken, signCurationPageToken } from './cursor';
@@ -94,7 +94,7 @@ function stableProposalHash(proposal: SharedProposal): string {
 
 export class CurationService {
   constructor(
-    private readonly source: MemoryServiceLike,
+    private readonly source: MemoryServicePort,
     private readonly now: () => string = () => new Date().toISOString(),
   ) {}
 

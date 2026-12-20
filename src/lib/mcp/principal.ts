@@ -1,39 +1,15 @@
-import { getOAuthConfiguration } from '@/lib/oauth/config';
+import { defaultAuthStore } from '@/lib/auth/store';
 import { OAuthService } from '@/lib/oauth/service';
 
-import {
-  requirePatPrincipal,
-  UnauthorizedMcpError,
-} from '@/lib/auth/pat';
+import { resolveMcpPrincipal } from './principal-core';
 
-export type McpPrincipal = {
-  userId: string;
-  credentialId: string;
-  credentialKind: 'oauth' | 'pat';
-};
+export type { McpPrincipal } from './principal-core';
 
-function bearerToken(request: Request): string {
-  const header = request.headers.get('authorization');
-  const match = header ? /^Bearer\s+(\S+)$/i.exec(header.trim()) : null;
-  if (!match || !match[1] || !match[1].startsWith('ltm_') || match[1].startsWith('ltm_auto_')) {
-    throw new UnauthorizedMcpError();
-  }
-  return match[1];
+/** Cloud Run用。既定のAuthStoreとOAuthServiceでprincipalを解決する。 */
+export function defaultMcpPrincipalDeps() {
+  return { authStore: defaultAuthStore, oauth: new OAuthService() };
 }
 
-export async function requireMcpPrincipal(request: Request): Promise<McpPrincipal> {
-  const token = bearerToken(request);
-  if (token.startsWith('ltm_oat_')) {
-    let configuration: ReturnType<typeof getOAuthConfiguration>;
-    try {
-      configuration = getOAuthConfiguration();
-    } catch {
-      throw new UnauthorizedMcpError();
-    }
-    if (!configuration.enabled) throw new UnauthorizedMcpError();
-    return new OAuthService().verifyAccessToken(token);
-  }
-
-  const pat = await requirePatPrincipal(request);
-  return { userId: pat.userId, credentialId: pat.tokenId, credentialKind: 'pat' };
+export async function requireMcpPrincipal(request: Request) {
+  return resolveMcpPrincipal(request, defaultMcpPrincipalDeps());
 }

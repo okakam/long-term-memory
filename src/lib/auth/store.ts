@@ -22,6 +22,26 @@ export async function getAuthStore(): Promise<AuthStoreLike> {
   return storePromise;
 }
 
+/**
+ * 既定storeへ委譲するAuthStoreLike。各methodの呼び出し時に`getAuthStore()`を解決するので、
+ * 注入先(MCPのToolContext等)へ渡しても、必要になるまでstoreを開かず、test用の差し替えにも従う。
+ */
+export const defaultAuthStore: AuthStoreLike = {
+  createProject: async (...args) => (await getAuthStore()).createProject(...args),
+  getProject: async (...args) => (await getAuthStore()).getProject(...args),
+  getMembership: async (...args) => (await getAuthStore()).getMembership(...args),
+  listAccessibleProjects: async (...args) => (await getAuthStore()).listAccessibleProjects(...args),
+  addMember: async (...args) => (await getAuthStore()).addMember(...args),
+  removeMember: async (...args) => (await getAuthStore()).removeMember(...args),
+  setMemberRole: async (...args) => (await getAuthStore()).setMemberRole(...args),
+  listMembers: async (...args) => (await getAuthStore()).listMembers(...args),
+  insertToken: async (...args) => (await getAuthStore()).insertToken(...args),
+  findTokenByHash: async (...args) => (await getAuthStore()).findTokenByHash(...args),
+  touchToken: async (...args) => (await getAuthStore()).touchToken(...args),
+  revokeToken: async (...args) => (await getAuthStore()).revokeToken(...args),
+  listTokens: async (...args) => (await getAuthStore()).listTokens(...args),
+};
+
 export function setAuthStoreForTests(store: AuthStoreLike): void {
   testStore = store;
   storePromise = Promise.resolve(store);

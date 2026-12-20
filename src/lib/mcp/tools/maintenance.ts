@@ -1,6 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
-import { MaintenanceService } from '@/lib/maintenance/service';
+import { MaintenanceServiceCore } from '@/lib/maintenance/service-core';
 import { SHARED_PROJECT_ID } from '@/lib/slug';
 
 import type { ToolContext } from '../context';
@@ -32,7 +32,7 @@ export function registerMaintenanceTools(server: McpServer, ctx: ToolContext): v
   }, async ({ project_id, after }) => {
     try {
       await ctx.requireProjectAccess(project_id, 'maintain');
-      return json(await new MaintenanceService(ctx.svc).snapshot(project_id, new Date().toISOString(), after));
+      return json(await new MaintenanceServiceCore(ctx.svc, { fetchSource: ctx.fetchSource }).snapshot(project_id, new Date().toISOString(), after));
     } catch {
       return toolError('maintenance snapshot is unavailable for this project');
     }
@@ -44,7 +44,7 @@ export function registerMaintenanceTools(server: McpServer, ctx: ToolContext): v
   }, async ({ project_id, proposal }) => {
     try {
       await ctx.requireProjectAccess(project_id, 'maintain');
-      const result = await new MaintenanceService(ctx.svc).apply(project_id, proposal);
+      const result = await new MaintenanceServiceCore(ctx.svc, { fetchSource: ctx.fetchSource }).apply(project_id, proposal);
       if (result.outcome === 'conflict') return toolError('maintenance proposal conflicted with current project state');
       return json(result);
     } catch {

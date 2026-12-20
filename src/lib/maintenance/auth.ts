@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 
-import { UnauthorizedMcpError } from '@/lib/auth/pat';
+import { UnauthorizedMcpError } from '@/lib/auth/pat-core';
 
 export interface AutomationCredential {
   kind: 'maintenance';

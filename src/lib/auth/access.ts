@@ -1,56 +1,16 @@
-import { assertProjectId } from '@/lib/slug';
+import { assertProjectAccess as assertProjectAccessWith, type ProjectAction } from './access-core';
 import { getAuthStore, type AuthStoreLike } from './store';
 
-export type ProjectAction = 'read' | 'write' | 'maintain';
+export { AuthorizationError, CsrfError, assertSameOrigin, type ProjectAction } from './access-core';
 
-export class AuthorizationError extends Error {
-  readonly status = 403;
-  constructor(message = 'project access denied') {
-    super(message);
-    this.name = 'AuthorizationError';
-  }
-}
-
-export class CsrfError extends Error {
-  readonly status = 403;
-  constructor() {
-    super('same-origin request required');
-    this.name = 'CsrfError';
-  }
-}
-
-export function assertSameOrigin(req: Request): void {
-  const origin = req.headers.get('origin');
-  const host = req.headers.get('host');
-  if (!origin || !host) throw new CsrfError();
-  let originUrl: URL;
-  try {
-    originUrl = new URL(origin);
-  } catch {
-    throw new CsrfError();
-  }
-  const requestUrl = new URL(req.url);
-  const expectedOrigin = originUrl.protocol + '//' + host;
-  if (originUrl.origin !== expectedOrigin || originUrl.protocol !== requestUrl.protocol) {
-    throw new CsrfError();
-  }
-}
-
+/** Cloud Run用。storeを省略したときは、membershipを確認する時点で既定のAuthStoreを開く。 */
 export async function assertProjectAccess(
   principal: { userId: string },
   projectId: string,
   action: ProjectAction,
   store?: AuthStoreLike,
 ): Promise<void> {
-  assertProjectId(projectId);
-  if (projectId === '__shared__') {
-    if (action === 'read') return;
-    if (action === 'maintain' && principal.userId === process.env.LTM_CURATOR_USER_ID) return;
-    throw new AuthorizationError('shared scope is read-only');
-  }
-  const membership = await (store ?? await getAuthStore()).getMembership(projectId, principal.userId);
-  if (!membership || (membership.role !== 'owner' && membership.role !== 'member')) {
-    throw new AuthorizationError();
-  }
-  if (action === 'maintain' && membership.role !== 'owner') throw new AuthorizationError();
+  return assertProjectAccessWith(principal, projectId, action, store ?? {
+    getMembership: async (id, userId) => (await getAuthStore()).getMembership(id, userId),
+  });
 }

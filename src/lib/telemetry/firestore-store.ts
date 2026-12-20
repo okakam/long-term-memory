@@ -2,7 +2,7 @@ import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 
 import { getFirebaseAdminApp } from '@/lib/auth/firebase';
 
-import type { ConnectEvent, TelemetryRow, TelemetryStoreLike, ToolCallEvent } from './store';
+import type { ConnectEvent, TelemetryRow, TelemetryStoreLike, ToolCallEvent } from './store-core';
 
 export const TELEMETRY_COLLECTION = 'telemetryEvents';
 /** Covers the longest dashboard window (365 days). Firestore TTL deletes expired events. */

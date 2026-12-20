@@ -1,55 +1,13 @@
-import { getTelemetryStore, type TelemetryErrorCode, type ToolCallEvent, type ConnectEvent } from './store';
+import { recordConnectTo, recordToolCallTo, type ConnectEvent, type TelemetryStoreLike, type ToolCallRecord } from './store-core';
+import { defaultTelemetryStore } from './store';
 
-let brokenStore = false;
-let warned = false;
+export { errorCode, resetRecorderState, telemetryEnabled } from './store-core';
 
-export function telemetryEnabled(): boolean {
-  return process.env.LTM_TELEMETRY !== '0' && !brokenStore;
+/** storeを省略したときは既定のtelemetry storeへ記録する(Cloud Run用)。 */
+export async function recordToolCall(event: ToolCallRecord, store: TelemetryStoreLike = defaultTelemetryStore): Promise<void> {
+  return recordToolCallTo(store, event);
 }
 
-function disableTelemetry(): void {
-  brokenStore = true;
-  if (!warned) {
-    warned = true;
-    console.warn('telemetry disabled after storage failure');
-  }
-}
-
-export function errorCode(error: unknown): TelemetryErrorCode {
-  const name = error instanceof Error ? error.name.toLowerCase() : '';
-  const message = error instanceof Error ? error.message.toLowerCase() : '';
-  if (name.includes('notfound') || name.includes('not_found') || message.includes('not found')) return 'not_found';
-  if (name.includes('conflict') || message.includes('already exists')) return 'conflict';
-  if (name.includes('zod') || name.includes('validation') || message.includes('invalid') || message.includes('slug')) return 'validation';
-  return 'internal';
-}
-
-export async function recordToolCall(event: Omit<ToolCallEvent, 'sessionId' | 'errorCode'> & { sessionId?: string | null; error?: unknown; errorCode?: TelemetryErrorCode | null }): Promise<void> {
-  if (!telemetryEnabled()) return;
-  try {
-    const { error, ...fields } = event;
-    await getTelemetryStore().recordToolCall({
-      ...fields,
-      sessionId: event.sessionId ?? null,
-      errorCode: event.errorCode ?? (error ? errorCode(error) : null),
-    });
-  } catch (error) {
-    void error;
-    disableTelemetry();
-  }
-}
-
-export async function recordConnect(event: ConnectEvent): Promise<void> {
-  if (!telemetryEnabled()) return;
-  try {
-    await getTelemetryStore().recordConnect(event);
-  } catch (error) {
-    void error;
-    disableTelemetry();
-  }
-}
-
-export function resetRecorderState(): void {
-  brokenStore = false;
-  warned = false;
+export async function recordConnect(event: ConnectEvent, store: TelemetryStoreLike = defaultTelemetryStore): Promise<void> {
+  return recordConnectTo(store, event);
 }

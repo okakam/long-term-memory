@@ -7,25 +7,18 @@ import { Readable, type Transform } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 
 import { isPublicAddress } from '@/lib/maintenance/public-address';
+import {
+  FetchFailure,
+  MAX_DECODED_BYTES,
+  MAX_REDIRECTS,
+  parseSourceUrl,
+  sourceHostname,
+  TOTAL_TIMEOUT_MS,
+  type FetchFailureCode,
+  type SourceFetchResult,
+} from '@/lib/maintenance/source-policy';
 
-const MAX_REDIRECTS = 3;
-const TOTAL_TIMEOUT_MS = 10_000;
-const MAX_DECODED_BYTES = 1_048_576;
-
-export type FetchFailureCode =
-  | 'unsupported_url'
-  | 'blocked_address'
-  | 'redirect_limit'
-  | 'timeout'
-  | 'size_limit'
-  | 'content_type'
-  | 'http_error'
-  | 'network_error'
-  | 'parse_error';
-
-export type SourceFetchResult =
-  | { status: 'ok'; text: string; content_hash: string; checked_at: string }
-  | { status: 'failed'; reason_code: FetchFailureCode; checked_at: string };
+export type { FetchFailureCode, SourceFetchResult } from '@/lib/maintenance/source-policy';
 
 export interface ResolvedAddress {
   address: string;
@@ -36,10 +29,6 @@ export interface SourceFetchDependencies {
   now: () => number;
   resolve: (host: string) => Promise<ResolvedAddress[]>;
   request: (options: https.RequestOptions) => ClientRequest;
-}
-
-class FetchFailure extends Error {
-  constructor(readonly code: FetchFailureCode) { super(code); }
 }
 
 const defaultDependencies: SourceFetchDependencies = {
@@ -77,25 +66,6 @@ function deadlineRace<T>(promise: Promise<T>, deadline: number, now: () => numbe
   return Promise.race([promise, timeout]).finally(() => {
     if (timer !== undefined) clearTimeout(timer);
   });
-}
-
-function normalizedHost(url: URL): string {
-  const hostname = url.hostname;
-  return hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname;
-}
-
-function parseUrl(value: string): URL {
-  let url: URL;
-  try { url = new URL(value); } catch { throw new FetchFailure('unsupported_url'); }
-  if (url.protocol !== 'https:' || url.username !== '' || url.password !== '' || (url.port !== '' && url.port !== '443')) {
-    throw new FetchFailure('unsupported_url');
-  }
-  const host = normalizedHost(url);
-  if (host.length === 0) throw new FetchFailure('unsupported_url');
-  // Even public IP literals are rejected: a DNS name is required for a stable
-  // TLS identity and to keep every destination behind the same address policy.
-  if (isIP(host) !== 0) throw new FetchFailure('blocked_address');
-  return url;
 }
 
 function assertAddressSet(addresses: ResolvedAddress[]): ResolvedAddress {
@@ -229,7 +199,7 @@ function requestOnce(
   deadline: number,
   dependencies: SourceFetchDependencies,
 ): Promise<RequestResult> {
-  const hostname = normalizedHost(url);
+  const hostname = sourceHostname(url);
   const path = url.pathname + url.search;
   const timeoutMs = remaining(deadline, dependencies.now);
   const requestOptions: https.RequestOptions = {
@@ -350,8 +320,8 @@ async function fetchRedirectChain(
   deadline: number,
   dependencies: SourceFetchDependencies,
 ): Promise<string> {
-  const url = parseUrl(value);
-  const host = normalizedHost(url);
+  const url = parseSourceUrl(value);
+  const host = sourceHostname(url);
   let addresses: ResolvedAddress[];
   try {
     addresses = await deadlineRace(dependencies.resolve(host), deadline, dependencies.now);
