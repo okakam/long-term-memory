@@ -9,9 +9,10 @@ import { SHARED_PROJECT_ID } from '@/lib/slug';
 import { TOOL_CATALOG } from '@/lib/telemetry/catalog';
 import type { TelemetryStoreLike } from '@/lib/telemetry/store-core';
 
-import { unavailableFetchSource } from '../src/deps';
+import { workerMcpDeps } from '../src/deps';
 import type { Env } from '../src/env';
 import { createApp } from '../src/index';
+import { workerFetchSource } from '../src/maintenance/source-fetcher';
 import { D1AuthStore } from '../src/storage/d1-auth-store';
 import { freshD1 } from './d1-helpers';
 
@@ -272,8 +273,8 @@ describe('POST /api/mcp', () => {
     expect(listed).toEqual([expect.objectContaining({ project_id: mine, role: 'owner' })]);
   });
 
-  test('出典URLの取得はTask 8まで常に取得不可を返す', async () => {
-    await expect(unavailableFetchSource('https://example.com/source')).resolves.toMatchObject({ status: 'failed' });
+  test('出典URLの取得には設計書5.8のworkerFetchSourceを使う', () => {
+    expect(workerMcpDeps(env, undefined).fetchSource).toBe(workerFetchSource);
   });
 });
 

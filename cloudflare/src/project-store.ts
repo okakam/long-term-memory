@@ -114,6 +114,26 @@ export class ProjectStore extends DurableObject<Env> {
     return (store[method] as (...input: unknown[]) => unknown).apply(store, args);
   }
 
+  /**
+   * Cron(`cron.ts`)の孤立object削除用。このprojectのmetadataが参照する本文keyを返す。
+   * 文書(記憶・archived済み・name・tombstone・棚卸しrevision)と検索index(記憶・tombstone・revision)の和で、
+   * どちらか一方だけが参照するkeyも残す。一度もprojectに結び付いていないDO(移行の取り込み前等)は、
+   * 空として扱われてR2のobjectを消されないよう例外にし、このcallでは結び付けない。
+   */
+  async referencedContentKeys(projectIdInput: string): Promise<string[]> {
+    const projectId = assertProjectId(projectIdInput);
+    const bound = await this.ctx.storage.get<string>(PROJECT_ID_KEY);
+    if (bound === undefined) throw new Error('project store is not initialized');
+    if (bound !== projectId) throw new Error('project store id mismatch');
+    const keys = new Set(this.gateway.contentKeys());
+    const indexed = await this.index.query<{ content_key: string }>(
+      'SELECT file_path AS content_key FROM memories UNION SELECT file_path FROM memory_tombstones ' +
+      'UNION SELECT content_key FROM memory_revisions',
+    );
+    for (const row of indexed) keys.add(row.content_key);
+    return [...keys].sort();
+  }
+
   /** `listProjects`用の件数と最終更新時刻。`CloudMemoryService.listProjects`と同じくarchived済みも数える。 */
   async stats(projectIdInput: string): Promise<{ count: number; updated_at: string | null }> {
     const { projectId } = await this.bind(projectIdInput);

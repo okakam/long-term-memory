@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 
+import { handleScheduled } from './cron';
 import { workerHttpDeps, workerMcpDeps, type WorkerDepsOptions } from './deps';
 import type { Env } from './env';
 import { authRoutes, type WorkerContext } from './routes/auth';
@@ -49,4 +50,8 @@ export function createApp(options: WorkerDepsOptions = {}): Hono<{ Bindings: Env
 
 export const app = createApp();
 
-export default { fetch: app.fetch } satisfies ExportedHandler<Env>;
+export default {
+  fetch: app.fetch,
+  // Cron Triggers(wrangler.jsoncの`triggers.crons`)。期限切れ行とR2の孤立objectを掃除する(`cron.ts`)。
+  scheduled: (controller, env) => handleScheduled(controller, env),
+} satisfies ExportedHandler<Env>;

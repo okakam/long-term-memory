@@ -172,3 +172,52 @@ describe('ProjectStore maintenance・curation', () => {
     }
   });
 });
+
+describe('ProjectStore referencedContentKeys(Cronの孤立object削除)', () => {
+  const r2Keys = async (prefix: string) => (await env.MARKDOWN.list({ prefix })).objects.map((object) => object.key);
+
+  it('active(archived済みを含む)・revision・tombstoneが参照する本文keyを返す', async () => {
+    const { projectId, stub } = freshProject();
+    await stub.ensureProject(projectId, 'owner-uid');
+    const settings = await stub.maintenance(projectId, 'getSettings', [projectId]) as { version: number };
+    const enabled = await stub.maintenance(projectId, 'saveSettings', [projectId, { ...settings, enabled: true }, settings.version]) as { version: number };
+
+    const saved = await stub.invoke(projectId, 'saveAsync', [projectId, { ...input, name: 'archived-note' }], NO_SHARED_WRITE) as { id: string };
+    const current = await stub.invoke(projectId, 'getMaintenanceMemory', [projectId, saved.id], NO_SHARED_WRITE) as { content_hash: string };
+    const archived = await stub.invoke(projectId, 'applyMutationAsync', [{
+      operation_id: 'archive-1', project_id: projectId, expected_hashes: { [saved.id]: current.content_hash },
+      expected_settings_version: enabled.version,
+      action: { type: 'archive', memory_id: saved.id, archive_reason: 'completed' },
+      reason_code: 'completed', now: '2026-12-20T00:00:00.000Z',
+    }], NO_SHARED_WRITE) as { outcome: string };
+    expect(archived.outcome).toBe('applied');
+    const revisions = await stub.maintenance(projectId, 'listRevisions', [projectId, saved.id]) as Array<{ content_key: string }>;
+    expect(revisions).toHaveLength(1);
+    const [archivedKey] = await r2Keys(`${projectId}/memories/archived-note/`);
+
+    await stub.invoke(projectId, 'saveAsync', [projectId, { ...input, name: 'forgotten-note' }], NO_SHARED_WRITE);
+    const [forgottenKey] = await r2Keys(`${projectId}/memories/forgotten-note/`);
+    await stub.invoke(projectId, 'forgetAsync', [projectId, 'forgotten-note', 'test'], NO_SHARED_WRITE);
+
+    const referenced = await stub.referencedContentKeys(projectId);
+    expect(archivedKey).toBeDefined();
+    expect(forgottenKey).toBeDefined();
+    expect(referenced).toEqual(expect.arrayContaining([archivedKey, revisions[0]!.content_key, forgottenKey]));
+    expect(revisions[0]!.content_key.startsWith(`${projectId}/maintenance/revisions/`)).toBe(true);
+    expect(referenced.every((key) => key.startsWith(`${projectId}/`))).toBe(true);
+    expect(new Set(referenced).size).toBe(referenced.length);
+  });
+
+  it('未初期化のDOは空として扱わせず例外にする', async () => {
+    const { projectId, stub } = freshProject();
+    expect((await rejection(stub.referencedContentKeys(projectId)))?.message).toBe('project store is not initialized');
+    // 例外のあとも未初期化のまま(Cronの呼び出しでDOをprojectに結び付けない)。
+    expect((await rejection(stub.referencedContentKeys(projectId)))?.message).toBe('project store is not initialized');
+  });
+
+  it('別のproject IDでの呼び出しを拒否する', async () => {
+    const { projectId, stub } = freshProject();
+    await stub.ensureProject(projectId, 'owner-uid');
+    expect((await rejection(stub.referencedContentKeys('another-project')))?.message).toBe('project store id mismatch');
+  });
+});

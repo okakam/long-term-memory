@@ -1,7 +1,6 @@
 import type { JWTVerifyGetKey } from 'jose';
 
 import type { DirectoryUser, HttpDeps, UserDirectoryPort } from '@/lib/http/deps';
-import type { FetchSource } from '@/lib/maintenance/service-core';
 import type { McpDeps } from '@/lib/mcp/session-core';
 import { OAuthServiceCore } from '@/lib/oauth/service-core';
 import type { TelemetryStoreLike } from '@/lib/telemetry/store-core';
@@ -9,6 +8,7 @@ import type { TelemetryStoreLike } from '@/lib/telemetry/store-core';
 import { isEmailInDomain } from './auth/firebase-token';
 import { WorkerWebSessions } from './auth/web-session';
 import type { Env } from './env';
+import { workerFetchSource } from './maintenance/source-fetcher';
 import { DoMemoryRouter } from './memory/router';
 import { D1AuthStore } from './storage/d1-auth-store';
 import { D1OAuthStore } from './storage/d1-oauth-store';
@@ -23,16 +23,6 @@ export interface WorkerDepsOptions {
   /** telemetryの記録先。testで障害を起こすstoreへ差し替える。省略時はrequestごとの`D1TelemetryStore`。 */
   telemetryStore?: (env: Env) => TelemetryStoreLike;
 }
-
-/**
- * 仮の出典URL取得。常に取得不可を返すので、出典付きの自動棚卸し候補は検証できず適用されない。
- * Task 8で設計書5.8の`FetchSource`(`cloudflare/src/maintenance/source-fetcher.ts`)へ置き換える。
- */
-export const unavailableFetchSource: FetchSource = async () => ({
-  status: 'failed',
-  reason_code: 'network_error',
-  checked_at: new Date().toISOString(),
-});
 
 /** D1の`users`から、許可domainのuserだけを返す(Cloud RunのFirebase検索と同じく、許可外domainは見つからない扱い)。 */
 function allowedUsers(directory: D1UserDirectory, allowedDomain: string): UserDirectoryPort {
@@ -114,7 +104,8 @@ export function workerMcpDeps(
     authStore: http.authStore,
     oauth: http.oauth(),
     telemetry: http.telemetry,
-    fetchSource: unavailableFetchSource,
+    // 出典URLの取得(自動棚卸しのevidence確認)。規則は設計書5.8。
+    fetchSource: workerFetchSource,
     waitUntil: http.waitUntil,
   };
 }
