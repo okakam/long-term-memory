@@ -1,6 +1,6 @@
 import type { IndexStore } from '@/lib/storage/contracts';
 import { hashOpaqueSecret } from './crypto';
-import type { OAuthStoreLike } from './store';
+import type { OAuthStoreLike } from './store-contract';
 import type {
   ConsumeAuthorizationCodeInput,
   OAuthAccessToken,

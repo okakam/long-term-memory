@@ -1,7 +1,7 @@
 import { ulid } from 'ulid';
 
 import { KeyedMutex } from '@/lib/memory/mutex';
-import { computeHash } from '@/lib/markdown/file-io';
+import { computeHash } from '@/lib/markdown/hash';
 import { parseMemoryString, serializeMemory, sourcesFromBody } from '@/lib/markdown/frontmatter';
 import { rankMemoriesByRemotePpr } from '@/lib/graph/remote-assoc';
 import {
@@ -16,17 +16,9 @@ import {
   type UpdateInput,
 } from '@/lib/memory/types';
 import { assertMemoryName, assertProjectId, SHARED_PROJECT_ID } from '@/lib/slug';
-import { memoryObjectKey as gcsMemoryObjectKey, gcsStoragePrefix } from '@/lib/storage/gcs-markdown';
-import { createMarkdownStore } from '@/lib/storage/factory';
+import { memoryObjectKey as gcsMemoryObjectKey, gcsStoragePrefix } from '@/lib/storage/object-key';
 import type { IndexStore, MarkdownStore } from '@/lib/storage/contracts';
-import {
-  createFirestoreMetadataStore,
-  createFirestoreGateway,
-  type FirestoreMetadataStore,
-  type MemoryIndexRecord,
-  type TombstoneRecord,
-} from '@/lib/storage/firestore-metadata';
-import { openEphemeralIndex } from '@/lib/storage/sqlite-index';
+import type { FirestoreMetadataStore, MemoryIndexRecord, TombstoneRecord } from '@/lib/storage/firestore-metadata';
 import { rerank } from '@/lib/memory/rerank';
 import { DEFAULT_MAINTENANCE_SETTINGS, reviewSchedule } from '@/lib/maintenance/policy';
 import { FirestoreMaintenanceStore } from '@/lib/maintenance/firestore-store';
@@ -223,23 +215,13 @@ export class CloudMemoryService implements MaintenanceMemorySource {
     private readonly mutex: KeyedMutex,
     private readonly gcsPrefix: string = gcsStoragePrefix(),
     autoReindex = false,
+    curationStore: CurationStore = new FirestoreCurationStore(metadata.gateway),
   ) {
     this.maintenanceStore = new FirestoreMaintenanceStore(metadata, markdown, gcsPrefix);
-    this.curationStore = new FirestoreCurationStore(createFirestoreGateway());
+    this.curationStore = curationStore;
     this.readyPromise = autoReindex
       ? this.indexPromise.then((store) => this.mutex.run(SHARED_PROJECT_ID, () => this.reindexUnlocked(undefined, store)))
       : Promise.resolve();
-  }
-
-  static openDefault(): CloudMemoryService {
-    return new CloudMemoryService(
-      Promise.resolve(openEphemeralIndex()),
-      createMarkdownStore({ mode: 'cloud' }),
-      createFirestoreMetadataStore(),
-      new KeyedMutex(),
-      gcsStoragePrefix(),
-      true,
-    );
   }
 
   private async index(): Promise<IndexStore> {

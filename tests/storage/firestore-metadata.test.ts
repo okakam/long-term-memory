@@ -7,8 +7,8 @@ import type {
   MemoryIndexRecord,
 } from '@/lib/storage/firestore-metadata';
 import { FirestoreCurationStore } from '@/lib/curation/firestore-store';
+import { AdminFirestoreGateway } from '@/lib/storage/firestore-admin';
 import {
-  AdminFirestoreGateway,
   FirestoreDataError,
   FirestoreMetadataStore,
   withoutUndefined,
