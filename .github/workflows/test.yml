@@ -38,7 +38,12 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-          cache-dependency-path: cloudflare/pnpm-lock.yaml
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            cloudflare/pnpm-lock.yaml
+      # cloudflare/はsrc/libを直接importするため、ルートの依存も必要になる。
+      - run: pnpm install --frozen-lockfile
       - run: pnpm --dir cloudflare install --frozen-lockfile
       - run: pnpm --dir cloudflare test
       - run: pnpm --dir cloudflare typecheck
+      - run: pnpm --dir cloudflare build

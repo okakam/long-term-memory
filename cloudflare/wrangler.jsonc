@@ -4,6 +4,8 @@
   "name": "ltm-poc",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-28",
+  // src/libの既存ロジックがnode:crypto(createHash等)を使うため有効にする(Phase 1)。
+  "compatibility_flags": ["nodejs_compat"],
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
