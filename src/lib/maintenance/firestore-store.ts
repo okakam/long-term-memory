@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { computeHash } from '@/lib/markdown/hash';
 import type { MarkdownStore } from '@/lib/storage/contracts';
 import { FirestoreMetadataStore, type MemoryIndexRecord } from '@/lib/storage/firestore-metadata';
+import { revisionObjectKey } from '@/lib/storage/object-key';
 import type { MaintenanceSettings } from '@/lib/maintenance/types';
 import type {
   MaintenanceEvent,
@@ -65,7 +66,7 @@ export class FirestoreMaintenanceStore implements MaintenanceStore {
     const project = assertProjectId(projectId);
     const memoryHash = createHash('sha256').update(memoryId).digest('hex');
     const contentHash = computeHash(body);
-    const key = `${this.gcsPrefix}/${project}/maintenance/revisions/${memoryHash}/${revisionId}-${contentHash}.md`;
+    const key = revisionObjectKey(this.gcsPrefix, project, memoryHash, revisionId, contentHash);
     await this.markdown.write(key, body, { contentHash });
     return key;
   }

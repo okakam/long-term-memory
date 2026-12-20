@@ -289,6 +289,34 @@ export function defineCloudMemoryServiceContract(name: string, env: CloudMemoryS
     expect([...markdown.objects.keys()][0]).toMatch(/^custom-prefix\/demo\/memories\/prefixed-note\/[a-f0-9]{64}\.md$/);
     }));
 
+    test.each([
+      ['projects', 'projects/demo/'],
+      // R2(ProjectStore DO)はprefixなしで、keyを`<project>/`から始める。先頭に`/`を付けない。
+      ['', 'demo/'],
+    ])('棚卸しのrevision本文keyもprefix(%j)とprojectの配下に置く', (prefix, base) => env.run(async (deps) => {
+    const index = await deps.newIndex();
+    const markdown = new FakeMarkdownStore();
+    const metadata = new FirestoreMetadataStore(deps.newGateway());
+    await metadata.createProject('demo', 'owner');
+    const service = new CloudMemoryService(Promise.resolve(index), markdown, metadata, new KeyedMutex(), prefix);
+    const saved = await service.save('demo', { name: 'revised-note', description: 'before', type: 'project', body: 'before body' });
+    const settings = await service.maintenanceStore.saveSettings('demo', { ...DEFAULT_MAINTENANCE_SETTINGS, enabled: true }, 0);
+    const current = (await service.getMaintenanceMemory('demo', saved.id))!;
+
+    const result = await service.applyMutationAsync({
+      operation_id: 'revision-key', project_id: 'demo', expected_hashes: { [saved.id]: current.content_hash },
+      expected_settings_version: settings.version,
+      action: { type: 'patch', memory_id: saved.id, patch: { body: 'after body' } },
+      reason_code: 'confirmed', now: '2026-10-12T00:00:00.000Z',
+    });
+
+    expect(result.outcome).toBe('applied');
+    const [revision] = await service.listRevisionsAsync('demo', saved.id);
+    expect(revision!.content_key.startsWith(`${base}maintenance/revisions/`)).toBe(true);
+    expect(revision!.content_key).toMatch(/\/[a-f0-9]{64}\/[^/]+-[a-f0-9]{64}\.md$/);
+    for (const key of markdown.objects.keys()) expect(key.startsWith(base), key).toBe(true);
+    }));
+
     test('SQLite cache更新に失敗したsaveはFirestore metadataを残さない', () => env.run(async (deps) => {
     const index = await deps.newIndex();
     const markdown = new FakeMarkdownStore();
