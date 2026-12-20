@@ -10,3 +10,19 @@ onlyBuiltDependencies:
   - esbuild
   - sharp
   - unrs-resolver
+# 間接依存の既知脆弱性を、親packageの許す範囲(同じmajor)の修正版へ上げる。
+# 記録: docs/superpowers/plans/2026-10-12-dependency-update.md(2026-12-20)。
+overrides:
+  '@grpc/grpc-js@>=1.0.0 <1.13.6': ^1.14.7
+  '@hono/node-server@>=2.0.0 <2.1.6': ^2.1.13
+  body-parser@>=2.0.0 <2.4.0: ^2.4.0
+  cross-spawn@>=7.0.0 <7.1.1: ^7.1.2
+  fast-uri@>=3.0.0 <3.1.9: ^3.1.9
+  fast-xml-parser@>=5.0.0 <5.12.1: ^5.12.1
+  hono@>=4.0.0 <4.13.16: ^4.13.27
+  ip-address@>=10.0.0 <10.7.4: ^10.7.7
+  qs@>=6.7.0 <6.16.1: ^6.17.2
+  re2js@>=2.0.0 <2.8.7: ^2.11.0
+  semver@>=6.0.0 <6.3.2: ^6.3.2
+  semver@>=7.0.0 <7.8.6: ^7.8.6
+  websocket-driver@<0.8.3: ^0.8.3

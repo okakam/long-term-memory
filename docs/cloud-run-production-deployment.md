@@ -37,7 +37,7 @@ OAuthのmetadata、browser login、MCP受入のいずれかが失敗した場合
 Firebase AuthenticationのBlocking FunctionsはCloud Run deployとは別管理です。Functionsのコードを変更した場合は、Identity Platformへ接続した認証済み開発コンテナから次を実行し、Firebase ConsoleのAuthentication → Settings → Blocking functionsで`beforeUserCreated`と`beforeUserSignedIn`の登録を確認します。
 
 ```bash
-pnpm --dir functions --ignore-workspace install --frozen-lockfile --ignore-scripts
+pnpm --dir functions install --frozen-lockfile --ignore-scripts
 firebase deploy --project="$LTM_PROJECT_ID" --only functions
 ```
 

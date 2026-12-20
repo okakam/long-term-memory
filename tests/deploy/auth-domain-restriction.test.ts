@@ -4,9 +4,9 @@ import { expect, test } from 'vitest';
 
 test('CIはFirebase Blocking Functionsのtestとbuildを実行する', async () => {
   const workflow = await readFile('.github/workflows/cloud-run.yml', 'utf8');
-  expect(workflow).toContain('pnpm --dir functions --ignore-workspace install --frozen-lockfile --ignore-scripts');
-  expect(workflow).toContain('pnpm --dir functions --ignore-workspace test');
-  expect(workflow).toContain('pnpm --dir functions --ignore-workspace build');
+  expect(workflow).toContain('pnpm --dir functions install --frozen-lockfile --ignore-scripts');
+  expect(workflow).toContain('pnpm --dir functions test');
+  expect(workflow).toContain('pnpm --dir functions build');
 });
 
 test('運用ドキュメントはokakam.net制限とFunctions deployを記載する', async () => {
