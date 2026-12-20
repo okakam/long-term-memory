@@ -12,6 +12,8 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*", "/oauth/*", "/.well-known/*"]
   },
+  // Markdown本文の正本(設計書5.5)。keyは<project_id>/memories/<name>/<sha256>.md。
+  "r2_buckets": [{ "binding": "MARKDOWN", "bucket_name": "ltm-markdown" }],
   "durable_objects": { "bindings": [{ "name": "PROJECT_STORE", "class_name": "ProjectStore" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProjectStore"] }],
   "observability": { "enabled": true },
