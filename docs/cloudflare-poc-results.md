@@ -86,6 +86,8 @@ Task 3〜5の単体テスト(`cloudflare/test/`)で確認済み。判定は5章�
 
 結論: 不合格の項目はない。設計書5.2の第一案(WorkerでMCPを処理する)のままPhase 1へ進む。
 
+追記(2026-12-20、Phase 1): PoCのコードは`nodejs_compat`なしで動いたが、Phase 1で共有した`src/lib`が`node:crypto`(`createHash`等)を使うため、`wrangler.jsonc`で`nodejs_compat`を有効にした。dry-runのbundleは非圧縮2,534KiB / gzip 428KiBで、上限(非圧縮64MiB)に十分収まる。
+
 ## 6. 無料枠の上限値の確認
 
 確認日: 2026-11-28。Workers Free planの値。

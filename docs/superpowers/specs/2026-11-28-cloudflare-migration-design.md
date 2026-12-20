@@ -233,6 +233,15 @@ Phase 5のDNS切替は、新しい`workers.dev` URLの案内に読み替える�
 - MCP処理をDOへ寄せる代替案では、routerをprincipalごとに分ける。
 - Phase 0で現行データの規模を測り、無料枠に収まらなければ設計を改訂する。
 - ローカルストレージモードは廃止を推奨。
+- Phase 1(2026-12-20)で次を決めた。
+  - `cloudflare/`は`src/lib`を`@/`で直接importして共有する。Workersから読むmoduleは、Node専用の既定配線(firebase-admin、better-sqlite3、`node:fs`等)を別moduleへ分け、`src/lib/workers-safe.ts`の一覧をルートの`tests/lib/workers-safe.test.ts`がimport graphで検査する。
+  - 記憶metadata・maintenance・curationは、既存の`FirestoreMetadataStore`・`FirestoreMaintenanceStore`・`FirestoreCurationStore`をそのまま使い、`FirestoreGateway`をDO SQLiteの文書表(`ltm_documents`)で実装する。検索indexは既存の`IndexStore`とschemaをDO SQLiteへ置く。
+  - DO SQLiteはSQLの`BEGIN`・`SAVEPOINT`を拒否するため、`IndexStore.transaction`の入れ子をsavepointの意味に定める(DOは`storage.transaction`の入れ子、better-sqlite3は`SAVEPOINT`)。reindexのmemory単位rollbackはこれで表す。
+  - D1には対話的なtransactionがないため、原子性は条件付き`UPDATE … RETURNING`の1文か`batch`で保証する。code・authorization transactionの消費とrefresh rotationは、同時実行でも成功が1本だけになることを契約testで確認した。
+  - `src/lib`の`node:crypto`を使うため`nodejs_compat`を有効にした。
+  - PoCのseed route(`/api/poc/seed`)と負荷計測scriptは削除した。MCPのPoC tool(`poc_search`)はPhase 2で17 toolsに置き換える。
+  - Markdown本文はfs実装とR2実装で共有する契約testを作らず、R2実装はGCS実装と同じ意味(条件付き書き込み、存在しないkeyの例外)をtestで確認した。
+  - Cloud Runの`/tmp`揮発を前提にした契約test(新しいinstanceでcacheを再構築する)は、DO SQLiteが永続なのでworkerdでは実行しない。
 
 ### builderに任せること
 
