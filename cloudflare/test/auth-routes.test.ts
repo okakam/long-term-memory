@@ -4,7 +4,6 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTPayload
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { fetchJwksWithCache } from '../src/auth/firebase-token';
-import { resolveWorkerPrincipal } from '../src/auth/principal';
 import { workerHttpDeps } from '../src/deps';
 import type { Env } from '../src/env';
 import { createApp } from '../src/index';
@@ -291,46 +290,6 @@ describe('GET /api/auth/config', () => {
       apiKey: 'public-api-key', authDomain: 'example.firebaseapp.com', projectId: PROJECT, appId: 'app-id',
     });
     expect((await call('/api/auth/config?x=1')).status).toBe(400);
-  });
-});
-
-describe('resolveWorkerPrincipal', () => {
-  async function pat(session: string): Promise<string> {
-    const created = await call('/api/auth/tokens', { method: 'POST', session, body: JSON.stringify({ label: 'MCP' }) });
-    return (await created.json() as { token: string }).token;
-  }
-
-  function request(path: string, headers: Record<string, string>): Request {
-    return new Request(ORIGIN + path, { method: 'POST', headers });
-  }
-
-  test('/api/mcpは有効なcookieだけでは認証しない', async () => {
-    const session = await signIn();
-    const deps = workerHttpDeps(testEnv, createExecutionContext());
-
-    await expect(resolveWorkerPrincipal(request('/api/mcp', { cookie: `ltm_session=${session}` }), deps)).resolves.toBeNull();
-  });
-
-  test('/api/mcpはBearerのPATで解決し、cookieを見ない', async () => {
-    const session = await signIn('user-1');
-    const token = await pat(session);
-    const otherSession = await signIn('user-2');
-    const deps = workerHttpDeps(testEnv, createExecutionContext());
-
-    const principal = await resolveWorkerPrincipal(
-      request('/api/mcp', { authorization: `Bearer ${token}`, cookie: `ltm_session=${otherSession}` }), deps);
-    expect(principal).toMatchObject({ userId: 'user-1', credentialKind: 'pat' });
-    await expect(resolveWorkerPrincipal(request('/api/mcp', { authorization: 'Bearer ltm_invalid' }), deps)).resolves.toBeNull();
-  });
-
-  test('web routeはcookieだけで解決し、MCP用のBearerを受け付けない', async () => {
-    const session = await signIn('user-1');
-    const token = await pat(session);
-    const deps = workerHttpDeps(testEnv, createExecutionContext());
-
-    await expect(resolveWorkerPrincipal(request('/api/projects', { cookie: `ltm_session=${session}` }), deps))
-      .resolves.toEqual({ userId: 'user-1', credentialKind: 'session' });
-    await expect(resolveWorkerPrincipal(request('/api/projects', { authorization: `Bearer ${token}` }), deps)).resolves.toBeNull();
   });
 });
 

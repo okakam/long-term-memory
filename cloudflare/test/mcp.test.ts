@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/sdk/types.js';
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { authRequired } from '@/lib/auth/config';
@@ -22,6 +23,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAINTENANCE_TOKEN = 'test-maintenance-token';
 const AUTO_MAINTENANCE_TOKEN = 'test-auto-maintenance-token';
 const CURATOR = 'curator-1';
+// 有効なweb sessionを作るtestだけで使うFirebase project ID。
+const FIREBASE_PROJECT = 'test-project';
 
 // ルートの`src/lib/mcp/server.ts`が通常modeで登録する17 tools(登録順)。
 const TOOL_NAMES = [
@@ -193,9 +196,45 @@ describe('POST /api/mcp', () => {
     expect(await telemetryRows()).toEqual([]);
   });
 
-  test('/api/mcpはweb sessionのcookieを認証に使わない', async () => {
-    const response = await call({ body: JSON.stringify(toolCall('list_projects')), headers: { cookie: 'ltm_session=anything' } });
-    expect(response.status).toBe(401);
+  test('/api/mcpはweb sessionのcookieを認証に使わず、Bearerと一緒に送られたcookieも見ない', async () => {
+    // 実際のログイン(POST /api/auth/session)で有効なcookieを作り、web routeでは認証に通ることを先に確かめる。
+    const { privateKey, publicKey } = await generateKeyPair('RS256');
+    const firebaseKeys = createLocalJWKSet({ keys: [{ ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256' }] });
+    const app = createApp({ firebaseKeys });
+    const bindings: Env = { ...env, FIREBASE_PROJECT_ID: FIREBASE_PROJECT };
+    const now = Math.floor(Date.now() / 1000);
+    const idToken = await new SignJWT({ email: 'user-1@okakam.net', email_verified: true, auth_time: now - 60 })
+      .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+      .setIssuer(`https://securetoken.google.com/${FIREBASE_PROJECT}`)
+      .setAudience(FIREBASE_PROJECT)
+      .setSubject('user-1')
+      .setIssuedAt(now - 60)
+      .setExpirationTime(now + 3600)
+      .sign(privateKey);
+    const signIn = await call({
+      app, env: bindings, path: '/api/auth/session', body: JSON.stringify({ idToken }),
+      headers: { host: 'example.com', origin: ORIGIN },
+    });
+    expect(signIn.status).toBe(204);
+    const session = /^ltm_session=([A-Za-z0-9_-]{43});/.exec(signIn.headers.get('set-cookie') ?? '')?.[1];
+    expect(session).toBeDefined();
+    const cookie = `ltm_session=${session}`;
+    const web = await call({ app, env: bindings, method: 'GET', path: '/api/projects', headers: { host: 'example.com', cookie } });
+    expect(web.status).toBe(200);
+
+    const listProjects = JSON.stringify(toolCall('list_projects'));
+    const cookieOnly = await call({ app, env: bindings, body: listProjects, headers: { cookie } });
+    expect(cookieOnly.status).toBe(401);
+    expect(await cookieOnly.text()).toBe('authentication required');
+
+    // user-2のPATとuser-1のcookieを一緒に送ると、PATのuser-2として扱う(user-1のprojectは見えない)。
+    const ownProject = await projectOwnedBy('user-2', 'own');
+    const cookieUsersProject = await projectOwnedBy('user-1', 'cookie');
+    const listed = await tool('list_projects', {}, { app, env: bindings, token: await patFor('user-2'), headers: { cookie } });
+    expect(listed.isError).toBe(false);
+    const ids = (JSON.parse(listed.text) as Array<{ project_id: string }>).map((item) => item.project_id);
+    expect(ids).toContain(ownProject);
+    expect(ids).not.toContain(cookieUsersProject);
   });
 
   test('memberでないprojectへのtool callは200のisError', async () => {
