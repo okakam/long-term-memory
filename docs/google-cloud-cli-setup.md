@@ -263,9 +263,9 @@ Authorized domains はログイン元の Web hostname の許可リストであ�
 
 repository の functions/ には、@okakam.net 以外を拒否する beforeUserCreated と beforeUserSignedIn を定義しています。Google の hd=okakam.net は選択画面の hint であり、認可判定ではありません。
 
-    pnpm --dir functions --ignore-workspace install --frozen-lockfile --ignore-scripts
-    pnpm --dir functions --ignore-workspace test
-    pnpm --dir functions --ignore-workspace build
+    pnpm --dir functions install --frozen-lockfile --ignore-scripts
+    pnpm --dir functions test
+    pnpm --dir functions build
     firebase deploy --project="$LTM_PROJECT_ID" --only functions
 
 Cloud Build は functions/ だけを upload して pnpm install するため、ルートの pnpm-workspace.yaml は使われません。pnpm 11 は未許可の build script を `ERR_PNPM_IGNORED_BUILDS` で拒否するので、functions/pnpm-workspace.yaml にも `allowBuilds` を置きます。依存を追加して build script を持つpackageが増えた場合は、ここにも許可/不許可を追記します。また、pnpm project の Functions build は `@google-cloud/functions-framework` を dependencies に明示しないと失敗します。`firebase-admin` も `firebase-functions` の必須 peer dependency として明示します。

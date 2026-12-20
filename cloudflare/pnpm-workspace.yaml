@@ -3,3 +3,7 @@
 allowBuilds:
   esbuild: true
   workerd: true
+# 間接依存の既知脆弱性を、親packageの許す範囲(同じmajor)の修正版へ上げる(ルートと同じ方針)。
+overrides:
+  cross-spawn@>=7.0.0 <7.1.1: ^7.1.2
+  ws@>=8.0.0 <8.23.0: ^8.23.4
