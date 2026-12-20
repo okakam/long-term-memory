@@ -28,6 +28,8 @@ const sharedRootTests = [
   'tests/lib/mcp/schemas.test.ts',
   'tests/lib/mcp/principal-core.test.ts',
   'tests/lib/mcp/session-core.test.ts',
+  'tests/lib/mcp/tool-list-cache.test.ts',
+  'tests/lib/http/mcp-handlers.test.ts',
   'tests/lib/telemetry/query.test.ts',
   'tests/lib/telemetry/window.test.ts',
   'tests/lib/telemetry/store-core.test.ts',
@@ -40,8 +42,16 @@ const sharedRootTests = [
 export default defineConfig({
   plugins: [cloudflareTest(async () => ({
     wrangler: { configPath: './wrangler.jsonc' },
-    // test/apply-migrations.tsがD1へ適用する。
-    miniflare: { bindings: { TEST_MIGRATIONS: await readD1Migrations(resolve(import.meta.dirname, 'migrations')) } },
+    miniflare: {
+      bindings: {
+        // test/apply-migrations.tsがD1へ適用する。
+        TEST_MIGRATIONS: await readD1Migrations(resolve(import.meta.dirname, 'migrations')),
+        // secretsとcuratorのUID(test専用の値)。varsと同じくprocess.envにも入る。
+        LTM_CURATOR_USER_ID: 'curator-1',
+        LTM_MAINTENANCE_TOKEN: 'test-maintenance-token',
+        LTM_AUTO_MAINTENANCE_TOKEN: 'test-auto-maintenance-token',
+      },
+    },
   }))],
   resolve: { alias: { '@': resolve(repoRoot, 'src') } },
   server: { fs: { allow: [repoRoot] } },

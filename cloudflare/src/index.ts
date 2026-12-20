@@ -1,9 +1,9 @@
 import { Hono } from 'hono';
 
-import { workerHttpDeps, type WorkerDepsOptions } from './deps';
+import { workerHttpDeps, workerMcpDeps, type WorkerDepsOptions } from './deps';
 import type { Env } from './env';
-import { handleMcpRequest } from './mcp/poc-server';
 import { authRoutes, type WorkerContext } from './routes/auth';
+import { mcpRoutes } from './routes/mcp';
 import { sameOriginGuard } from './routes/same-origin';
 
 export { ProjectStore } from './project-store';
@@ -18,14 +18,14 @@ function executionContext(c: WorkerContext): Pick<ExecutionContext, 'waitUntil'>
   }
 }
 
-/** Worker全体のrouting。`options`はtest用(Firebase ID tokenの署名鍵の差し替え)。 */
+/** Worker全体のrouting。`options`はtest用(Firebase ID tokenの署名鍵とtelemetry storeの差し替え)。 */
 export function createApp(options: WorkerDepsOptions = {}): Hono<{ Bindings: Env }> {
   const app = new Hono<{ Bindings: Env }>();
   const deps = (c: WorkerContext) => workerHttpDeps(c.env, executionContext(c), options);
 
   app.use('/api/*', sameOriginGuard);
   app.get('/api/health', (c) => c.json({ ok: true }));
-  app.post('/api/mcp', (c) => handleMcpRequest(c.req.raw, c.env));
+  app.route('/', mcpRoutes((c) => workerMcpDeps(c.env, executionContext(c), options)));
   app.route('/', authRoutes(deps));
 
   // run_worker_firstでWorkerへ来た未定義pathは、SPAのindex.htmlではなくJSONの404にする。

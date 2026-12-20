@@ -242,6 +242,12 @@ Phase 5のDNS切替は、新しい`workers.dev` URLの案内に読み替える�
   - PoCのseed route(`/api/poc/seed`)と負荷計測scriptは削除した。MCPのPoC tool(`poc_search`)はPhase 2で17 toolsに置き換える。
   - Markdown本文はfs実装とR2実装で共有する契約testを作らず、R2実装はGCS実装と同じ意味(条件付き書き込み、存在しないkeyの例外)をtestで確認した。
   - Cloud Runの`/tmp`揮発を前提にした契約test(新しいinstanceでcacheを再構築する)は、DO SQLiteが永続なのでworkerdでは実行しない。
+- Phase 2 Task 5(2026-12-20)で、17 toolsのMCP endpointをWorkerへ載せ、CPU時間を測った(`docs/cloudflare-poc-results.md` 7章)。
+  - `tools/list`のzod→JSON Schema変換は、isolate単位でcacheする(`src/lib/mcp/tool-list-cache.ts`)。`McpServer`はrequestごとに作る。
+  - `wrangler dev`では、新しいisolateの初回requestが21〜34 msで、10 msを恒常的に超えた。後続は中央値3 msである。PoCのローカル/本番比(約2倍)で換算すると、本番の初回は約10〜17 msの見込みになる。
+  - 5.2の判断(第一案を維持するか、起動時に変換を済ませるか、`McpRouter` DOの代替案へ移すか)は、ユーザーの判断待ちとした。それまでは第一案のまま実装を切り替えない。選択肢は同7.4節にある。
+  - Workerは、`handleMcpPost`が認証と`canWriteShared`の判定を終えてから、`svc`をfactoryとして呼ぶ。判定結果は、そのまま`DoMemoryRouter`の`grantsSharedWrite`になる。
+  - MCPの設定はvars(`AUTH_REQUIRED`、`MCP_OAUTH_ENABLED`、`MCP_PUBLIC_URL`、`MCP_ALLOWED_ORIGINS`、`LTM_CURATOR_USER_ID`等)とsecrets(`LTM_MAINTENANCE_TOKEN`、`LTM_AUTO_MAINTENANCE_TOKEN`)で渡す。どちらも`nodejs_compat`で`process.env`に入り、共有codeはそこから読む。
 
 ### builderに任せること
 
