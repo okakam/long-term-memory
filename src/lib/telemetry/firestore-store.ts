@@ -2,14 +2,24 @@ import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 
 import { getFirebaseAdminApp } from '@/lib/auth/firebase';
 
-import type { ConnectEvent, TelemetryRow, TelemetryStoreLike, ToolCallEvent } from './store-core';
+import {
+  connectFields,
+  telemetryExpiresAt,
+  toolCallFields,
+  withTelemetryTimeout,
+  type ConnectEvent,
+  type TelemetryFields,
+  type TelemetryRow,
+  type TelemetryStoreLike,
+  type ToolCallEvent,
+} from './store-core';
+
+export { TELEMETRY_RETENTION_DAYS } from './store-core';
 
 export const TELEMETRY_COLLECTION = 'telemetryEvents';
-/** Covers the longest dashboard window (365 days). Firestore TTL deletes expired events. */
-export const TELEMETRY_RETENTION_DAYS = 400;
-const WRITE_TIMEOUT_MS = 2_000;
 
-type TelemetryDocument = Omit<TelemetryRow, 'id'> & { expires_at: Date };
+/** Firestore TTL deletes expired events (`expires_at`). */
+type TelemetryDocument = TelemetryFields & { expires_at: Date };
 
 export interface TelemetryEventsBackend {
   add(data: TelemetryDocument): Promise<void>;
@@ -29,10 +39,6 @@ function adminBackend(firestore: Firestore): TelemetryEventsBackend {
   };
 }
 
-function expiresAt(ts: string): Date {
-  return new Date(Date.parse(ts) + TELEMETRY_RETENTION_DAYS * 86_400_000);
-}
-
 /**
  * Durable, best-effort telemetry. A failed or slow write must never fail the MCP
  * call being measured, so writes time out and only log. Only aggregate fields are
@@ -42,23 +48,13 @@ export class FirestoreTelemetryStore implements TelemetryStoreLike {
   constructor(private readonly backend: TelemetryEventsBackend) {}
 
   async recordToolCall(event: ToolCallEvent): Promise<void> {
-    const ts = event.ts ?? new Date().toISOString();
-    await this.write({
-      ts, event: 'tool_call', project_id: event.projectId, session_id: event.sessionId ?? null, user_id: event.userId ?? null,
-      tool: event.tool, kind: event.kind, ok: event.ok ? 1 : 0, error_code: event.errorCode ?? null,
-      duration_ms: Math.max(0, Math.floor(event.durationMs)), result_count: event.resultCount ?? null,
-      result_chars: event.resultChars ?? null, maintenance: event.maintenance ? 1 : 0,
-      expires_at: expiresAt(ts),
-    });
+    const fields = toolCallFields(event);
+    await this.write({ ...fields, expires_at: telemetryExpiresAt(fields.ts) });
   }
 
   async recordConnect(event: ConnectEvent): Promise<void> {
-    const ts = event.ts ?? new Date().toISOString();
-    await this.write({
-      ts, event: 'connect', project_id: event.projectId, session_id: event.sessionId, user_id: event.userId ?? null,
-      tool: null, kind: null, ok: 1, error_code: null, duration_ms: 0,
-      result_count: null, result_chars: null, maintenance: 0, expires_at: expiresAt(ts),
-    });
+    const fields = connectFields(event);
+    await this.write({ ...fields, expires_at: telemetryExpiresAt(fields.ts) });
   }
 
   async rows(options: { from?: Date; to?: Date; projectId?: string } = {}): Promise<TelemetryRow[]> {
@@ -75,18 +71,10 @@ export class FirestoreTelemetryStore implements TelemetryStoreLike {
   close(): void {}
 
   private async write(data: TelemetryDocument): Promise<void> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await Promise.race([
-        this.backend.add(data),
-        new Promise<never>((_resolve, reject) => {
-          timer = setTimeout(() => reject(new Error('timed out')), WRITE_TIMEOUT_MS);
-        }),
-      ]);
+      await withTelemetryTimeout(this.backend.add(data));
     } catch (error) {
       console.warn(`telemetry write failed: ${error instanceof Error ? error.message.slice(0, 200) : 'unknown'}`);
-    } finally {
-      clearTimeout(timer);
     }
   }
 }

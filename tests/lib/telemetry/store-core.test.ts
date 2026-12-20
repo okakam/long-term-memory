@@ -63,3 +63,34 @@ test('storeの失敗は呼び出し側へ伝えず、以後の記録を止める
   await recordConnectTo(store, { projectId: '__global__', sessionId: 'session-1' });
   expect(store.recordConnect).not.toHaveBeenCalled();
 });
+
+test('記録の停止は失敗したstoreだけに効き、別のstoreへは記録を続ける', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  const broken = {
+    recordToolCall: vi.fn(async () => { throw new Error('storage down'); }),
+    recordConnect: vi.fn(),
+  } as unknown as TelemetryStoreLike;
+  const healthy = new TelemetryStore();
+  await recordToolCallTo(broken, { projectId: 'alpha', tool: 'get_memory', kind: 'read', ok: true, durationMs: 1 });
+
+  await recordToolCallTo(healthy, { projectId: 'alpha', tool: 'get_memory', kind: 'read', ok: true, durationMs: 1 });
+  await recordConnectTo(healthy, { projectId: '__global__', sessionId: 'session-1' });
+  expect(healthy.rows().map((row) => row.event)).toEqual(['tool_call', 'connect']);
+
+  await recordToolCallTo(broken, { projectId: 'alpha', tool: 'get_memory', kind: 'read', ok: true, durationMs: 1 });
+  await recordConnectTo(broken, { projectId: '__global__', sessionId: 'session-1' });
+  expect(broken.recordToolCall).toHaveBeenCalledTimes(1);
+  expect(broken.recordConnect).not.toHaveBeenCalled();
+});
+
+test('resetRecorderStateは停止したstoreを再び有効にする', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  const store = {
+    recordToolCall: vi.fn(async () => { throw new Error('storage down'); }),
+    recordConnect: vi.fn(),
+  } as unknown as TelemetryStoreLike;
+  await recordToolCallTo(store, { projectId: 'alpha', tool: 'get_memory', kind: 'read', ok: true, durationMs: 1 });
+  resetRecorderState();
+  await recordConnectTo(store, { projectId: '__global__', sessionId: 'session-1' });
+  expect(store.recordConnect).toHaveBeenCalledTimes(1);
+});

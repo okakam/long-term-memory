@@ -52,6 +52,52 @@ export interface TelemetryStoreLike {
   close(): void | Promise<void>;
 }
 
+/** Dashboardの最長期間(365日)を覆う保存期間。期限切れの行はFirestoreのTTL、WorkerではCronが消す。 */
+export const TELEMETRY_RETENTION_DAYS = 400;
+/** 書き込みの上限時間。これを超えた書き込みは打ち切り、MCP呼び出しを待たせない。 */
+export const TELEMETRY_WRITE_TIMEOUT_MS = 2_000;
+
+/** storeが保存するfield(`id`はstoreが採番する)。本文・tool inputを持たない。 */
+export type TelemetryFields = Omit<TelemetryRow, 'id'>;
+
+export function toolCallFields(event: ToolCallEvent): TelemetryFields {
+  return {
+    ts: event.ts ?? new Date().toISOString(), event: 'tool_call',
+    project_id: event.projectId, session_id: event.sessionId ?? null, user_id: event.userId ?? null, tool: event.tool, kind: event.kind,
+    ok: event.ok ? 1 : 0, error_code: event.errorCode ?? null,
+    duration_ms: Math.max(0, Math.floor(event.durationMs)), result_count: event.resultCount ?? null,
+    result_chars: event.resultChars ?? null, maintenance: event.maintenance ? 1 : 0,
+  };
+}
+
+export function connectFields(event: ConnectEvent): TelemetryFields {
+  return {
+    ts: event.ts ?? new Date().toISOString(), event: 'connect',
+    project_id: event.projectId, session_id: event.sessionId, user_id: event.userId ?? null, tool: null, kind: null,
+    ok: 1, error_code: null, duration_ms: 0, result_count: null, result_chars: null, maintenance: 0,
+  };
+}
+
+/** `ts`の`TELEMETRY_RETENTION_DAYS`日後。 */
+export function telemetryExpiresAt(ts: string): Date {
+  return new Date(Date.parse(ts) + TELEMETRY_RETENTION_DAYS * 86_400_000);
+}
+
+/** `promise`が`timeoutMs`以内に終わらなければ`timed out`で失敗させる。元の処理は止まらない。 */
+export async function withTelemetryTimeout<T>(promise: Promise<T>, timeoutMs = TELEMETRY_WRITE_TIMEOUT_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('timed out')), timeoutMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Process-local telemetry for local development and tests. Cloud mode uses FirestoreTelemetryStore. */
 export class TelemetryStore implements TelemetryStoreLike {
   private readonly events: TelemetryRow[] = [];
@@ -67,21 +113,11 @@ export class TelemetryStore implements TelemetryStoreLike {
   }
 
   recordToolCall(event: ToolCallEvent): void {
-    this.events.push({
-      id: this.nextId++, ts: event.ts ?? new Date().toISOString(), event: 'tool_call',
-      project_id: event.projectId, session_id: event.sessionId ?? null, user_id: event.userId ?? null, tool: event.tool, kind: event.kind,
-      ok: event.ok ? 1 : 0, error_code: event.errorCode ?? null,
-      duration_ms: Math.max(0, Math.floor(event.durationMs)), result_count: event.resultCount ?? null,
-      result_chars: event.resultChars ?? null, maintenance: event.maintenance ? 1 : 0,
-    });
+    this.events.push({ id: this.nextId++, ...toolCallFields(event) });
   }
 
   recordConnect(event: ConnectEvent): void {
-    this.events.push({
-      id: this.nextId++, ts: event.ts ?? new Date().toISOString(), event: 'connect',
-      project_id: event.projectId, session_id: event.sessionId, user_id: event.userId ?? null, tool: null, kind: null,
-      ok: 1, error_code: null, duration_ms: 0, result_count: null, result_chars: null, maintenance: 0,
-    });
+    this.events.push({ id: this.nextId++, ...connectFields(event) });
   }
 
   rows(options: { from?: Date; to?: Date; projectId?: string } = {}): TelemetryRow[] {
@@ -104,24 +140,27 @@ export type ToolCallRecord = Omit<ToolCallEvent, 'sessionId' | 'errorCode'> & {
   errorCode?: TelemetryErrorCode | null;
 };
 
-let brokenStore = false;
-let warned = false;
+/**
+ * 書き込みに失敗したstore。停止はstore instanceごとに効く。Cloud Runは既定storeが1つなので、
+ * 1回の失敗でprocess内の記録が止まる(従来どおり)。Workerはrequestごとにstoreを作るので、
+ * D1の一時的な障害で止まるのはそのrequestの記録だけになる。
+ */
+let brokenStores = new WeakSet<TelemetryStoreLike>();
 
-export function telemetryEnabled(): boolean {
-  return process.env.LTM_TELEMETRY !== '0' && !brokenStore;
+/** opt-out(`LTM_TELEMETRY=0`)でなく、`store`を渡したときはそのstoreが停止していなければtrue。 */
+export function telemetryEnabled(store?: TelemetryStoreLike): boolean {
+  return process.env.LTM_TELEMETRY !== '0' && !(store && brokenStores.has(store));
 }
 
-function disableTelemetry(): void {
-  brokenStore = true;
-  if (!warned) {
-    warned = true;
-    console.warn('telemetry disabled after storage failure');
-  }
+function disableTelemetry(store: TelemetryStoreLike, error: unknown): void {
+  if (brokenStores.has(store)) return;
+  brokenStores.add(store);
+  const reason = error instanceof Error ? `: ${error.message.slice(0, 200)}` : '';
+  console.warn(`telemetry disabled after storage failure${reason}`);
 }
 
 export function resetRecorderState(): void {
-  brokenStore = false;
-  warned = false;
+  brokenStores = new WeakSet();
 }
 
 export function errorCode(error: unknown): TelemetryErrorCode {
@@ -133,9 +172,9 @@ export function errorCode(error: unknown): TelemetryErrorCode {
   return 'internal';
 }
 
-/** storeへtool callを記録する。opt-outなら何もせず、storeの失敗はMCP応答へ伝えずにtelemetryを止める。 */
+/** storeへtool callを記録する。opt-outなら何もせず、storeの失敗はMCP応答へ伝えずにそのstoreへの記録を止める。 */
 export async function recordToolCallTo(store: TelemetryStoreLike, event: ToolCallRecord): Promise<void> {
-  if (!telemetryEnabled()) return;
+  if (!telemetryEnabled(store)) return;
   try {
     const { error, ...fields } = event;
     await store.recordToolCall({
@@ -144,18 +183,16 @@ export async function recordToolCallTo(store: TelemetryStoreLike, event: ToolCal
       errorCode: event.errorCode ?? (error ? errorCode(error) : null),
     });
   } catch (error) {
-    void error;
-    disableTelemetry();
+    disableTelemetry(store, error);
   }
 }
 
 /** storeへconnectを記録する。失敗の扱いは`recordToolCallTo`と同じ。 */
 export async function recordConnectTo(store: TelemetryStoreLike, event: ConnectEvent): Promise<void> {
-  if (!telemetryEnabled()) return;
+  if (!telemetryEnabled(store)) return;
   try {
     await store.recordConnect(event);
   } catch (error) {
-    void error;
-    disableTelemetry();
+    disableTelemetry(store, error);
   }
 }
