@@ -4,6 +4,10 @@
 /functions/node_modules/
 /functions/lib/
 /functions/.firebase/
+/cloudflare/node_modules/
+/cloudflare/dist/
+/cloudflare/.wrangler/
+/cloudflare/.dev.vars
 
 # Next.js・TypeScript・テストの生成物
 /.next/

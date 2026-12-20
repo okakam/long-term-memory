@@ -62,6 +62,7 @@
 - GCPリソース、IAM、Workload Identity Federation、Secret Manager、Firestore Rules/Indexes、Identity Platform/Blocking FunctionsのCLI手順は `docs/google-cloud-cli-setup.md` に記録する。Firebase Storageは使用せず、Markdown本文はCloud RunからGCS APIで扱う。
 - pnpm は `packageManager` の 11.1.3 を使用する。仕様の依存範囲を維持し、解決済みバージョンは `pnpm-lock.yaml` に固定する。
 - 依存範囲内のライブラリ更新はルートと`functions/`の独立した`pnpm-lock.yaml`を対象にし、manifestの範囲・固定指定を維持する。ユーザーが指定したNext.js・Reactの更新では対応する`eslint-config-next`・`react-dom`も揃え、検証済み安定版を固定する（現行Next.js 16.4.1、React 19.3.0。16.4.1はGHSA-2464-fhr4-w9xw・GHSA-673q-mjm6-r5xr等のセキュリティ修正）。Functionsの更新・再現確認では既存CIと同じ`--ignore-workspace`・`--ignore-scripts`を使う。更新計画と検証結果は`docs/superpowers/plans/2026-10-12-dependency-update.md`に記録する。
+- Cloudflare移行(Cloud Run/GCS/Firestore → Workers Free plan、Durable Objects、D1、R2。認証はFirebase Authを維持し、言語はTypeScript、Next.jsは廃止してHono + Vite React SPAにする)の設計正本は`docs/superpowers/specs/2026-11-28-cloudflare-migration-design.md`、ロードマップは`docs/superpowers/plans/2026-11-28-cloudflare-migration.md`、PoC結果は`docs/cloudflare-poc-results.md`とする。移行完了(Phase 5)まではCloud Runが本番であり、既存のNext.jsアプリとCloud Run deployを壊さない。新コードは独立package `cloudflare/`に置き、`pnpm --dir cloudflare <cmd>`で操作する。`functions/`と違い`--ignore-workspace`は付けない(pnpm 11では`cloudflare/pnpm-workspace.yaml`の`allowBuilds`が読まれず、esbuild・workerdのbuild scriptが拒否される)。Cloudflareへのdeployはユーザーの許可を得て行い、Worker URLやproject IDなどの識別子をpublicリポジトリの結果文書に書かない。
 - ホストが `NODE_ENV=development` を設定している場合、本番ビルド検証は `NODE_ENV=production pnpm build` で実行する。
 
 <!-- ltm:begin -->

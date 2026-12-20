@@ -26,3 +26,19 @@ jobs:
       - run: bash -n scripts/start-mcp.sh
       - run: pnpm tsx scripts/preflight-migration.ts
       - run: NODE_ENV=production pnpm build
+
+  cloudflare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v3
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: cloudflare/pnpm-lock.yaml
+      - run: pnpm --dir cloudflare install --frozen-lockfile
+      - run: pnpm --dir cloudflare test
+      - run: pnpm --dir cloudflare typecheck
