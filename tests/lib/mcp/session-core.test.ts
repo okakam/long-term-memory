@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import type { AuthStoreLike } from '@/lib/auth/sql-store';
 import type { MemoryServicePort } from '@/lib/memory/port';
@@ -11,6 +11,11 @@ const initialize = {
   params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'client', version: '1' } },
 };
 const listProjects = { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list_projects', arguments: {} } };
+
+// workerdでは`cloudflare/wrangler.jsonc`のvars(`AUTH_REQUIRED=1`)がprocess.envに入るので、既定を認証なしにそろえる。
+beforeEach(() => {
+  vi.stubEnv('AUTH_REQUIRED', '');
+});
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -110,4 +115,21 @@ test('waitUntilを渡すと、終わらないtelemetry書き込みを待たず�
   expect(initialized.headers.get('mcp-session-id')).toMatch(UUID);
   expect(waitUntil).toHaveBeenCalledTimes(2);
   expect(waitUntil.mock.calls.every(([promise]) => promise instanceof Promise)).toBe(true);
+});
+
+test('svcが関数なら、認証とcanWriteSharedの判定の後に1回だけ呼ぶ', async () => {
+  vi.stubEnv('AUTH_REQUIRED', '');
+  vi.stubEnv('LTM_MAINTENANCE_TOKEN', 'shared-secret');
+  const { svc } = deps();
+  const factory = vi.fn(() => svc as unknown as MemoryServicePort);
+
+  await handleMcpPost(post(listProjects), deps({ svc: factory }).deps);
+  await handleMcpPost(post(listProjects, undefined, { 'x-ltm-maintenance-token': 'shared-secret' }), deps({ svc: factory }).deps);
+  expect(factory.mock.calls).toEqual([[{ canWriteShared: false }], [{ canWriteShared: true }]]);
+  expect(svc.listProjects).toHaveBeenCalledTimes(2);
+
+  vi.stubEnv('AUTH_REQUIRED', '1');
+  factory.mockClear();
+  expect((await handleMcpPost(post(listProjects), deps({ svc: factory }).deps)).status).toBe(401);
+  expect(factory).not.toHaveBeenCalled();
 });

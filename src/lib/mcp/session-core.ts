@@ -238,8 +238,18 @@ async function dispatch(session: McpSession, message: JSONRPCMessage, timeoutMs:
   return session.send(message, timeoutMs);
 }
 
+/** requestの認証で決まる、記憶serviceへの権限。 */
+export interface McpServiceAccess {
+  /** `__shared__`へ書けるか(curatorのPATと`LTM_MAINTENANCE_TOKEN`の組、又は認証なしmodeでのmaintenance token)。 */
+  canWriteShared: boolean;
+}
+
 export interface McpDeps {
-  svc: MemoryServicePort;
+  /**
+   * 記憶service。関数なら、認証と`canWriteShared`の判定を終えてから1回だけ呼ぶ
+   * (Workerの`DoMemoryRouter`は`grantsSharedWrite`をconstructorで受け、DO側でも`__shared__`の書き込みを拒否する)。
+   */
+  svc: MemoryServicePort | ((access: McpServiceAccess) => MemoryServicePort);
   authStore: AuthStoreLike;
   /** OAuthが無効な配線ではnull。 */
   oauth: OAuthServiceCore | null;
@@ -308,9 +318,10 @@ export async function handleMcpPost(req: Request, deps: McpDeps, options: McpPos
     return new Response('curator access required', { status: 403 });
   }
   const sessionId = resolveSessionId(req, message);
+  const service = deps.svc;
   const ctx: ToolContext = {
     sessionId,
-    svc: deps.svc,
+    svc: typeof service === 'function' ? service({ canWriteShared }) : service,
     authStore: deps.authStore,
     fetchSource: deps.fetchSource,
     telemetry: deps.telemetry,
