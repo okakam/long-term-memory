@@ -3,8 +3,10 @@ import type { Env as WorkerEnv } from '../src/env';
 
 declare global {
   namespace Cloudflare {
-    // eslint-disable-next-line @typescript-eslint/no-empty-object-type
-    interface Env extends WorkerEnv {}
+    interface Env extends WorkerEnv {
+      /** vitest.config.tsで`readD1Migrations`が読んだmigration。テスト専用。 */
+      TEST_MIGRATIONS: import('cloudflare:test').D1Migration[];
+    }
     interface GlobalProps {
       mainModule: typeof import('../src/index');
     }

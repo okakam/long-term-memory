@@ -14,6 +14,10 @@
   },
   // Markdown本文の正本(設計書5.5)。keyは<project_id>/memories/<name>/<sha256>.md。
   "r2_buckets": [{ "binding": "MARKDOWN", "bucket_name": "ltm-markdown" }],
+  // 認証・OAuth(設計書5.4)。database_idはdummyで、実値はdeploy前に設定する(publicリポジトリへ書かない)。
+  "d1_databases": [
+    { "binding": "DB", "database_name": "ltm-core", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
   "durable_objects": { "bindings": [{ "name": "PROJECT_STORE", "class_name": "ProjectStore" }] },
   // src/lib/db/schema.sql等をText moduleとしてimportする。
   "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],

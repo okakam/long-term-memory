@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 
-import { cloudflareTest } from '@cloudflare/vitest-plugin';
+import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
 import { defineConfig } from 'vitest/config';
 
 const repoRoot = resolve(import.meta.dirname, '..');
@@ -34,8 +34,12 @@ const sharedRootTests = [
 ].map((path) => resolve(repoRoot, path));
 
 export default defineConfig({
-  plugins: [cloudflareTest({ wrangler: { configPath: './wrangler.jsonc' } })],
+  plugins: [cloudflareTest(async () => ({
+    wrangler: { configPath: './wrangler.jsonc' },
+    // test/apply-migrations.tsがD1へ適用する。
+    miniflare: { bindings: { TEST_MIGRATIONS: await readD1Migrations(resolve(import.meta.dirname, 'migrations')) } },
+  }))],
   resolve: { alias: { '@': resolve(repoRoot, 'src') } },
   server: { fs: { allow: [repoRoot] } },
-  test: { include: ['test/**/*.test.ts', ...sharedRootTests], testTimeout: 30_000 },
+  test: { include: ['test/**/*.test.ts', ...sharedRootTests], setupFiles: ['./test/apply-migrations.ts'], testTimeout: 30_000 },
 });

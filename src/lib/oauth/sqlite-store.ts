@@ -1,4 +1,4 @@
-import type { IndexStore } from '@/lib/storage/contracts';
+import type { IndexStore, SqlValue } from '@/lib/storage/contracts';
 import { hashOpaqueSecret } from './crypto';
 import type { OAuthStoreLike } from './store-contract';
 import type {
@@ -25,7 +25,7 @@ function json<T>(value: string): T {
   return JSON.parse(value) as T;
 }
 
-function transactionHash(id: string): string {
+export function transactionHash(id: string): string {
   return /^[a-f0-9]{64}$/.test(id) ? id : hashOpaqueSecret(id);
 }
 
@@ -46,38 +46,48 @@ function transactionRecord(row: OAuthAuthorizationTransaction): OAuthAuthorizati
   return { ...row };
 }
 
-function insertTokenSet(tx: IndexStore, value: OAuthTokenSet): Promise<void> {
-  return (async () => {
-    await tx.exec(
-      'INSERT INTO oauth_grants ' +
-      '(id, user_id, client_id, client_name, scope, resource, created_at, last_used_at, revoked_at) ' +
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [value.grant.id, value.grant.user_id, value.grant.client_id, value.grant.client_name, value.grant.scope,
+export interface SqlStatement {
+  sql: string;
+  args: SqlValue[];
+}
+
+/** token set(grant、access token、refresh token)の挿入文。SQLiteはtransaction、D1はbatchで原子的に実行する。 */
+export function tokenSetStatements(value: OAuthTokenSet): SqlStatement[] {
+  return [
+    {
+      sql: 'INSERT INTO oauth_grants ' +
+        '(id, user_id, client_id, client_name, scope, resource, created_at, last_used_at, revoked_at) ' +
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      args: [value.grant.id, value.grant.user_id, value.grant.client_id, value.grant.client_name, value.grant.scope,
         value.grant.resource, value.grant.created_at, value.grant.last_used_at, value.grant.revoked_at],
-    );
-    await insertAccessToken(tx, value.accessToken);
-    await insertRefreshToken(tx, value.refreshToken);
-  })();
+    },
+    accessTokenStatement(value.accessToken),
+    refreshTokenStatement(value.refreshToken),
+  ];
 }
 
-function insertAccessToken(tx: IndexStore, value: OAuthAccessToken): Promise<void> {
-  return tx.exec(
-    'INSERT INTO oauth_access_tokens ' +
-    '(id, token_hash, token_prefix, user_id, client_id, grant_id, scope, resource, created_at, last_used_at, expires_at, revoked_at) ' +
-    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [value.id, value.token_hash, value.token_prefix, value.user_id, value.client_id, value.grant_id, value.scope,
+export function accessTokenStatement(value: OAuthAccessToken): SqlStatement {
+  return {
+    sql: 'INSERT INTO oauth_access_tokens ' +
+      '(id, token_hash, token_prefix, user_id, client_id, grant_id, scope, resource, created_at, last_used_at, expires_at, revoked_at) ' +
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    args: [value.id, value.token_hash, value.token_prefix, value.user_id, value.client_id, value.grant_id, value.scope,
       value.resource, value.created_at, value.last_used_at, value.expires_at, value.revoked_at],
-  );
+  };
 }
 
-function insertRefreshToken(tx: IndexStore, value: OAuthRefreshToken): Promise<void> {
-  return tx.exec(
-    'INSERT INTO oauth_refresh_tokens ' +
-    '(id, token_hash, token_prefix, family_id, user_id, client_id, grant_id, scope, resource, created_at, expires_at, last_used_at, replaced_at, revoked_at) ' +
-    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [value.id, value.token_hash, value.token_prefix, value.family_id, value.user_id, value.client_id, value.grant_id,
+export function refreshTokenStatement(value: OAuthRefreshToken): SqlStatement {
+  return {
+    sql: 'INSERT INTO oauth_refresh_tokens ' +
+      '(id, token_hash, token_prefix, family_id, user_id, client_id, grant_id, scope, resource, created_at, expires_at, last_used_at, replaced_at, revoked_at) ' +
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    args: [value.id, value.token_hash, value.token_prefix, value.family_id, value.user_id, value.client_id, value.grant_id,
       value.scope, value.resource, value.created_at, value.expires_at, value.last_used_at, value.replaced_at, value.revoked_at],
-  );
+  };
+}
+
+async function execAll(tx: IndexStore, statements: SqlStatement[]): Promise<void> {
+  for (const statement of statements) await tx.exec(statement.sql, statement.args);
 }
 
 export class SqliteOAuthStore implements OAuthStoreLike {
@@ -173,7 +183,7 @@ export class SqliteOAuthStore implements OAuthStoreLike {
   }
 
   async createTokenSet(value: OAuthTokenSet): Promise<void> {
-    await this.db.transaction((tx) => insertTokenSet(tx, value));
+    await this.db.transaction((tx) => execAll(tx, tokenSetStatements(value)));
   }
 
   async findAccessTokenByHash(hash: string): Promise<OAuthAccessToken | null> {
@@ -197,8 +207,7 @@ export class SqliteOAuthStore implements OAuthStoreLike {
       await tx.exec('UPDATE oauth_refresh_tokens SET replaced_at = ?, revoked_at = ? WHERE token_hash = ?',
         [input.now, input.now, input.refreshTokenHash]);
       await tx.exec('UPDATE oauth_grants SET last_used_at = ? WHERE id = ?', [input.now, current.grant_id]);
-      await insertAccessToken(tx, input.next.accessToken);
-      await insertRefreshToken(tx, input.next.refreshToken);
+      await execAll(tx, [accessTokenStatement(input.next.accessToken), refreshTokenStatement(input.next.refreshToken)]);
       return { grant: input.next.grant, tokenSet: input.next };
     });
   }
