@@ -16,7 +16,7 @@
 |---|---|---|---|
 | 0. PoC | `docs/superpowers/plans/2026-11-28-cloudflare-poc.md` | 完了(2026-11-28。全6項目合格、結果は`docs/cloudflare-poc-results.md`) | データ規模、bundle size、CPU時間、FTS5 trigram、MCP stateless通信、Firebase ID token検証の結果を記録し、無料枠で成立するか判定する |
 | 1. コア移植 | `docs/superpowers/plans/2026-12-20-cloudflare-core-port.md` | 完了(2026-12-20。ルートとworkerdで同じ契約testが通る) | `src/lib`のドメインロジックをNode API(`node:fs`、`better-sqlite3`、`firebase-admin`)から切り離し、D1/DO/R2のstore実装で既存の単体テストが通る |
-| 2. API・MCP・認証 | `docs/superpowers/plans/YYYY-MM-DD-cloudflare-api-mcp-auth.md` | Phase 1後に作成 | Hono routes、MCP 17 tools、OAuth、web session、PAT、telemetry、source fetcher(設計書5.8)、Cron。`cloud-run-smoke.ts`相当のsmokeが`wrangler dev`で通る |
+| 2. API・MCP・認証 | `docs/superpowers/plans/2026-12-20-cloudflare-api-mcp-auth.md` | 完了(2026-12-20。`wrangler dev`で`scripts/cloud-run-smoke.ts`がPASS、結果は`docs/cloudflare-poc-results.md` 8章。初回requestのCPU時間の扱いはユーザーの判断待ちで、Phase 4の実測で確かめる) | Hono routes、MCP 17 tools、OAuth、web session、PAT、telemetry、source fetcher(設計書5.8)、Cron。`cloud-run-smoke.ts`相当のsmokeが`wrangler dev`で通る |
 | 3. UI | `docs/superpowers/plans/YYYY-MM-DD-cloudflare-spa.md` | Phase 2後に作成 | Vite + React SPAと読み取りAPI。全画面の手動確認 |
 | 4. staging | `docs/superpowers/plans/YYYY-MM-DD-cloudflare-staging.md` | Phase 3後に作成 | staging Workerでsmokeが通り、Codex・Claude CodeのOAuthも実機でPASS |
 | 5. 本番移行 | `docs/superpowers/plans/YYYY-MM-DD-cloudflare-cutover.md` | Phase 4後に作成 | export/import/verifyが全件一致し、新URLでsmokeがPASS。クライアントの再登録も完了 |
