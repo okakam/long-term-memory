@@ -125,7 +125,14 @@ async function main() {
     process.stdout.write(`${token}\n`);
   } finally {
     // bootstrapのsessionは使い終わったら失効させる(cookieは返していないが、D1の行も無効にする)。
-    expectStatus('DELETE /api/auth/session', await api('DELETE', '/api/auth/session', { cookie }), [204]);
+    // 失効の失敗は警告だけにする。元の例外を隠さず、PATを出力したあとのexit codeも変えない
+    // (sessionは10分で期限が切れる)。
+    try {
+      expectStatus('DELETE /api/auth/session', await api('DELETE', '/api/auth/session', { cookie }), [204]);
+    } catch (cleanupError) {
+      log(`warning: failed to revoke the bootstrap session (it expires in 10 minutes): ${
+        cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`);
+    }
   }
 }
 
