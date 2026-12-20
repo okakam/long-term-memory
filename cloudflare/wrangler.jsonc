@@ -23,6 +23,13 @@
   "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProjectStore"] }],
   "observability": { "enabled": true },
-  // FIREBASE_PROJECT_IDの実値はcommitしない。ローカルは.dev.vars、deploy時は--varで渡す。
-  "vars": { "FIREBASE_PROJECT_ID": "", "ALLOWED_EMAIL_DOMAIN": "okakam.net" }
+  // FIREBASE_*の実値はcommitしない。ローカルは.dev.vars、deploy時は--varで渡す。
+  // FIREBASE_API_KEY・FIREBASE_AUTH_DOMAIN・FIREBASE_APP_IDはWeb UIへ渡す公開設定(GET /api/auth/config)。
+  "vars": {
+    "FIREBASE_PROJECT_ID": "",
+    "ALLOWED_EMAIL_DOMAIN": "okakam.net",
+    "FIREBASE_API_KEY": "",
+    "FIREBASE_AUTH_DOMAIN": "",
+    "FIREBASE_APP_ID": ""
+  }
 }
