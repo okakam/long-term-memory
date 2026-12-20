@@ -17,7 +17,7 @@ function run(storage: DurableObjectStorage, sql: string, args: readonly SqlValue
   return storage.sql.exec(sql, ...args.map(toBinding)).toArray();
 }
 
-/** transactionの中でfnへ渡すstore。入れ子のtransactionは新しく開かず、外側に含める。 */
+/** transactionの中でfnへ渡すstore。入れ子のtransactionは`storage.transaction`の入れ子(savepoint)にする。 */
 class DoSqlTransactionStore implements IndexStore {
   constructor(private readonly storage: DurableObjectStorage) {}
 
@@ -30,7 +30,7 @@ class DoSqlTransactionStore implements IndexStore {
   }
 
   transaction<T>(fn: (store: IndexStore) => Promise<T>): Promise<T> {
-    return fn(this);
+    return this.storage.transaction(() => fn(this));
   }
 }
 

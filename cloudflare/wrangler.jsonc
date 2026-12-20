@@ -15,6 +15,8 @@
   // Markdown本文の正本(設計書5.5)。keyは<project_id>/memories/<name>/<sha256>.md。
   "r2_buckets": [{ "binding": "MARKDOWN", "bucket_name": "ltm-markdown" }],
   "durable_objects": { "bindings": [{ "name": "PROJECT_STORE", "class_name": "ProjectStore" }] },
+  // src/lib/db/schema.sql等をText moduleとしてimportする。
+  "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProjectStore"] }],
   "observability": { "enabled": true },
   // FIREBASE_PROJECT_IDの実値はcommitしない。ローカルは.dev.vars、deploy時は--varで渡す。

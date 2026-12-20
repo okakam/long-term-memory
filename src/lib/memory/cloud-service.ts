@@ -962,16 +962,12 @@ export class CloudMemoryService implements MaintenanceMemorySource {
         await tx.exec('DELETE FROM tags WHERE memory_id IN (SELECT id FROM memories WHERE project_id = ?)', [projectId]);
         await tx.exec('DELETE FROM memories WHERE project_id = ?', [projectId]);
       }
-      let savepointId = 0;
       for (const snapshot of snapshots) {
-        const savepoint = 'cloud_reindex_' + savepointId++;
+        // 入れ子のtransactionはsavepointになり、失敗したmemoryの書き込みだけを戻す。
+        // DO SQLiteはSQLのSAVEPOINTを拒否するため、IndexStoreのtransactionで表す。
         try {
-          await tx.exec('SAVEPOINT ' + savepoint);
-          await insertMemoryIndex(tx, snapshot.projectId, snapshot.key, snapshot.raw, snapshot.memory);
-          await tx.exec('RELEASE SAVEPOINT ' + savepoint);
+          await tx.transaction((inner) => insertMemoryIndex(inner, snapshot.projectId, snapshot.key, snapshot.raw, snapshot.memory));
         } catch {
-          await tx.exec('ROLLBACK TO SAVEPOINT ' + savepoint);
-          await tx.exec('RELEASE SAVEPOINT ' + savepoint);
           console.warn('reindex skipped ' + snapshot.memory.name + ' in project ' + snapshot.projectId);
         }
       }

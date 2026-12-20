@@ -1,83 +1,83 @@
 import { DurableObject } from 'cloudflare:workers';
 
+import { migrateIndexStore } from '@/lib/db/migrate-core';
+import { CloudMemoryService } from '@/lib/memory/cloud-service';
+import { KeyedMutex } from '@/lib/memory/mutex';
+import type { Memory, MemorySearchResult, SaveInput } from '@/lib/memory/types';
+import { assertProjectId } from '@/lib/slug';
+import { FirestoreMetadataStore } from '@/lib/storage/firestore-metadata';
+// src/lib/db/schema.sqlをText moduleとして読む(wrangler.jsoncのrules)。
+import indexSchemaSql from '../../src/lib/db/schema.sql';
+
 import type { Env } from './env';
+import { DoDocumentGateway } from './storage/do-document-gateway';
+import { DoSqlIndexStore } from './storage/do-sql-index';
+import { R2MarkdownStore } from './storage/r2-markdown';
 
-export interface SqlStats {
-  rowsRead: number;
-  rowsWritten: number;
-}
+const PROJECT_ID_KEY = 'project_id';
 
-export interface PocDoc {
-  id: string;
-  name: string;
-  description: string;
-  body: string;
-}
-
-// 現行のsrc/lib/db/schema.sqlと同じFTS5定義(contentless、trigram)。
-const SCHEMA = [
-  'CREATE TABLE IF NOT EXISTS docs (rowid_ref INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, name TEXT NOT NULL)',
-  "CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(name, description, body, content='', contentless_delete=1, tokenize='trigram')",
-];
-
-// 現行のcloud-service.tsと同じく、記号・空白で語に分け、3文字以上の語だけをFTSに使う。
-function ftsTokens(query: string): string[] {
-  return query.split(/[^\p{L}\p{N}]+/u).filter((token) => [...token].length >= 3);
-}
-
-function ftsQuery(tokens: string[]): string {
-  return tokens.map((token) => `"${token.replaceAll('"', '""')}"`).join(' ');
-}
-
+/**
+ * projectごとに1つのDurable Object(`idFromName(project_id)`、設計書5.3)。
+ * 記憶metadataの正本は文書gateway(`ltm_documents`)、検索indexは`src/lib/db/schema.sql`のtableで、
+ * どちらも同じDO SQLiteに置く。本文はR2に置く。
+ * 認可はWorkerが行い、DOは呼び出し元を信頼する(設計書5.1)。ただしproject IDの取り違えは拒否する。
+ */
 export class ProjectStore extends DurableObject<Env> {
+  private readonly index: DoSqlIndexStore;
+  private readonly gateway: DoDocumentGateway;
+  private readonly metadata: FirestoreMetadataStore;
+  private readonly mutex = new KeyedMutex();
+  private service: CloudMemoryService | null = null;
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    ctx.blockConcurrencyWhile(async () => {
-      for (const statement of SCHEMA) this.ctx.storage.sql.exec(statement);
-    });
+    this.index = new DoSqlIndexStore(ctx.storage);
+    this.gateway = new DoDocumentGateway(ctx.storage);
+    this.metadata = new FirestoreMetadataStore(this.gateway);
+    void ctx.blockConcurrencyWhile(() => migrateIndexStore(this.index, indexSchemaSql));
   }
 
-  private run<T extends Record<string, SqlStorageValue>>(stats: SqlStats, sql: string, ...bindings: SqlStorageValue[]): T[] {
-    const cursor = this.ctx.storage.sql.exec<T>(sql, ...bindings);
-    const rows = cursor.toArray();
-    stats.rowsRead += cursor.rowsRead;
-    stats.rowsWritten += cursor.rowsWritten;
-    return rows;
-  }
-
-  private deleteFts(stats: SqlStats, id: string): void {
-    const existing = this.run<{ rowid_ref: number }>(stats, 'SELECT rowid_ref FROM docs WHERE id = ?', id)[0];
-    if (!existing) return;
-    this.run(stats, 'DELETE FROM memories_fts WHERE rowid = ?', existing.rowid_ref);
-    this.run(stats, 'DELETE FROM docs WHERE rowid_ref = ?', existing.rowid_ref);
-  }
-
-  async putDoc(doc: PocDoc): Promise<SqlStats> {
-    const stats: SqlStats = { rowsRead: 0, rowsWritten: 0 };
-    this.ctx.storage.transactionSync(() => {
-      this.deleteFts(stats, doc.id);
-      const [{ rowid_ref }] = this.run<{ rowid_ref: number }>(stats, 'INSERT INTO docs (id, name) VALUES (?, ?) RETURNING rowid_ref', doc.id, doc.name);
-      this.run(stats, 'INSERT INTO memories_fts (rowid, name, description, body) VALUES (?, ?, ?, ?)', rowid_ref, doc.name, doc.description, doc.body);
-    });
-    return stats;
-  }
-
-  async removeDoc(id: string): Promise<SqlStats> {
-    const stats: SqlStats = { rowsRead: 0, rowsWritten: 0 };
-    this.ctx.storage.transactionSync(() => this.deleteFts(stats, id));
-    return stats;
-  }
-
-  async search(query: string, limit = 20): Promise<{ ids: string[]; stats: SqlStats }> {
-    const stats: SqlStats = { rowsRead: 0, rowsWritten: 0 };
-    const tokens = ftsTokens(query);
-    if (tokens.length === 0) return { ids: [], stats };
-    const rows = this.run<{ id: string }>(
-      stats,
-      'SELECT d.id AS id FROM memories_fts JOIN docs d ON d.rowid_ref = memories_fts.rowid WHERE memories_fts MATCH ? ORDER BY bm25(memories_fts) LIMIT ?',
-      ftsQuery(tokens),
-      limit,
+  /** 最初に受け取ったproject IDを保存し、以後は別のIDでの呼び出しを拒否する。 */
+  private async bind(projectIdInput: string): Promise<{ projectId: string; service: CloudMemoryService }> {
+    const projectId = assertProjectId(projectIdInput);
+    const bound = await this.ctx.storage.get<string>(PROJECT_ID_KEY);
+    if (bound === undefined) await this.ctx.storage.put(PROJECT_ID_KEY, projectId);
+    else if (bound !== projectId) throw new Error('project store id mismatch');
+    this.service ??= new CloudMemoryService(
+      Promise.resolve(this.index),
+      new R2MarkdownStore(this.env.MARKDOWN, { projectId }),
+      this.metadata,
+      this.mutex,
+      '',
+      false,
     );
-    return { ids: rows.map((row) => row.id), stats };
+    return { projectId, service: this.service };
+  }
+
+  /** projectのmetadata文書を作る(既にあれば何もしない)。Phase 2ではD1のproject作成と同時に呼ぶ。 */
+  async ensureProject(projectIdInput: string, ownerUserId: string): Promise<void> {
+    const { projectId } = await this.bind(projectIdInput);
+    if (await this.metadata.getProject(projectId)) return;
+    await this.metadata.createProject(projectId, ownerUserId);
+  }
+
+  async save(projectId: string, input: SaveInput): Promise<Memory> {
+    const bound = await this.bind(projectId);
+    return bound.service.save(bound.projectId, input);
+  }
+
+  async get(projectId: string, idOrName: string): Promise<Memory> {
+    const bound = await this.bind(projectId);
+    return bound.service.get(bound.projectId, idOrName);
+  }
+
+  async search(projectId: string, query: string): Promise<MemorySearchResult[]> {
+    const bound = await this.bind(projectId);
+    return bound.service.searchFulltext(bound.projectId, query);
+  }
+
+  async reindex(projectId: string): Promise<void> {
+    const bound = await this.bind(projectId);
+    await bound.service.reindex(bound.projectId);
   }
 }

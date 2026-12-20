@@ -16,7 +16,7 @@ export function defineIndexStoreContract(name: string, withStore: (fn: (store: I
     test('execとqueryでパラメータ付きの行を読み書きできる', () => withStore(async (store) => {
       await store.exec('CREATE TABLE contract_items (id TEXT PRIMARY KEY, n INTEGER, note TEXT)');
       await store.exec('INSERT INTO contract_items (id, n, note) VALUES (?, ?, ?)', ['a', 1, 'first']);
-      await store.exec('INSERT INTO contract_items (id, n, note) VALUES (?, ?, ?)', ['b', 5n, null]);
+      await store.exec('INSERT INTO contract_items (id, n, note) VALUES (?, ?, ?)', ['b', BigInt(5), null]);
       expect(await store.query('SELECT id, n, note FROM contract_items ORDER BY id')).toEqual([
         { id: 'a', n: 1, note: 'first' },
         { id: 'b', n: 5, note: null },
@@ -54,6 +54,21 @@ export function defineIndexStoreContract(name: string, withStore: (fn: (store: I
         await tx.exec('INSERT INTO contract_unique (id) VALUES (?)', ['dup']);
       })).rejects.toThrow();
       expect(await store.query('SELECT id FROM contract_unique ORDER BY id')).toEqual([{ id: 'dup' }]);
+    }));
+
+    test('入れ子のtransactionは内側の例外で内側の書き込みだけを戻す', () => withStore(async (store) => {
+      await store.exec('CREATE TABLE contract_nested (id TEXT PRIMARY KEY)');
+      await store.transaction(async (tx) => {
+        await tx.exec('INSERT INTO contract_nested (id) VALUES (?)', ['outer']);
+        await expect(tx.transaction(async (inner) => {
+          await inner.exec('INSERT INTO contract_nested (id) VALUES (?)', ['inner-failed']);
+          throw new Error('inner failure');
+        })).rejects.toThrow('inner failure');
+        await tx.transaction(async (inner) => {
+          await inner.exec('INSERT INTO contract_nested (id) VALUES (?)', ['inner-ok']);
+        });
+      });
+      expect(await store.query('SELECT id FROM contract_nested ORDER BY id')).toEqual([{ id: 'inner-ok' }, { id: 'outer' }]);
     }));
 
     test('contentlessのFTS5 trigramで日本語3文字以上の語を検索できる', () => withStore(async (store) => {
