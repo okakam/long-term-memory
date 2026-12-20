@@ -28,6 +28,10 @@ const CASES: Array<[label: string, url: string, expected: Outcome]> = [
   ['non-default port', 'https://example.com:8443/', { rejected: 'unsupported_url' }],
   ['http', 'http://example.com/', { rejected: 'unsupported_url' }],
   ['not a URL', 'not a url', { rejected: 'unsupported_url' }],
+  // WHATWG URLのIPv4 parserの境界。範囲外・5要素の数値hostはURLとして不正、末尾の`.`は除いてIPv4と解釈される。
+  ['IPv4 out of range', 'https://256.0.0.1/', { rejected: 'unsupported_url' }],
+  ['IPv4 trailing dot', 'https://127.0.0.1./', { rejected: 'blocked_address' }],
+  ['five numeric labels', 'https://1.2.3.4.5/', { rejected: 'unsupported_url' }],
 ];
 
 function policyOutcome(url: string): Outcome {
