@@ -1,7 +1,10 @@
 import { Storage } from '@google-cloud/storage';
 
-import { assertMemoryName, assertProjectId } from '@/lib/slug';
+import { assertProjectId } from '@/lib/slug';
+import { gcsStoragePrefix, normalizePrefix, validateRelativePath } from '@/lib/storage/object-key';
 import type { MarkdownStore, MarkdownWriteOptions, StoredObject } from '@/lib/storage/contracts';
+
+export { gcsStoragePrefix, memoryObjectKey, memoryPrefix } from '@/lib/storage/object-key';
 
 export interface GcsPreconditionOptions {
   ifGenerationMatch?: number | string;
@@ -57,21 +60,6 @@ function requiredEnv(name: string): string {
   return value;
 }
 
-function validateRelativePath(value: string, allowEmpty = false): void {
-  if ((!allowEmpty && value.length === 0) || value.startsWith('/') || value.includes('\\') || value.includes('\0')) {
-    throw new Error(`unsafe GCS key: ${value}`);
-  }
-  if (value.split('/').filter(Boolean).some((segment) => segment === '.' || segment === '..')) {
-    throw new Error(`unsafe GCS key: ${value}`);
-  }
-}
-
-function normalizePrefix(prefix: string): string {
-  const normalized = prefix.replace(/^\/+|\/+$/g, '');
-  validateRelativePath(normalized);
-  return normalized;
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
@@ -108,21 +96,6 @@ function objectFromMetadata(key: string, result: GcsObjectMetadata): StoredObjec
     etag: result.etag,
     sha256: result.metadata?.['content-sha256'],
   };
-}
-
-export function gcsStoragePrefix(): string {
-  return normalizePrefix(process.env.LTM_GCS_PREFIX ?? 'projects');
-}
-
-export function memoryPrefix(prefix: string, projectId: string, name?: string): string {
-  const project = assertProjectId(projectId);
-  const base = `${normalizePrefix(prefix)}/${project}/memories/`;
-  return name === undefined ? base : `${base}${assertMemoryName(name)}/`;
-}
-
-export function memoryObjectKey(prefix: string, projectId: string, name: string, contentHash: string): string {
-  if (!/^[a-f0-9]{64}$/.test(contentHash)) throw new Error(`invalid content hash: ${contentHash}`);
-  return `${memoryPrefix(prefix, projectId, name)}${contentHash}.md`;
 }
 
 export class GcsMarkdownStore implements MarkdownStore {

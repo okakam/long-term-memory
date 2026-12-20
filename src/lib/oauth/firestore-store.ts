@@ -2,7 +2,7 @@ import { Timestamp } from 'firebase-admin/firestore';
 
 import type { FirestoreDocument, FirestoreGateway, FirestoreTransaction } from '@/lib/storage/firestore-metadata';
 import { hashOpaqueSecret } from './crypto';
-import type { OAuthStoreLike } from './store';
+import type { OAuthStoreLike } from './store-contract';
 import type {
   ConsumeAuthorizationCodeInput,
   OAuthAccessToken,

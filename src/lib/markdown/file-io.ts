@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -28,6 +27,4 @@ export function readMemoryFile(path: string): Memory {
   return parseMemoryString(readFileSync(path, 'utf8'));
 }
 
-export function computeHash(text: string): string {
-  return createHash('sha256').update(text, 'utf8').digest('hex');
-}
+export { computeHash } from '@/lib/markdown/hash';

@@ -28,14 +28,15 @@ describe('POST /api/mcp (PoC)', () => {
   });
 
   it('tools/call で DO の検索結果を返す', async () => {
-    await env.PROJECT_STORE.get(env.PROJECT_STORE.idFromName('demo'))
-      .putDoc({ id: 'm1', name: 'deploy', description: 'デプロイ手順', body: '長期記憶サービスの本番デプロイ' });
+    const stub = env.PROJECT_STORE.get(env.PROJECT_STORE.idFromName('demo'));
+    await stub.ensureProject('demo', 'owner-uid');
+    await stub.save('demo', { name: 'deploy', description: 'デプロイ手順', type: 'project', body: '長期記憶サービスの本番デプロイ' });
     const res = await rpc({
       jsonrpc: '2.0', id: 3, method: 'tools/call',
       params: { name: 'poc_search', arguments: { project_id: 'demo', query: '長期記憶' } },
     });
     expect(res.result.isError).toBeFalsy();
-    expect(JSON.parse(res.result.content[0].text)).toEqual({ ids: ['m1'] });
+    expect(JSON.parse(res.result.content[0].text)).toEqual({ names: ['deploy'] });
   });
 
   it('project_id queryは400', async () => {

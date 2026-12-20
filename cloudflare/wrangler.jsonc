@@ -4,13 +4,23 @@
   "name": "ltm-poc",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-28",
+  // src/libの既存ロジックがnode:crypto(createHash等)を使うため有効にする(Phase 1)。
+  "compatibility_flags": ["nodejs_compat"],
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*", "/oauth/*", "/.well-known/*"]
   },
+  // Markdown本文の正本(設計書5.5)。keyは<project_id>/memories/<name>/<sha256>.md。
+  "r2_buckets": [{ "binding": "MARKDOWN", "bucket_name": "ltm-markdown" }],
+  // 認証・OAuth(設計書5.4)。database_idはdummyで、実値はdeploy前に設定する(publicリポジトリへ書かない)。
+  "d1_databases": [
+    { "binding": "DB", "database_name": "ltm-core", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
   "durable_objects": { "bindings": [{ "name": "PROJECT_STORE", "class_name": "ProjectStore" }] },
+  // src/lib/db/schema.sql等をText moduleとしてimportする。
+  "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProjectStore"] }],
   "observability": { "enabled": true },
   // FIREBASE_PROJECT_IDの実値はcommitしない。ローカルは.dev.vars、deploy時は--varで渡す。

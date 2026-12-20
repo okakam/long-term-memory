@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { computeHash } from '@/lib/markdown/file-io';
+import { computeHash } from '@/lib/markdown/hash';
 import type { MarkdownStore } from '@/lib/storage/contracts';
 import { FirestoreMetadataStore, type MemoryIndexRecord } from '@/lib/storage/firestore-metadata';
 import type { MaintenanceSettings } from '@/lib/maintenance/types';
