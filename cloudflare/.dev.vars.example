@@ -1,0 +1,26 @@
+# `wrangler dev`用のローカル設定の見本。`cp .dev.vars.example .dev.vars`で複製し、値を埋めて使う。
+# .dev.varsは.gitignore済みで、commitしない。ここには変数名と空値・ダミー値だけを書く。
+# .dev.varsの値はwrangler.jsoncのvarsより優先され、`process.env`にも入る(nodejs_compat)。
+
+# web API・MCPで認証を必須にする(本番と同じ)。
+AUTH_REQUIRED=1
+# MCPのOAuth(DCR/PKCE)はportなしのHTTPSの公開URLを要するため、ローカル(http://localhost:8787)では無効にする。
+# ローカルsmokeはPAT(Bearer)で行う。
+MCP_OAUTH_ENABLED=0
+MCP_PUBLIC_URL=http://localhost:8787
+MCP_ALLOWED_ORIGINS=
+
+# Firebase(Web UIのログイン)。PATで行うローカルsmokeでは空でよい。
+FIREBASE_PROJECT_ID=
+FIREBASE_API_KEY=
+FIREBASE_AUTH_DOMAIN=
+FIREBASE_APP_ID=
+# ALLOWED_EMAIL_DOMAINはwrangler.jsoncのvarsの値を使う(変えるときだけここで上書きする)。
+
+# curatorのFirebase UID(このuserのPATとLTM_MAINTENANCE_TOKENの組だけが__shared__へ書ける)。
+LTM_CURATOR_USER_ID=
+
+# secrets。ローカルでランダムに生成した値を入れる(例: `openssl rand -hex 32`)。本番の値を流用しない。
+# LTM_AUTO_MAINTENANCE_TOKENはローカルsmoke(scripts/cloud-run-smoke.ts)の自動棚卸しcredentialにも使う。
+LTM_MAINTENANCE_TOKEN=
+LTM_AUTO_MAINTENANCE_TOKEN=
