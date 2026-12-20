@@ -4,7 +4,9 @@ import { workerHttpDeps, workerMcpDeps, type WorkerDepsOptions } from './deps';
 import type { Env } from './env';
 import { authRoutes, type WorkerContext } from './routes/auth';
 import { mcpRoutes } from './routes/mcp';
+import { memoryRoutes } from './routes/memories';
 import { oauthRoutes } from './routes/oauth';
+import { projectRoutes } from './routes/projects';
 import { sameOriginGuard } from './routes/same-origin';
 import { securityHeaders } from './routes/security-headers';
 
@@ -31,6 +33,8 @@ export function createApp(options: WorkerDepsOptions = {}): Hono<{ Bindings: Env
   app.get('/api/health', (c) => c.json({ ok: true }));
   app.route('/', mcpRoutes((c) => workerMcpDeps(c.env, executionContext(c), options)));
   app.route('/', authRoutes(deps));
+  app.route('/', projectRoutes(deps));
+  app.route('/', memoryRoutes(deps));
   app.route('/', oauthRoutes(deps));
 
   // run_worker_firstでWorkerへ来た未定義pathは、SPAのindex.htmlではなくJSONの404にする。

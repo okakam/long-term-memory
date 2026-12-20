@@ -80,6 +80,10 @@ export function workerHttpDeps(
     users: allowedUsers(directory, env.ALLOWED_EMAIL_DOMAIN),
     // web APIは`__shared__`へ書かない(MCPのcurator credentialだけが書ける)。
     memory: () => new DoMemoryRouter(env, authStore, { grantsSharedWrite: false }),
+    // D1のproject作成のあとにDOのproject metadataを作る。失敗はhandlerが握り、routerが最初の書き込みで補う。
+    provisionProject: async (projectId, ownerUserId) => {
+      await env.PROJECT_STORE.get(env.PROJECT_STORE.idFromName(projectId)).ensureProject(projectId, ownerUserId);
+    },
     telemetry: options.telemetryStore?.(env) ?? new D1TelemetryStore(sql),
     firebaseWebConfig: () => ({
       apiKey: env.FIREBASE_API_KEY ?? '',
