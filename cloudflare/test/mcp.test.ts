@@ -30,7 +30,9 @@ describe('POST /api/mcp (PoC)', () => {
   it('tools/call で DO の検索結果を返す', async () => {
     const stub = env.PROJECT_STORE.get(env.PROJECT_STORE.idFromName('demo'));
     await stub.ensureProject('demo', 'owner-uid');
-    await stub.save('demo', { name: 'deploy', description: 'デプロイ手順', type: 'project', body: '長期記憶サービスの本番デプロイ' });
+    await stub.invoke('demo', 'saveAsync', [
+      'demo', { name: 'deploy', description: 'デプロイ手順', type: 'project', body: '長期記憶サービスの本番デプロイ' },
+    ], { grantsSharedWrite: false });
     const res = await rpc({
       jsonrpc: '2.0', id: 3, method: 'tools/call',
       params: { name: 'poc_search', arguments: { project_id: 'demo', query: '長期記憶' } },

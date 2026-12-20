@@ -1,53 +1,72 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 
+import { SHARED_PROJECT_ID } from '@/lib/slug';
+
+import { PORT_METHOD_ACCESS, type PortMethod } from '../src/memory/methods';
+import { PORT_METHOD_SAMPLES, PORT_METHODS, UNKNOWN_METHOD_NAMES, rejection } from './port-samples';
+
 let counter = 0;
-// DO RPCのpromiseを`expect().rejects`へ渡すと未処理rejectionとして報告されるため、then(ok, err)で受ける。
-const rejection = (promise: Promise<unknown>) => promise.then(() => null, (error: unknown) => error as Error);
 const freshProject = () => {
   const projectId = `rpc-e2e-${counter++}`;
   return { projectId, stub: env.PROJECT_STORE.get(env.PROJECT_STORE.idFromName(projectId)) };
 };
+const sharedStub = () => env.PROJECT_STORE.get(env.PROJECT_STORE.idFromName(SHARED_PROJECT_ID));
+const NO_SHARED_WRITE = { grantsSharedWrite: false };
+const input = { name: 'deploy-steps', description: 'デプロイ手順', type: 'project' as const, body: '長期記憶サービスの本番デプロイ' };
 
 describe('ProjectStore RPC', () => {
-  it('ensureProject → save → search → get → reindexが動き、本文をR2の<project>/memories/<name>/<sha256>.mdへ置く', async () => {
+  it('ensureProject → saveAsync → searchAssociative → get → reindexが動き、本文をR2の<project>/memories/<name>/<sha256>.mdへ置く', async () => {
     const { projectId, stub } = freshProject();
     await stub.ensureProject(projectId, 'owner-uid');
     await stub.ensureProject(projectId, 'owner-uid');
+    const search = async (query: string) =>
+      (await stub.invoke(projectId, 'searchAssociative', [projectId, query], NO_SHARED_WRITE) as Array<{ name: string }>)
+        .map((result) => result.name);
 
-    const saved = await stub.save(projectId, {
-      name: 'deploy-steps', description: 'デプロイ手順', type: 'project', body: '長期記憶サービスの本番デプロイ',
-    });
+    const saved = await stub.invoke(projectId, 'saveAsync', [projectId, input], NO_SHARED_WRITE) as { name: string };
     expect(saved.name).toBe('deploy-steps');
 
-    const results = await stub.search(projectId, '長期記憶');
-    expect(results.map((result) => result.name)).toEqual(['deploy-steps']);
-    expect(await stub.search(projectId, '関係のない内容')).toEqual([]);
+    expect(await search('長期記憶')).toEqual(['deploy-steps']);
+    expect(await search('関係のない内容')).toEqual([]);
 
-    const got = await stub.get(projectId, 'deploy-steps');
+    const got = await stub.invoke(projectId, 'get', [projectId, 'deploy-steps'], NO_SHARED_WRITE) as { body: string };
     expect(got.body).toContain('長期記憶サービスの本番デプロイ');
 
     const listed = await env.MARKDOWN.list({ prefix: `${projectId}/memories/deploy-steps/` });
     expect(listed.objects).toHaveLength(1);
     expect(listed.objects[0].key).toMatch(new RegExp(`^${projectId}/memories/deploy-steps/[0-9a-f]{64}\\.md$`));
 
-    await stub.reindex(projectId);
-    expect((await stub.search(projectId, '長期記憶')).map((result) => result.name)).toEqual(['deploy-steps']);
+    await stub.invoke(projectId, 'reindex', [projectId], NO_SHARED_WRITE);
+    expect(await search('長期記憶')).toEqual(['deploy-steps']);
   });
 
   it('最初に受け取ったproject ID以外での呼び出しを拒否する', async () => {
     const { projectId, stub } = freshProject();
     await stub.ensureProject(projectId, 'owner-uid');
-    expect((await rejection(stub.search('another-project', '長期記憶')))?.message).toBe('project store id mismatch');
+    const error = await rejection(stub.invoke('another-project', 'searchAssociative', ['another-project', '長期記憶'], NO_SHARED_WRITE));
+    expect(error?.message).toBe('project store id mismatch');
   });
 
-  it('同じprojectへの同時のensureProjectとsaveはどちらも成功する', async () => {
+  it('invokeの引数が指すprojectがDOのprojectと違えば拒否する', async () => {
     const { projectId, stub } = freshProject();
-    const input = { name: 'concurrent', description: '同時実行', type: 'project' as const, body: '同時に届いた保存要求' };
+    await stub.ensureProject(projectId, 'owner-uid');
+    const results = await Promise.all([
+      rejection(stub.invoke(projectId, 'saveAsync', ['another-project', input], NO_SHARED_WRITE)),
+      rejection(stub.invoke(projectId, 'applyMutationAsync', PORT_METHOD_SAMPLES.applyMutationAsync('another-project'), NO_SHARED_WRITE)),
+      rejection(stub.maintenance(projectId, 'getSettings', ['another-project'])),
+    ]);
+    expect(results.map((result) => result?.message)).toEqual(Array(3).fill('project store id mismatch'));
+    expect((await env.MARKDOWN.list({ prefix: 'another-project/' })).objects).toEqual([]);
+  });
+
+  it('同じprojectへの同時のensureProjectとsaveAsyncはどちらも成功する', async () => {
+    const { projectId, stub } = freshProject();
+    const concurrent = { name: 'concurrent', description: '同時実行', type: 'project' as const, body: '同時に届いた保存要求' };
     await Promise.all([stub.ensureProject(projectId, 'owner-uid'), stub.ensureProject(projectId, 'owner-uid')]);
     const results = await Promise.all([
       rejection(stub.ensureProject(projectId, 'owner-uid')),
-      rejection(stub.save(projectId, input).then(() => undefined)),
+      rejection(stub.invoke(projectId, 'saveAsync', [projectId, concurrent], NO_SHARED_WRITE)),
     ]);
     expect(results.map((result) => result?.message ?? null)).toEqual([null, null]);
   });
@@ -65,5 +84,91 @@ describe('ProjectStore RPC', () => {
   it('不正なproject IDを拒否する', async () => {
     const { stub } = freshProject();
     expect((await rejection(stub.ensureProject('../escape', 'owner-uid')))?.message).toContain('invalid project_id');
+  });
+
+  it.each(UNKNOWN_METHOD_NAMES)('invokeは表にないmethod %s を拒否し、DOを束縛しない', async (name) => {
+    const { projectId, stub } = freshProject();
+    const error = await rejection(stub.invoke(projectId, name as PortMethod, [projectId, 'query'], NO_SHARED_WRITE));
+    expect(error?.message).toBe(`unsupported memory method: ${name}`);
+    // 拒否した呼び出しではproject IDを記録しないので、別のIDで初期化できる。
+    expect(await rejection(stub.ensureProject(`${projectId}-later`, 'owner-uid'))).toBeNull();
+  });
+
+  it('statsは記憶の件数と最終更新時刻を返す', async () => {
+    const { projectId, stub } = freshProject();
+    await stub.ensureProject(projectId, 'owner-uid');
+    expect(await stub.stats(projectId)).toEqual({ count: 0, updated_at: null });
+    const saved = await stub.invoke(projectId, 'saveAsync', [projectId, input], NO_SHARED_WRITE) as { updated_at: string };
+    expect(await stub.stats(projectId)).toEqual({ count: 1, updated_at: saved.updated_at });
+  });
+});
+
+describe('ProjectStore __shared__の書き込みgate', () => {
+  const writes = PORT_METHODS.filter((method) => PORT_METHOD_ACCESS[method] === 'write');
+  const reads = PORT_METHODS.filter((method) => PORT_METHOD_ACCESS[method] === 'read');
+
+  it.each(writes)('grantsSharedWrite=falseでは%sを拒否する', async (method) => {
+    const error = await rejection(sharedStub().invoke(SHARED_PROJECT_ID, method, PORT_METHOD_SAMPLES[method](SHARED_PROJECT_ID), NO_SHARED_WRITE));
+    expect(error?.name).toBe('AuthorizationError');
+    expect(error?.message).toBe('shared scope is read-only');
+  });
+
+  it.each(writes)('grantsSharedWriteを省いた%sも拒否する', async (method) => {
+    const call = sharedStub().invoke(SHARED_PROJECT_ID, method, PORT_METHOD_SAMPLES[method](SHARED_PROJECT_ID), {} as never);
+    expect((await rejection(call))?.message).toBe('shared scope is read-only');
+  });
+
+  it.each(reads)('grantsSharedWrite=falseでも%sは許す', async (method) => {
+    const error = await rejection(sharedStub().invoke(SHARED_PROJECT_ID, method, PORT_METHOD_SAMPLES[method](SHARED_PROJECT_ID), NO_SHARED_WRITE));
+    // 例の引数は存在しない記憶を指すため、get・findRelatedだけはnot foundになる。
+    if (method === 'get' || method === 'findRelated') expect(error?.name).toBe('MemoryNotFoundError');
+    else expect(error).toBeNull();
+  });
+
+  it('grantsSharedWrite=trueなら__shared__へ書き込める', async () => {
+    const name = `shared-gate-${counter++}`;
+    const saved = await sharedStub().invoke(SHARED_PROJECT_ID, 'saveAsync', [SHARED_PROJECT_ID, { ...input, name }], { grantsSharedWrite: true });
+    expect(saved).toMatchObject({ name });
+  });
+
+  it('__shared__のmaintenance storeは読み取りだけを許す', async () => {
+    const settings = await sharedStub().maintenance(SHARED_PROJECT_ID, 'getSettings', [SHARED_PROJECT_ID]) as { version: number };
+    expect(typeof settings.version).toBe('number');
+    for (const [method, args] of [
+      ['saveSettings', [SHARED_PROJECT_ID, settings, settings.version]],
+      ['observeLinkIfAbsent', [SHARED_PROJECT_ID, 'memory-id', 'dst', '2026-12-20T00:00:00.000Z']],
+      ['clearLinkObservation', [SHARED_PROJECT_ID, 'memory-id', 'dst']],
+    ] as const) {
+      const error = await rejection(sharedStub().maintenance(SHARED_PROJECT_ID, method, [...args]));
+      expect(error?.message, method).toBe('shared scope is read-only');
+    }
+  });
+});
+
+describe('ProjectStore maintenance・curation', () => {
+  it('maintenanceは表にないmethodとRPCで渡せないmethodを拒否する', async () => {
+    const { projectId, stub } = freshProject();
+    for (const name of ['commitMutation', 'writeRevisionBody', 'deleteRevisions', 'constructor', '__proto__', 'unknown']) {
+      const error = await rejection(stub.maintenance(projectId, name as never, [projectId]));
+      expect(error?.message, name).toBe(`unsupported maintenance method: ${name}`);
+    }
+  });
+
+  it('maintenanceはproject単位の設定を読み書きする', async () => {
+    const { projectId, stub } = freshProject();
+    const settings = await stub.maintenance(projectId, 'getSettings', [projectId]) as { version: number; enabled: boolean };
+    await stub.maintenance(projectId, 'saveSettings', [projectId, { ...settings, enabled: true }, settings.version]);
+    expect(await stub.maintenance(projectId, 'getSettings', [projectId])).toMatchObject({ enabled: true, version: settings.version + 1 });
+  });
+
+  it('curationは__shared__ DOだけが受け、表にないmethodを拒否する', async () => {
+    const { projectId, stub } = freshProject();
+    await stub.ensureProject(projectId, 'owner-uid');
+    expect((await rejection(stub.curation('listRestoreRequests', [5])))?.message).toBe('project store id mismatch');
+
+    expect(Array.isArray(await sharedStub().curation('listRestoreRequests', [5]))).toBe(true);
+    for (const name of ['constructor', '__proto__', 'unknown']) {
+      expect((await rejection(sharedStub().curation(name as never, [])))?.message, name).toBe(`unsupported curation method: ${name}`);
+    }
   });
 });

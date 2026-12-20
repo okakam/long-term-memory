@@ -37,4 +37,6 @@ export const WORKERS_SAFE_MODULES = [
   'src/lib/telemetry/store-core.ts',
   'src/lib/telemetry/instrument.ts',
   'src/lib/maintenance/source-policy.ts',
+  'src/lib/memory/types.ts',
+  'src/lib/slug.ts',
 ] as const;

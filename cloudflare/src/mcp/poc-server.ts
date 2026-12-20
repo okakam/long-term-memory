@@ -18,7 +18,9 @@ function createServer(env: Env): McpServer {
       inputSchema: { project_id: z.string().min(1), query: z.string().min(1) },
     },
     async ({ project_id: projectId, query }) => {
-      const results = await env.PROJECT_STORE.get(env.PROJECT_STORE.idFromName(projectId)).search(projectId, query);
+      // queryEntitiesのないsearchAssociativeは全文検索(searchFulltext)と同じ結果になる。
+      const results = await env.PROJECT_STORE.get(env.PROJECT_STORE.idFromName(projectId))
+        .invoke(projectId, 'searchAssociative', [projectId, query], { grantsSharedWrite: false }) as Array<{ name: string }>;
       return { content: [{ type: 'text', text: JSON.stringify({ names: results.map((result) => result.name) }) }] };
     },
   );
