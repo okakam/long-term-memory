@@ -10,7 +10,7 @@ onlyBuiltDependencies:
   - esbuild
   - sharp
   - unrs-resolver
-# 間接依存の既知脆弱性を、親packageの許す範囲(同じmajor)の修正版へ上げる。
+# 間接依存の既知脆弱性を、同じmajorの修正版へ上げる(原則は親packageの許す範囲。@grpc/grpc-jsだけ@firebase/firestoreの~1.9.0を外れる)。
 # 記録: docs/superpowers/plans/2026-10-12-dependency-update.md(2026-12-20)。
 overrides:
   '@grpc/grpc-js@>=1.0.0 <1.13.6': ^1.14.7

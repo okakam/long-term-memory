@@ -80,12 +80,14 @@ Functionsの直接依存は既存範囲内の解決済み最新版だったた�
 
 ## 2026-12-20 間接依存の脆弱性対応
 
-`pnpm audit`(devDependenciesを含む)で、ルートに46件(critical 3)、`functions/`に30件(critical 3)、`cloudflare/`に4件(critical 1)を確認した。どれも間接依存で、修正版は同じmajorに存在する。
+`pnpm audit`(devDependenciesを含む)で、ルートに46件(critical 3)、`functions/`に30件(critical 3)、`cloudflare/`に4件(critical 1)を確認した。どれも間接依存で、修正版は同じmajorに存在する。原則として親packageの許す範囲で上げ、外れるものは下に例外として記録する。
 
 - **ルート**: `pnpm-workspace.yaml`の`overrides`で、次を同じmajorの修正版へ上げた。`@grpc/grpc-js`、`@hono/node-server`、`body-parser`、`cross-spawn`、`fast-uri`、`fast-xml-parser`、`hono`、`ip-address`、`qs`、`re2js`、`semver`(6系・7系)、`websocket-driver`(`faye-websocket`の範囲`>=0.5.1`内の0.8.3)。
 - **vite**: vitestがpeerとして解決するviteは`overrides`では上がらなかったため、`vite ^8.4.4`をdevDependencyに追加した。vitest・`@vitest/coverage-v8`はmanifestの範囲内で4.1.12へ上げた。`zod`は範囲内で4.6.7へ上げた。
 - **`functions/`**: 同じ方針で`functions/pnpm-workspace.yaml`の`overrides`と`vite`のdevDependencyを追加した。`--ignore-workspace`を付けると`functions/pnpm-workspace.yaml`が読まれず、frozen installが`ERR_PNPM_LOCKFILE_CONFIG_MISMATCH`で失敗するため、CI(`cloud-run.yml`)・文書・`tests/deploy/auth-domain-restriction.test.ts`から`--ignore-workspace`を外した。Cloud Buildは`functions/`をworkspace rootとしてinstallするので、CIと同じ設定を読む。
 - **`cloudflare/`**: `cloudflare/pnpm-workspace.yaml`の`overrides`で`cross-spawn`・`ws`を上げた。
+- **親の範囲外になる例外**: `@grpc/grpc-js`は1.9.16→1.14.7で、`firebase-admin`経由の`google-gax`(`^1.12.6`)の範囲には収まる。一方、`firebase`(client SDK)の`@firebase/firestore`(`~1.9.0`)の範囲からは外れる。当アプリはclient SDKのFirestoreをimportせず(clientではFirebase Authだけを使う)、1.9系に修正版がないため、overrideを維持する。
+- **websocket-driver**: 0.7.5→0.8.3は0.xのminor更新で、SemVer上は非互換変更を含み得る。親の`faye-websocket`(`>=0.5.1`)の範囲内で、テストは通った。本番反映後にFirebase Admin SDKを使う処理(認証・Firestore)の動作を確認する。
 - **結果**: ルートはmoderate 4件、`functions/`はmoderate 5件、`cloudflare/`は0件。
 - **残した項目**: 次はmajorを上げないと直らないため、意図的に残した。
   - `glob` 10系と`minimatch` 9系: `gaxios`・`google-gax`の`rimraf@5`経由。advisoryはAbortSignalによる中断と、brace入りpathでの絶対`ignore`の不備。当アプリのコードはglobを直接呼ばない。
