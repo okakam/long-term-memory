@@ -57,10 +57,18 @@ export async function postSession(request: Request, deps: HttpDeps): Promise<Res
   }
 }
 
-/** `DELETE /api/auth/session`: sessionを失効させ、cookieを消す。 */
+/**
+ * `DELETE /api/auth/session`: sessionを失効させ、cookieを消す。
+ * 失効(WorkerのD1)に失敗しても、browserにcookieを確実に消させるため、204とcookieを消すheaderを返す。
+ * logにはerrorのnameだけを出す(messageにはemail・IDが含まれうる)。Cloud Runの`revoke`は何もしない。
+ */
 export async function deleteSession(request: Request, deps: HttpDeps): Promise<Response> {
   if (hasQuery(request)) return new Response('query parameters are not allowed', { status: 400 });
-  await deps.sessions.revoke(request);
+  try {
+    await deps.sessions.revoke(request);
+  } catch (error) {
+    console.error('web session revoke failed; the cookie is cleared anyway', error instanceof Error ? error.name : 'unknown error');
+  }
   return new Response(null, { status: 204, headers: { 'set-cookie': cookie('', 0, deps.secureCookies) } });
 }
 

@@ -8,6 +8,7 @@ import { resolveWorkerPrincipal } from '../src/auth/principal';
 import { workerHttpDeps } from '../src/deps';
 import type { Env } from '../src/env';
 import { createApp } from '../src/index';
+import { D1WebSessionStore } from '../src/storage/d1-web-session-store';
 import { freshD1 } from './d1-helpers';
 
 const PROJECT = 'test-project';
@@ -161,6 +162,21 @@ describe('cookieによるweb API', () => {
     const after = await call('/api/auth/tokens', { session });
     expect(after.status).toBe(401);
     expect(await after.text()).toBe('authentication required');
+  });
+
+  test('ログアウトはD1でsessionを失効できなくても、cookieを消す応答を返し、logにはerrorのnameだけを出す', async () => {
+    const session = await signIn();
+    vi.spyOn(D1WebSessionStore.prototype, 'revoke').mockRejectedValue(
+      Object.assign(new Error('D1_ERROR: user-1@okakam.net secret detail'), { name: 'D1Error' }),
+    );
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const signedOut = await call('/api/auth/session', { method: 'DELETE', session });
+
+    expect(signedOut.status).toBe(204);
+    expect(signedOut.headers.get('set-cookie')).toBe('ltm_session=; Max-Age=0; HttpOnly; SameSite=Lax; Path=/; Secure');
+    expect(logged).toHaveBeenCalledTimes(1);
+    expect(logged.mock.calls[0]).toEqual(['web session revoke failed; the cookie is cleared anyway', 'D1Error']);
   });
 
   test('cookieがない・未知のcookieは401', async () => {
