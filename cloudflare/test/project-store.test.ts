@@ -193,7 +193,10 @@ describe('ProjectStore referencedContentKeys(Cronの孤立object削除)', () => 
     expect(archived.outcome).toBe('applied');
     const revisions = await stub.maintenance(projectId, 'listRevisions', [projectId, saved.id]) as Array<{ content_key: string }>;
     expect(revisions).toHaveLength(1);
-    const [archivedKey] = await r2Keys(`${projectId}/memories/archived-note/`);
+    // archiveで本文が書き直され、R2には旧版と現行版の2つが残る。hashはIDを含み順序が決まらないので、現行のhashで選ぶ。
+    const afterArchive = await stub.invoke(projectId, 'getMaintenanceMemory', [projectId, saved.id], NO_SHARED_WRITE) as { content_hash: string };
+    expect(afterArchive.content_hash).not.toBe(current.content_hash);
+    const archivedKey = (await r2Keys(`${projectId}/memories/archived-note/`)).find((key) => key.endsWith(`/${afterArchive.content_hash}.md`));
 
     await stub.invoke(projectId, 'saveAsync', [projectId, { ...input, name: 'forgotten-note' }], NO_SHARED_WRITE);
     const [forgottenKey] = await r2Keys(`${projectId}/memories/forgotten-note/`);
