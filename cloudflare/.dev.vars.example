@@ -2,7 +2,7 @@
 # .dev.varsは.gitignore済みで、commitしない。ここには変数名と空値・ダミー値だけを書く。
 # .dev.varsの値はwrangler.jsoncのvarsより優先され、`process.env`にも入る(nodejs_compat)。
 
-# web API・MCPで認証を必須にする(本番と同じ)。
+# web API・MCPで認証を必須にする(本番と同じ)。0はWorkerでは一部にしか効かないので使わない(README.md)。
 AUTH_REQUIRED=1
 # MCPのOAuth(DCR/PKCE)はportなしのHTTPSの公開URLを要するため、ローカル(http://localhost:8787)では無効にする。
 # ローカルsmokeはPAT(Bearer)で行う。

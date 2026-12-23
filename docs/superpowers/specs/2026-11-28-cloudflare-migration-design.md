@@ -207,7 +207,7 @@ Phase 5のDNS切替は、新しい`workers.dev` URLの案内に読み替える�
 - ツール: `wrangler`(devDependency)、`@cloudflare/vitest-plugin`でWorkers実行環境のテストを書く。Node.js 24とpnpmは維持する。
 - `cloudflare/`は独自の`pnpm-workspace.yaml`(`allowBuilds`でesbuild・workerdを許可)を持つworkspace rootである。pnpm 11では`--ignore-workspace`を付けるとこの設定が読まれず、build scriptが拒否されて`pnpm-workspace.yaml`がplaceholderに書き換わる。`pnpm --dir cloudflare <cmd>`又は`cloudflare/`内で`--ignore-workspace`なしに実行する(`functions/`とは扱いが異なる)。
 - GitHub Actions: `main`へのmerge後、verify job → `wrangler deploy`(Cloudflare API tokenはEnvironment secret)。手動dispatchもmainだけ、同時実行禁止という現行ルールを維持する。
-- ローカル開発は`wrangler dev`(Miniflare)で、D1/R2/DOのローカル実体を使う。`AUTH_REQUIRED=0`に相当するローカル用フラグを維持する。
+- ローカル開発は`wrangler dev`(Miniflare)で、D1/R2/DOのローカル実体を使う。Workerは実質的に`AUTH_REQUIRED=1`を前提にする(`wrangler.jsonc`と`.dev.vars.example`も`1`)。`AUTH_REQUIRED=0`は共有codeの一部にしか効かず、Workerでは中途半端に開く(9章「Cloud RunとWorkerの挙動差」)ため、ローカルでも使わない。ローカルの認証済みsessionとPATは`cloudflare/scripts/dev-bootstrap.mjs`で作る。
 - 既存の`local`ストレージモード(`LTM_STORAGE_DRIVER=local`、ファイルシステム)は廃止し、ローカルもMiniflareに一本化する(builder判断で残してもよいが、二重実装の保守コストを考えて廃止を推奨)。
 
 ## 9. 決めたこと / builderに任せること
@@ -283,6 +283,15 @@ Cloud Runの挙動は変えていない。Workerだけが次のように振る�
   - 棚卸し設定の更新はどちらも`PATCH /api/projects/:id/maintenance`である(差ではない)。
 - MCP(Task 2)
   - `MemoryServicePort.listProjects`(principalなしの`list_projects`と`maintenance_list_projects`の元になる一覧)は、D1の全project(記憶が0件のものも)と`__shared__`を常に返す。Cloud Runの`CloudMemoryService.listProjects`は記憶のあるprojectだけを返す。D1のproject数だけDO呼び出しも増える。
+- ログアウト・cookie・`AUTH_REQUIRED`(Phase 2の最終レビュー)
+  - `DELETE /api/auth/session`はD1の`web_sessions`の行を失効させるので、同じcookie値はその時点から401になる。Cloud Runの`revoke`は何もせず、Firebaseのsession cookieは期限(5日)まで有効なままである(cookieを消すだけ)。
+  - ログアウトは、D1の障害で失効に失敗しても204とcookieを消す`Set-Cookie`を返す(logにはerrorのnameだけを出す)。browserのcookieは消えるが、D1の行は期限まで有効なまま残りうる。共有handlerの変更だが、Cloud Runの`revoke`は失敗しないので挙動は変わらない。
+  - `ltm_session` cookieには常に`Secure`を付ける(`cloudflare/src/deps.ts`の`secureCookies: true`)。browserは`http://localhost`でも`Secure` cookieを受け付ける。Cloud Runは`NODE_ENV=production`のときだけ付ける(`src/lib/http/deps-default.ts`)。
+  - `AUTH_REQUIRED=0`(正確には未設定を含む`1`以外)は、Workerでは一部にしか効かない。Cloud Runはweb APIもlocal user(`LTM_LOCAL_USER_ID`、既定`local-user`)として通す。Workerは次のようになる(2026-12-23にworkerdで確認)。このためWorkerは`AUTH_REQUIRED=1`だけを前提にし、ローカル開発も`1`とdev-bootstrapで行う。
+    - `/api/mcp`: 共有の`handleMcpPost`とtool contextが認証とmembershipの確認を省くので、credentialなしで全projectを読み書きできる。`__shared__`へは、curatorのPATがなくても`LTM_MAINTENANCE_TOKEN`だけで書ける。
+    - `PUT`・`DELETE /api/memories/:id`: sessionもmembershipも確かめず、local userとして通る(same-origin guardと`__shared__`の拒否は残る)。
+    - `/api/projects`(memberを含む)・`/api/auth/tokens`・`/api/auth/oauth-grants`: `WorkerWebSessions.principal`が`AUTH_REQUIRED`を見ないので、cookieがなければ401のままである。
+    - projectの棚卸しAPI(設定・履歴・復元): cookieがなければ401、あってもuidがlocal userでなければ、projectのownerでも403になる。`__shared__`の履歴と復元requestは、`AUTH_REQUIRED`に関係なくcurator UIDだけが使える。
 - 出典URL取得とCron(Task 8)
   - Workerだけ、`localhost`・`*.localhost`・`*.local`・`*.internal`・単一ラベルのhostを名前で拒否する(末尾のdotは1つ外して比べ、空ラベルは`unsupported_url`)。Cloud RunはDNSの解決結果(publicなIPか)で判定する。
   - 本文の読み取り中の例外は、Workerでは`network_error`、Cloud Runでは`parse_error`(decompressの失敗等)になる。
@@ -296,6 +305,7 @@ Cloud Runの挙動は変えていない。Workerだけが次のように振る�
 - CF-10(Phase 4): `MCP_OAUTH_ENABLED`は既定`0`である。deploy時に`1`とし、portなしのHTTPSの`MCP_PUBLIC_URL`を設定する。
 - CF-11(Phase 3): Static AssetsのSPAの応答にsecurity header・CSPを付けるため、`_headers`(又は同等)を用意する。
 - CF-12(Phase 5): データ取り込みの順序。R2へ本文をuploadしてからDOへmetadataを取り込むまでに24時間を超えると、D1に登録済み・DO初期化済みのprojectでは本文が孤立objectとしてCronに消される。取り込み中はCronを止めるか、D1とDOを先に揃えてからR2を入れる。また、Cronの`referencedContentKeys`呼び出しは、一度も使われていないprojectのDOにも空のstorageを作る。
+- T7-M4(Phase 4のdeploy gate): 上記のとおり`AUTH_REQUIRED`が`1`でないWorkerは、`/api/mcp`から認証なしで全projectを読み書きできる。誤った値で本番・stagingへdeployしないよう、`AUTH_REQUIRED !== '1'`のときはloopbackのhost(`localhost`・`127.0.0.1`)以外へのrequestをWorkerが処理前に拒否するか、deploy CIで`wrangler.jsonc`とEnvironmentの`AUTH_REQUIRED`が`1`であることを検査する。どちらかが入るまで公開環境へdeployしない。
 - 既存の不具合(USER-NOTE-1、Cloud Runにもある): `last_checked_at`のないURL出典を持つ記憶を、bodyを変えずに書き直す(`update_memory`、棚卸しのarchive等)とYAMLExceptionになる。移行とは別のbugfixで直す。
 
 ### builderに任せること

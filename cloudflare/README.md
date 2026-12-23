@@ -8,7 +8,7 @@ Cloud Run版を置き換えるWorker(Hono、Durable Objects、D1、R2)。移行�
 - `src/routes/*`: route定義。handlerの本体はルートの`src/lib/http/*`をCloud Runと共有し、ここではWorker用の`HttpDeps`(`src/deps.ts`)を渡すだけにする。
 - `src/memory/router.ts`: `DoMemoryRouter`。MCP toolsからの呼び出しを、project IDごとの`ProjectStore` DO(`src/project-store.ts`)へ転送する。
 - `src/storage/*`: D1(認証・OAuth・web session・users・telemetry)、DO SQLite、R2の実装。
-- `src/auth/*`: Firebase ID tokenの検証、web session(`ltm_session` cookie)、principalの解決。
+- `src/auth/*`: Firebase ID tokenの検証、web session(`ltm_session` cookie)、cookieを認証に使わないpath(`/api/mcp`)の判定。
 - `src/maintenance/source-fetcher.ts`: 出典URL取得(設計書5.8)。
 - `src/cron.ts`: 日次の掃除(`17 3 * * *`、設計書5.9)。
 - `migrations/`: D1のschema。`0001_auth.sql`はルートの`src/lib/auth/schema.sql`と一致させる(ルートのtestが差分を検出する)。
@@ -33,6 +33,7 @@ cp cloudflare/.dev.vars.example cloudflare/.dev.vars
 
 - `.dev.vars`は`.gitignore`済みで、commitしない。値は`wrangler.jsonc`の`vars`より優先され、`process.env`にも入る。
 - `LTM_MAINTENANCE_TOKEN`と`LTM_AUTO_MAINTENANCE_TOKEN`には、ローカルで生成した乱数(例: `openssl rand -hex 32`)を入れる。本番の値を流用しない。
+- `AUTH_REQUIRED`はローカルでも`1`のままにする。`0`はWorkerでは一部にしか効かず、`/api/mcp`と`PUT`・`DELETE /api/memories/:id`は認証なしで開くのに、`/api/projects`等は401のままになる(設計書9章の挙動差)。認証済みの状態は、下記の`dev-bootstrap.mjs`で作る。
 - MCPのOAuthはportなしのHTTPSの公開URLを要するため、ローカルでは`MCP_OAUTH_ENABLED=0`のままにし、PATで接続する。
 - Firebaseの値(`FIREBASE_PROJECT_ID`等)はWeb UIのログインに使う。PATで行うsmokeでは空でよい。
 
