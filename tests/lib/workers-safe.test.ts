@@ -67,8 +67,8 @@ test('cloudflare/srcが値としてimportする`@/lib`のmoduleは、すべてWO
       if (!spec.startsWith('@/lib/')) continue;
       const local = resolveLocal(spec, file);
       expect(local, `${spec} (${relative(repoRoot, file)})`).not.toBeNull();
-      const module = relative(repoRoot, local!);
-      if (!listed.has(module)) missing.add(`${module} (${relative(repoRoot, file)})`);
+      const modulePath = relative(repoRoot, local!);
+      if (!listed.has(modulePath)) missing.add(`${modulePath} (${relative(repoRoot, file)})`);
     }
   }
   expect([...missing].sort()).toEqual([]);
