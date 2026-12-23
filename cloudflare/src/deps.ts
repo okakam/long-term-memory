@@ -36,7 +36,7 @@ function allowedUsers(directory: D1UserDirectory, allowedDomain: string): UserDi
 
 /**
  * Workerの`HttpDeps`。requestごとに作る(D1TelemetryStoreの記録停止とDoMemoryRouterのproject cacheをrequestに閉じる)。
- * session cookieは`http://localhost`の`wrangler dev`でもbrowserが受け付けるので、常に`Secure`を付ける。
+ * session cookieには常に`Secure`を付ける(`http://localhost`で受け付けるかはbrowserによる)。
  */
 export function workerHttpDeps(
   env: Env,

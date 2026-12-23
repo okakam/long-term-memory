@@ -286,9 +286,9 @@ Cloud Runの挙動は変えていない。Workerだけが次のように振る�
 - ログアウト・cookie・`AUTH_REQUIRED`(Phase 2の最終レビュー)
   - `DELETE /api/auth/session`はD1の`web_sessions`の行を失効させるので、同じcookie値はその時点から401になる。Cloud Runの`revoke`は何もせず、Firebaseのsession cookieは期限(5日)まで有効なままである(cookieを消すだけ)。
   - ログアウトは、D1の障害で失効に失敗しても204とcookieを消す`Set-Cookie`を返す(logにはerrorのnameだけを出す)。browserのcookieは消えるが、D1の行は期限まで有効なまま残りうる。共有handlerの変更だが、Cloud Runの`revoke`は失敗しないので挙動は変わらない。
-  - `ltm_session` cookieには常に`Secure`を付ける(`cloudflare/src/deps.ts`の`secureCookies: true`)。browserは`http://localhost`でも`Secure` cookieを受け付ける。Cloud Runは`NODE_ENV=production`のときだけ付ける(`src/lib/http/deps-default.ts`)。
+  - `ltm_session` cookieには常に`Secure`を付ける(`cloudflare/src/deps.ts`の`secureCookies: true`)。`http://localhost`で`Secure` cookieを受け付けるかはbrowserによるので、ローカルのWeb UI確認ではbrowserを選ぶ。Cloud Runは`NODE_ENV=production`のときだけ付ける(`src/lib/http/deps-default.ts`)。
   - `AUTH_REQUIRED=0`(正確には未設定を含む`1`以外)は、Workerでは一部にしか効かない。Cloud Runはweb APIもlocal user(`LTM_LOCAL_USER_ID`、既定`local-user`)として通す。Workerは次のようになる(2026-12-23にworkerdで確認)。このためWorkerは`AUTH_REQUIRED=1`だけを前提にし、ローカル開発も`1`とdev-bootstrapで行う。
-    - `/api/mcp`: 共有の`handleMcpPost`とtool contextが認証とmembershipの確認を省くので、credentialなしで全projectを読み書きできる。`__shared__`へは、curatorのPATがなくても`LTM_MAINTENANCE_TOKEN`だけで書ける。
+    - `/api/mcp`: 共有の`handleMcpPost`とtool contextが認証とmembershipの確認を省くので、credentialなしで全projectを読み書きできる(`MCP_OAUTH_ENABLED=0`のとき。`1`なら`getOAuthConfiguration()`が例外になり500を返す)。`__shared__`へは、curatorのPATがなくても`LTM_MAINTENANCE_TOKEN`だけで書ける。
     - `PUT`・`DELETE /api/memories/:id`: sessionもmembershipも確かめず、local userとして通る(same-origin guardと`__shared__`の拒否は残る)。
     - `/api/projects`(memberを含む)・`/api/auth/tokens`・`/api/auth/oauth-grants`: `WorkerWebSessions.principal`が`AUTH_REQUIRED`を見ないので、cookieがなければ401のままである。
     - projectの棚卸しAPI(設定・履歴・復元): cookieがなければ401、あってもuidがlocal userでなければ、projectのownerでも403になる。`__shared__`の履歴と復元requestは、`AUTH_REQUIRED`に関係なくcurator UIDだけが使える。
@@ -305,7 +305,7 @@ Cloud Runの挙動は変えていない。Workerだけが次のように振る�
 - CF-10(Phase 4): `MCP_OAUTH_ENABLED`は既定`0`である。deploy時に`1`とし、portなしのHTTPSの`MCP_PUBLIC_URL`を設定する。
 - CF-11(Phase 3): Static AssetsのSPAの応答にsecurity header・CSPを付けるため、`_headers`(又は同等)を用意する。
 - CF-12(Phase 5): データ取り込みの順序。R2へ本文をuploadしてからDOへmetadataを取り込むまでに24時間を超えると、D1に登録済み・DO初期化済みのprojectでは本文が孤立objectとしてCronに消される。取り込み中はCronを止めるか、D1とDOを先に揃えてからR2を入れる。また、Cronの`referencedContentKeys`呼び出しは、一度も使われていないprojectのDOにも空のstorageを作る。
-- T7-M4(Phase 4のdeploy gate): 上記のとおり`AUTH_REQUIRED`が`1`でないWorkerは、`/api/mcp`から認証なしで全projectを読み書きできる。誤った値で本番・stagingへdeployしないよう、`AUTH_REQUIRED !== '1'`のときはloopbackのhost(`localhost`・`127.0.0.1`)以外へのrequestをWorkerが処理前に拒否するか、deploy CIで`wrangler.jsonc`とEnvironmentの`AUTH_REQUIRED`が`1`であることを検査する。どちらかが入るまで公開環境へdeployしない。
+- T7-M4(Phase 4のdeploy gate): 上記のとおり`AUTH_REQUIRED`が`1`でないWorkerは、`/api/mcp`(`MCP_OAUTH_ENABLED=0`のとき)と`PUT`・`DELETE /api/memories/:id`(OAuthの設定によらない)を認証なしで開く。誤った値で本番・stagingへdeployしないよう、`AUTH_REQUIRED !== '1'`のときはloopbackのhost(`localhost`・`127.0.0.1`)以外へのrequestをWorkerが処理前に拒否するか、deploy CIで`wrangler.jsonc`とEnvironmentの`AUTH_REQUIRED`が`1`であることを検査する。どちらかが入るまで公開環境へdeployしない。
 - 既存の不具合(USER-NOTE-1、Cloud Runにもある): `last_checked_at`のないURL出典を持つ記憶を、bodyを変えずに書き直す(`update_memory`、棚卸しのarchive等)とYAMLExceptionになる。移行とは別のbugfixで直す。
 
 ### builderに任せること
