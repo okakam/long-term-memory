@@ -1,6 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
-import { getAuthStore } from '@/lib/auth/store';
 import { CurationService } from '@/lib/curation/service';
 import { applySharedRestore } from '@/lib/curation/restore';
 import { SHARED_PROJECT_ID } from '@/lib/slug';
@@ -20,7 +19,7 @@ export function registerCurationTools(server: McpServer, ctx: ToolContext): void
   }, async () => {
     try {
       const projects = ctx.principal
-        ? (await (await getAuthStore()).listAccessibleProjects(ctx.principal.userId))
+        ? (await ctx.authStore.listAccessibleProjects(ctx.principal.userId))
           .map((project) => project.project_id)
         : (await ctx.svc.listProjects()).map((project) => project.id);
       return json(projects.filter((projectId) => projectId !== SHARED_PROJECT_ID)

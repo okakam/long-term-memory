@@ -1,12 +1,12 @@
 import { afterEach, expect, test, vi } from 'vitest';
 
 import type { AuthStoreLike, MemberRecord } from '@/lib/auth/store';
-import { resetAuthStoreForTests, setAuthStoreForTests } from '@/lib/auth/store';
 import { createProjectAccessGuard, extractMaintenanceToken } from '@/lib/mcp/context';
 
-afterEach(async () => {
+const authStore = { getMembership: vi.fn(async () => null) };
+
+afterEach(() => {
   vi.unstubAllEnvs();
-  await resetAuthStoreForTests();
 });
 
 test('project access は呼び出しごとに指定projectの現在のmembershipを確認する', async () => {
@@ -16,8 +16,8 @@ test('project access は呼び出しごとに指定projectの現在のmembership
     ['beta', { project_id: 'beta', user_id: 'user-1', role: 'owner' }],
   ]);
   const getMembership = vi.fn(async (projectId: string) => memberships.get(projectId) ?? null);
-  setAuthStoreForTests({ getMembership } as unknown as AuthStoreLike);
   const requireProjectAccess = createProjectAccessGuard({
+    authStore: { getMembership } as unknown as AuthStoreLike,
     principal: { userId: 'user-1', credentialId: 'credential-1', credentialKind: 'oauth' },
     maintenanceToken: null,
   });
@@ -35,9 +35,9 @@ test('shared write はcurator PATとmaintenance tokenが揃った場合だけ許
   vi.stubEnv('LTM_CURATOR_USER_ID', 'curator-1');
   vi.stubEnv('LTM_MAINTENANCE_TOKEN', 'test-maintenance-secret');
   const principal = { userId: 'curator-1', credentialId: 'credential-1', credentialKind: 'pat' as const };
-  const allowed = createProjectAccessGuard({ principal, maintenanceToken: 'test-maintenance-secret' });
-  const noToken = createProjectAccessGuard({ principal, maintenanceToken: null });
-  const oauth = createProjectAccessGuard({ principal: { ...principal, credentialKind: 'oauth' }, maintenanceToken: 'test-maintenance-secret' });
+  const allowed = createProjectAccessGuard({ authStore, principal, maintenanceToken: 'test-maintenance-secret' });
+  const noToken = createProjectAccessGuard({ authStore, principal, maintenanceToken: null });
+  const oauth = createProjectAccessGuard({ authStore, principal: { ...principal, credentialKind: 'oauth' }, maintenanceToken: 'test-maintenance-secret' });
 
   await expect(allowed('__shared__', 'read')).resolves.toBeUndefined();
   await expect(allowed('__shared__', 'write')).resolves.toBeUndefined();
@@ -48,7 +48,7 @@ test('shared write はcurator PATとmaintenance tokenが揃った場合だけ許
 
 test('認証必須時のprincipal不在はshared writeでも401を返す', async () => {
   vi.stubEnv('AUTH_REQUIRED', '1');
-  const requireProjectAccess = createProjectAccessGuard({ principal: undefined, maintenanceToken: null });
+  const requireProjectAccess = createProjectAccessGuard({ authStore, principal: undefined, maintenanceToken: null });
 
   await expect(requireProjectAccess('__shared__', 'write')).rejects.toMatchObject({ status: 401 });
 });

@@ -8,9 +8,9 @@ import {
   retryReviewAt,
 } from '@/lib/maintenance/policy';
 import { MaintenanceProposalSchema, type MaintenanceEvidence, type MaintenanceProposal } from '@/lib/maintenance/proposal';
-import type { SourceFetchResult } from '@/lib/maintenance/source-fetcher';
+import type { SourceFetchResult } from '@/lib/maintenance/source-policy';
+import type { MemoryServicePort } from '@/lib/memory/port';
 import type {
-  MaintenanceMemorySource,
   MaintenancePage,
   MutationAction,
   MutationResult,
@@ -261,7 +261,7 @@ export class MaintenanceServiceCore {
   private readonly pageSize: number;
   private readonly fetchSource: FetchSource;
 
-  constructor(private readonly source: MaintenanceMemorySource, options: MaintenanceServiceCoreOptions) {
+  constructor(private readonly source: MemoryServicePort, options: MaintenanceServiceCoreOptions) {
     this.now = options.now ?? (() => new Date().toISOString());
     this.pageSize = Math.min(500, Math.max(1, Math.floor(options.pageSize ?? 100)));
     this.fetchSource = options.fetchSource;

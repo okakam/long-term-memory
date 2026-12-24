@@ -2,7 +2,8 @@
  * Cloudflare Workers(`cloudflare/`)から直接importする`src/lib`のmodule。
  * ここに挙げたmoduleの依存グラフには、Node専用module(better-sqlite3、firebase-admin、
  * @google-cloud/*、next/*、node:fs等)を値としてimportしてはならない。
- * `tests/lib/workers-safe.test.ts`が検査する。
+ * `tests/lib/workers-safe.test.ts`が検査する。`cloudflare/src`が値としてimportする`@/lib`のmoduleは、
+ * すべてここに載せる(同じtestが検査する。型だけのimportは対象外)。
  */
 export const WORKERS_SAFE_MODULES = [
   'src/lib/memory/cloud-service.ts',
@@ -20,4 +21,42 @@ export const WORKERS_SAFE_MODULES = [
   'src/lib/graph/ppr.ts',
   'src/lib/graph/builder.ts',
   'src/lib/graph/kg-view.ts',
+  'src/lib/memory/port.ts',
+  'src/lib/auth/access-core.ts',
+  'src/lib/auth/pat-core.ts',
+  'src/lib/auth/firebase-errors.ts',
+  'src/lib/auth/session-cookie.ts',
+  'src/lib/http/deps.ts',
+  'src/lib/http/auth-handlers.ts',
+  'src/lib/http/mcp-handlers.ts',
+  'src/lib/http/oauth-handlers.ts',
+  'src/lib/http/web-auth.ts',
+  'src/lib/http/project-handlers.ts',
+  'src/lib/http/maintenance-handlers.ts',
+  'src/lib/http/memory-handlers.ts',
+  'src/lib/curation/restore.ts',
+  'src/lib/oauth/authorization-page.ts',
+  'src/lib/security/content-security-policy.ts',
+  'src/lib/mcp/server.ts',
+  'src/lib/mcp/tool-list-cache.ts',
+  'src/lib/mcp/session-core.ts',
+  'src/lib/mcp/principal-core.ts',
+  'src/lib/mcp/context.ts',
+  'src/lib/mcp/tools/compose.ts',
+  'src/lib/mcp/tools/curation.ts',
+  'src/lib/mcp/tools/maintenance.ts',
+  'src/lib/mcp/tools/meta.ts',
+  'src/lib/mcp/tools/read.ts',
+  'src/lib/mcp/tools/setup.ts',
+  'src/lib/mcp/tools/util.ts',
+  'src/lib/mcp/tools/write.ts',
+  'src/lib/telemetry/store-core.ts',
+  'src/lib/telemetry/instrument.ts',
+  'src/lib/maintenance/source-policy.ts',
+  'src/lib/maintenance/source-text.ts',
+  'src/lib/memory/types.ts',
+  'src/lib/memory/mutex.ts',
+  'src/lib/markdown/hash.ts',
+  'src/lib/oauth/types.ts',
+  'src/lib/slug.ts',
 ] as const;

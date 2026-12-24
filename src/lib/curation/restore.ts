@@ -1,5 +1,5 @@
-import { AuthorizationError } from '@/lib/auth/access';
-import type { MemoryServiceLike } from '@/lib/memory/singleton';
+import { AuthorizationError } from '@/lib/auth/access-core';
+import type { MemoryServicePort } from '@/lib/memory/port';
 import type { SharedRestoreRequest } from './types';
 
 export interface SharedRestoreInput {
@@ -17,7 +17,7 @@ export function assertSharedCurator(principal: { userId: string }): void {
 export async function requestSharedRestore(
   principal: { userId: string },
   input: SharedRestoreInput,
-  service: MemoryServiceLike,
+  service: MemoryServicePort,
   now = new Date().toISOString(),
 ): Promise<SharedRestoreRequest> {
   assertSharedCurator(principal);
@@ -39,7 +39,7 @@ export async function requestSharedRestore(
 
 export async function applySharedRestore(
   requestId: string,
-  service: MemoryServiceLike,
+  service: MemoryServicePort,
   now = new Date().toISOString(),
 ): Promise<SharedRestoreRequest> {
   const request = await service.curationStore.getRestoreRequest(requestId);

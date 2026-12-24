@@ -2,6 +2,9 @@ import { applicationDefault, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 
 import { isAllowedEmailDomain } from './email-domain';
+import { ForbiddenFirebaseError, UnauthorizedFirebaseError } from './firebase-errors';
+
+export { ForbiddenFirebaseError, UnauthorizedFirebaseError } from './firebase-errors';
 
 export interface FirebaseDecodedToken {
   uid: string;
@@ -22,24 +25,6 @@ export interface FirebasePrincipal {
   userId: string;
   email?: string;
   emailVerified?: boolean;
-}
-
-export class UnauthorizedFirebaseError extends Error {
-  readonly status = 401;
-
-  constructor() {
-    super('authentication required');
-    this.name = 'UnauthorizedFirebaseError';
-  }
-}
-
-export class ForbiddenFirebaseError extends Error {
-  readonly status = 403;
-
-  constructor() {
-    super('email domain is not allowed');
-    this.name = 'ForbiddenFirebaseError';
-  }
 }
 
 export class MemberLookupError extends Error {

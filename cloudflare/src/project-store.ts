@@ -1,15 +1,26 @@
 import { DurableObject } from 'cloudflare:workers';
 
+import { AuthorizationError } from '@/lib/auth/access-core';
 import { migrateIndexStore } from '@/lib/db/migrate-core';
 import { CloudMemoryService } from '@/lib/memory/cloud-service';
 import { KeyedMutex } from '@/lib/memory/mutex';
-import type { Memory, MemorySearchResult, SaveInput } from '@/lib/memory/types';
-import { assertProjectId } from '@/lib/slug';
+import { assertProjectId, SHARED_PROJECT_ID } from '@/lib/slug';
 import { FirestoreMetadataStore } from '@/lib/storage/firestore-metadata';
 // src/lib/db/schema.sqlをText moduleとして読む(wrangler.jsoncのrules)。
 import indexSchemaSql from '../../src/lib/db/schema.sql';
 
 import type { Env } from './env';
+import {
+  isCurationMethod,
+  isMaintenanceMethod,
+  isPortMethod,
+  MAINTENANCE_METHOD_ACCESS,
+  PORT_METHOD_ACCESS,
+  projectIdFor,
+  type CurationMethod,
+  type MaintenanceMethod,
+  type PortMethod,
+} from './memory/methods';
 import { DoDocumentGateway } from './storage/do-document-gateway';
 import { DoSqlIndexStore } from './storage/do-sql-index';
 import { R2MarkdownStore } from './storage/r2-markdown';
@@ -20,7 +31,9 @@ const PROJECT_ID_KEY = 'project_id';
  * projectごとに1つのDurable Object(`idFromName(project_id)`、設計書5.3)。
  * 記憶metadataの正本は文書gateway(`ltm_documents`)、検索indexは`src/lib/db/schema.sql`のtableで、
  * どちらも同じDO SQLiteに置く。本文はR2に置く。
- * 認可はWorkerが行い、DOは呼び出し元を信頼する(設計書5.1)。ただしproject IDの取り違えは拒否する。
+ * 認可はWorkerが行い、DOは呼び出し元を信頼する(設計書5.1)。ただしproject IDの取り違えは拒否し、
+ * `__shared__`への書き込みはWorkerが渡した`grantsSharedWrite`がなければDOでも拒否する。
+ * 呼び出しは`memory/methods.ts`の表にあるmethodだけを受ける。
  */
 export class ProjectStore extends DurableObject<Env> {
   private readonly index: DoSqlIndexStore;
@@ -67,23 +80,67 @@ export class ProjectStore extends DurableObject<Env> {
     });
   }
 
-  async save(projectId: string, input: SaveInput): Promise<Memory> {
-    const bound = await this.bind(projectId);
-    return bound.service.save(bound.projectId, input);
+  /** `MemoryServicePort`のproject単位methodを、このDOの`CloudMemoryService`で実行する。 */
+  async invoke(projectIdInput: string, method: PortMethod, args: unknown[], options: { grantsSharedWrite: boolean }): Promise<unknown> {
+    if (!isPortMethod(method)) throw new Error(`unsupported memory method: ${String(method)}`);
+    if (!Array.isArray(args)) throw new Error('memory method arguments must be an array');
+    const projectId = assertProjectId(projectIdInput);
+    if (projectIdFor(method, args) !== projectId) throw new Error('project store id mismatch');
+    if (projectId === SHARED_PROJECT_ID && PORT_METHOD_ACCESS[method] === 'write' && options?.grantsSharedWrite !== true) {
+      throw new AuthorizationError('shared scope is read-only');
+    }
+    const { service } = await this.bind(projectId);
+    return (service[method] as (...input: unknown[]) => unknown).apply(service, args);
   }
 
-  async get(projectId: string, idOrName: string): Promise<Memory> {
-    const bound = await this.bind(projectId);
-    return bound.service.get(bound.projectId, idOrName);
+  /** `MaintenanceStore`のmethodを実行する。`__shared__`の設定・観測は読み取りだけを許す。 */
+  async maintenance(projectIdInput: string, method: MaintenanceMethod, args: unknown[]): Promise<unknown> {
+    if (!isMaintenanceMethod(method)) throw new Error(`unsupported maintenance method: ${String(method)}`);
+    if (!Array.isArray(args)) throw new Error('maintenance method arguments must be an array');
+    const projectId = assertProjectId(projectIdInput);
+    if (assertProjectId(args[0]) !== projectId) throw new Error('project store id mismatch');
+    if (projectId === SHARED_PROJECT_ID && MAINTENANCE_METHOD_ACCESS[method] === 'write') {
+      throw new AuthorizationError('shared scope is read-only');
+    }
+    const store = (await this.bind(projectId)).service.maintenanceStore;
+    return (store[method] as (...input: unknown[]) => unknown).apply(store, args);
   }
 
-  async search(projectId: string, query: string): Promise<MemorySearchResult[]> {
-    const bound = await this.bind(projectId);
-    return bound.service.searchFulltext(bound.projectId, query);
+  /** `CurationStore`のmethodを実行する。curationの実行状態は`__shared__` DOだけが持つ。 */
+  async curation(method: CurationMethod, args: unknown[]): Promise<unknown> {
+    if (!isCurationMethod(method)) throw new Error(`unsupported curation method: ${String(method)}`);
+    if (!Array.isArray(args)) throw new Error('curation method arguments must be an array');
+    const store = (await this.bind(SHARED_PROJECT_ID)).service.curationStore;
+    return (store[method] as (...input: unknown[]) => unknown).apply(store, args);
   }
 
-  async reindex(projectId: string): Promise<void> {
-    const bound = await this.bind(projectId);
-    await bound.service.reindex(bound.projectId);
+  /**
+   * Cron(`cron.ts`)の孤立object削除用。このprojectのmetadataが参照する本文keyを返す。
+   * 文書(記憶・archived済み・name・tombstone・棚卸しrevision)と検索index(記憶・tombstone・revision)の和で、
+   * どちらか一方だけが参照するkeyも残す。一度もprojectに結び付いていないDO(移行の取り込み前等)は、
+   * 空として扱われてR2のobjectを消されないよう例外にし、このcallでは結び付けない。
+   */
+  async referencedContentKeys(projectIdInput: string): Promise<string[]> {
+    const projectId = assertProjectId(projectIdInput);
+    const bound = await this.ctx.storage.get<string>(PROJECT_ID_KEY);
+    if (bound === undefined) throw new Error('project store is not initialized');
+    if (bound !== projectId) throw new Error('project store id mismatch');
+    const keys = new Set(this.gateway.contentKeys());
+    const indexed = await this.index.query<{ content_key: string }>(
+      'SELECT file_path AS content_key FROM memories UNION SELECT file_path FROM memory_tombstones ' +
+      'UNION SELECT content_key FROM memory_revisions',
+    );
+    for (const row of indexed) keys.add(row.content_key);
+    return [...keys].sort();
+  }
+
+  /** `listProjects`用の件数と最終更新時刻。`CloudMemoryService.listProjects`と同じくarchived済みも数える。 */
+  async stats(projectIdInput: string): Promise<{ count: number; updated_at: string | null }> {
+    const { projectId } = await this.bind(projectIdInput);
+    const rows = await this.index.query<{ count: number; updated_at: string | null }>(
+      'SELECT COUNT(*) AS count, MAX(updated_at) AS updated_at FROM memories WHERE project_id = ?',
+      [projectId],
+    );
+    return { count: Number(rows[0]?.count ?? 0), updated_at: rows[0]?.updated_at ?? null };
   }
 }

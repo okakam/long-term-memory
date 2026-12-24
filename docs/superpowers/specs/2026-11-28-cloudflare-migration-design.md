@@ -207,7 +207,7 @@ Phase 5のDNS切替は、新しい`workers.dev` URLの案内に読み替える�
 - ツール: `wrangler`(devDependency)、`@cloudflare/vitest-plugin`でWorkers実行環境のテストを書く。Node.js 24とpnpmは維持する。
 - `cloudflare/`は独自の`pnpm-workspace.yaml`(`allowBuilds`でesbuild・workerdを許可)を持つworkspace rootである。pnpm 11では`--ignore-workspace`を付けるとこの設定が読まれず、build scriptが拒否されて`pnpm-workspace.yaml`がplaceholderに書き換わる。`pnpm --dir cloudflare <cmd>`又は`cloudflare/`内で`--ignore-workspace`なしに実行する(`functions/`とは扱いが異なる)。
 - GitHub Actions: `main`へのmerge後、verify job → `wrangler deploy`(Cloudflare API tokenはEnvironment secret)。手動dispatchもmainだけ、同時実行禁止という現行ルールを維持する。
-- ローカル開発は`wrangler dev`(Miniflare)で、D1/R2/DOのローカル実体を使う。`AUTH_REQUIRED=0`に相当するローカル用フラグを維持する。
+- ローカル開発は`wrangler dev`(Miniflare)で、D1/R2/DOのローカル実体を使う。Workerは実質的に`AUTH_REQUIRED=1`を前提にする(`wrangler.jsonc`と`.dev.vars.example`も`1`)。`AUTH_REQUIRED=0`は共有codeの一部にしか効かず、Workerでは中途半端に開く(9章「Cloud RunとWorkerの挙動差」)ため、ローカルでも使わない。ローカルの認証済みsessionとPATは`cloudflare/scripts/dev-bootstrap.mjs`で作る。
 - 既存の`local`ストレージモード(`LTM_STORAGE_DRIVER=local`、ファイルシステム)は廃止し、ローカルもMiniflareに一本化する(builder判断で残してもよいが、二重実装の保守コストを考えて廃止を推奨)。
 
 ## 9. 決めたこと / builderに任せること
@@ -242,6 +242,71 @@ Phase 5のDNS切替は、新しい`workers.dev` URLの案内に読み替える�
   - PoCのseed route(`/api/poc/seed`)と負荷計測scriptは削除した。MCPのPoC tool(`poc_search`)はPhase 2で17 toolsに置き換える。
   - Markdown本文はfs実装とR2実装で共有する契約testを作らず、R2実装はGCS実装と同じ意味(条件付き書き込み、存在しないkeyの例外)をtestで確認した。
   - Cloud Runの`/tmp`揮発を前提にした契約test(新しいinstanceでcacheを再構築する)は、DO SQLiteが永続なのでworkerdでは実行しない。
+- Phase 2(2026-12-20、計画`docs/superpowers/plans/2026-12-20-cloudflare-api-mcp-auth.md`)で次を決めた。
+  - **handlerの共有**: route handlerの本体は`src/lib/http/*`(Workers-safe)に置き、`HttpDeps`(認証store、web session、memory、OAuth、telemetry等)を受け取って`Request`から`Response`を返す。Next.jsのroute(`src/app/**/route.ts`)は`nodeHttpDeps()`を、Honoのroute(`cloudflare/src/routes/*`)は`workerHttpDeps()`を渡すだけの配線にする。Cloud Runの挙動(status code、header、JSON)は変えず、`tests/app/*`は無変更で通る。
+  - **`MemoryServicePort`と`DoMemoryRouter`**: MCP tools・`MaintenanceServiceCore`・`CurationService`は`MemoryServicePort`(`src/lib/memory/port.ts`)だけに依存する。Workerでは`DoMemoryRouter`(`cloudflare/src/memory/router.ts`)が、引数のproject IDごとに`ProjectStore` DOへ転送する。転送できるmethodは表(`cloudflare/src/memory/methods.ts`)で列挙し、`__shared__`への書き込みはWorkerが判定した`grantsSharedWrite`がないとDOへ届ける前に拒否する。DOも同じ値で再び拒否する。複数projectにまたがる`list_projects`・`find_related`・引数なしの`reindex`・共有昇格は、projectごとにDOを呼び分ける。D1にないprojectはDOへ到達させない。D1にあってDOに未作成のprojectは、最初の呼び出しでD1のownerを使って`ensureProject`し、1回だけ再試行する。
+  - **D1の新しい表**(`cloudflare/migrations/0002_web.sql`): `users`(一度Webでログインしたuser。emailは小文字でUNIQUE)、`web_sessions`(cookie値のSHA-256の小文字hexだけを`id_hash`に持つ。IDは32 byteの乱数のbase64url)、`telemetry_events`(集計fieldと`expires_at`だけ)。自動棚卸しの設定・履歴・revisionはD1に置かず、projectごとのDO(`maintenanceStore`)とR2に置く。
+  - **telemetryの停止範囲**(R6): 書き込みに失敗したstoreを以後使わない仕組みは、module全体ではなくstore instance単位にする。Cloud Runはstoreが1つなので従来どおりprocessの寿命の間止まる。Workerはrequestごとに`D1TelemetryStore`を作るので、D1の一時的な失敗はそのrequestの記録だけを止める。書き込みは`ctx.waitUntil`へ渡し、2秒で打ち切る。
+  - **CPU時間**(Task 5): `tools/list`のzod→JSON Schema変換はisolate単位でcacheする(`src/lib/mcp/tool-list-cache.ts`)。`McpServer`はrequestごとに作る。`wrangler dev`では、新しいisolateの初回requestが21〜34 msで、10 msを恒常的に超えた。後続は中央値3 ms・最大5 msである。PoCのローカル/本番比(約2倍)で換算すると、本番の初回は約10〜17 msの見込みになる。
+  - **5.2の扱いはユーザーの判断待ち**(USER-DECISION-1)。選択肢は`docs/cloudflare-poc-results.md` 7.4節のとおりで、(1) 第一案のまま本番で`wrangler tail`の`cpuTime`を確かめる、(2) tool定義の変換をglobal scope(起動時)へ移す(ローカルで34→16 ms)、(3) `McpRouter` DOの代替案へ移す、の3つである。推奨は(1)で、Phase 4のstaging deployで初回の実測値を確かめてから決める。それまでは第一案のまま実装を切り替えない。
+  - Workerは、`handleMcpPost`が認証と`canWriteShared`の判定を終えてから、`svc`をfactoryとして呼ぶ。判定結果は、そのまま`DoMemoryRouter`の`grantsSharedWrite`になる。
+  - MCPの設定はvars(`AUTH_REQUIRED`、`MCP_OAUTH_ENABLED`、`MCP_PUBLIC_URL`、`MCP_ALLOWED_ORIGINS`、`LTM_CURATOR_USER_ID`、`FIREBASE_*`等)とsecrets(`LTM_MAINTENANCE_TOKEN`、`LTM_AUTO_MAINTENANCE_TOKEN`)で渡す。どちらも`nodejs_compat`で`process.env`に入り、共有codeはそこから読む。`wrangler.jsonc`には空値かdummyだけを書き、ローカルは`cloudflare/.dev.vars`(`.dev.vars.example`から作る。commitしない)で渡す。
+  - **出典URL取得**(5.8): Content-Typeの検査・charsetの復号・HTMLのテキスト化は`src/lib/maintenance/source-text.ts`をCloud RunとWorkerで共有し、同じ応答から同じcontent hashにする。Workerだけの規則は`cloudflare/src/maintenance/source-fetcher.ts`に置く。
+  - **Cron**(5.9): `17 3 * * *`(UTC)に1日1回動かす。D1の期限切れ行(`telemetry_events`、OAuthのtransaction・code・access token・refresh token・rate limit、`web_sessions`)を表ごとに1文で削除し、1表の失敗で他の表を止めない。R2の孤立objectは、D1の`projects`にあるprojectと`__shared__`のprefixだけを対象にし、作成から24時間以上経った`.md`のうちDOの`referencedContentKeys`に含まれないものを、1回1,000件まで削除する。DOを呼べなかったprojectは丸ごと飛ばし、未初期化のDOは例外にして空扱いしない。
+  - **web sessionとemail衝突**(R7): ログイン時に`users`のemailが別のuidに登録済み(`UserEmailConflictError`)なら、Firebaseで本人確認は済んでいるのでログインは成功させ、`users`の更新だけを飛ばしてwarningを出す(logにemailを出さない)。古い行が残る間は、emailでのmember追加が古いuidを指す。古い行は運用で消す。
+  - **ローカルsmoke**: `cloudflare/scripts/dev-bootstrap.mjs`は裏口のrouteを作らず、ローカルD1へsmoke用userとweb session(hashだけ)を入れ、そのcookieと`Origin`で実際のweb API(`POST /api/projects`、`PATCH /api/projects/smoke/maintenance`、`POST /api/auth/tokens`)を呼んでPATを作る。最後にsessionを失効させる。`scripts/cloud-run-smoke.ts`は変えずに`wrangler dev`へ向けて通した(`docs/cloudflare-poc-results.md` 8章)。
+
+### Cloud RunとWorkerの挙動差(Phase 2)
+
+Cloud Runの挙動は変えていない。Workerだけが次のように振る舞う。Phase 5の切替で利用者から見える差になりうるので、Phase 3以降で揃えるかどうかを判断する。
+
+- 認証・web session(Task 4)
+  - Workerのweb API(`/api/*`のうち`/api/mcp`以外)は`ltm_session` cookieだけで認証し、Bearer(PAT・OAuth access token・Firebase ID token)は401にする。Cloud RunはFirebase ID tokenのBearerも受け付ける。`/api/mcp`は逆にBearerだけを使い、cookieを見ない。
+  - `POST /api/auth/session`(ログイン)と`DELETE /api/auth/session`(ログアウト)にもsame-origin guardをかける。Cloud Runはかけていない。
+  - Firebase ID tokenの`email_verified`がtrueでなければ401にする。Cloud Runより厳しい。
+  - 状態を変える`/api/*`(POST・PUT・PATCH・DELETE)の別origin・Originなしは、handlerへ届く前にmiddlewareが403 `forbidden`(`cache-control: no-store`)を返す。Cloud Runはhandlerの`assertSameOrigin`で拒否し、本文はrouteごとに違う(`project access denied`等)。statusは同じ。
+- OAuth authorization server(Task 6)
+  - 同意のPOST(`/oauth/authorize`)にもsame-origin guardをかける。Cloud RunはCSRF token(double-submit cookie)と`SameSite=Lax`だけで守る。
+  - rate limitの接続元IPは`CF-Connecting-IP`(なければ1つの鍵`unknown`)を使い、`X-Forwarded-For`は使わない。Cloud Runは`X-Forwarded-For`の先頭を使う。
+  - HSTSを常に付ける。Cloud Runは`NODE_ENV=production`のときだけ付ける。
+  - 共通security header・CSPは、Workerを通る応答だけに付く。`run_worker_first`でないStatic Assets(SPAの画面)には付かない(CF-11)。
+  - 定義していないmethod(例: `GET /oauth/token`、`PUT /api/mcp`)はJSONの404にする。Next.jsは405を返す。
+  - transaction・CSRF cookieには常に`Secure`を付ける。
+- project・member・棚卸し・記憶編集のAPI(Task 7)
+  - 別originの状態変更は上記のmiddlewareで403 `forbidden`になる。
+  - web APIはcookieだけを受け付ける(Firebase ID tokenのBearerは401)。
+  - 定義していないmethodはJSONの404(Next.jsは405)。
+  - project作成はD1へ書いたあとDOの`ensureProject`も呼ぶ。DOの失敗は許容し、`DoMemoryRouter`が最初の書き込みで補う。
+  - member追加のemail検索と表示emailは、D1の`users`(一度Webでログインした許可domainのuser)だけを見る。Cloud RunはFirebase Adminの`getUserByEmail`を使うので、ログインしたことのないFirebase userも追加できる。
+  - 自動棚卸しの設定・履歴・revisionはProjectStore DO(SQLite)とR2(`<project>/maintenance/revisions/...`)に置く。Cloud RunはFirestoreとGCS(`<prefix>/<project>/...`)に置く。
+  - DO RPCを越えた例外はclassを失うため、handlerはnameでも判定する(cursor、conflict)。観測できる挙動は同じ。
+  - 棚卸し設定の更新はどちらも`PATCH /api/projects/:id/maintenance`である(差ではない)。
+- MCP(Task 2)
+  - `MemoryServicePort.listProjects`(principalなしの`list_projects`と`maintenance_list_projects`の元になる一覧)は、D1の全project(記憶が0件のものも)と`__shared__`を常に返す。Cloud Runの`CloudMemoryService.listProjects`は記憶のあるprojectだけを返す。D1のproject数だけDO呼び出しも増える。
+- ログアウト・cookie・`AUTH_REQUIRED`(Phase 2の最終レビュー)
+  - `DELETE /api/auth/session`はD1の`web_sessions`の行を失効させるので、同じcookie値はその時点から401になる。Cloud Runの`revoke`は何もせず、Firebaseのsession cookieは期限(5日)まで有効なままである(cookieを消すだけ)。
+  - ログアウトは、D1の障害で失効に失敗しても204とcookieを消す`Set-Cookie`を返す(logにはerrorのnameだけを出す)。browserのcookieは消えるが、D1の行は期限まで有効なまま残りうる。共有handlerの変更だが、Cloud Runの`revoke`は失敗しないので挙動は変わらない。
+  - `ltm_session` cookieには常に`Secure`を付ける(`cloudflare/src/deps.ts`の`secureCookies: true`)。`http://localhost`で`Secure` cookieを受け付けるかはbrowserによるので、ローカルのWeb UI確認ではbrowserを選ぶ。Cloud Runは`NODE_ENV=production`のときだけ付ける(`src/lib/http/deps-default.ts`)。
+  - `AUTH_REQUIRED=0`(正確には未設定を含む`1`以外)は、Workerでは一部にしか効かない。Cloud Runはweb APIもlocal user(`LTM_LOCAL_USER_ID`、既定`local-user`)として通す。Workerは次のようになる(2026-12-23にworkerdで確認)。このためWorkerは`AUTH_REQUIRED=1`だけを前提にし、ローカル開発も`1`とdev-bootstrapで行う。
+    - `/api/mcp`: 共有の`handleMcpPost`とtool contextが認証とmembershipの確認を省くので、credentialなしで全projectを読み書きできる(`MCP_OAUTH_ENABLED=0`のとき。`1`なら`getOAuthConfiguration()`が例外になり500を返す)。`__shared__`へは、curatorのPATがなくても`LTM_MAINTENANCE_TOKEN`だけで書ける。
+    - `PUT`・`DELETE /api/memories/:id`: sessionもmembershipも確かめず、local userとして通る(same-origin guardと`__shared__`の拒否は残る)。
+    - `/api/projects`(memberを含む)・`/api/auth/tokens`・`/api/auth/oauth-grants`: `WorkerWebSessions.principal`が`AUTH_REQUIRED`を見ないので、cookieがなければ401のままである。
+    - projectの棚卸しAPI(設定・履歴・復元): cookieがなければ401、あってもuidがlocal userでなければ、projectのownerでも403になる。`__shared__`の履歴と復元requestは、`AUTH_REQUIRED`に関係なくcurator UIDだけが使える。
+- 出典URL取得とCron(Task 8)
+  - Workerだけ、`localhost`・`*.localhost`・`*.local`・`*.internal`・単一ラベルのhostを名前で拒否する(末尾のdotは1つ外して比べ、空ラベルは`unsupported_url`)。Cloud RunはDNSの解決結果(publicなIPか)で判定する。
+  - 本文の読み取り中の例外は、Workerでは`network_error`、Cloud Runでは`parse_error`(decompressの失敗等)になる。
+  - Workersの`fetch`はgzip・brを自動で解凍する前提で、サイズ上限は解凍後に読んだbyte数で数える。deflateの自動解凍はtestで確かめていない。
+  - Cronは期限切れのOAuth refresh tokenの行も削除する。そのため、rotation済みrefresh tokenの再利用検出(family失効)は期限(30日)までで終わり、それ以降の提示は単なる不正tokenとして扱われる。Cloud RunはOAuth tokenを削除しない。
+
+### 後続Phaseへの持ち越し(Phase 2で判明)
+
+- CF-8(Phase 4): Firebaseの公開鍵(JWKS)のcacheに使うCache APIは、`workers.dev`では効かない可能性がある。isolate内メモリのcacheは効く。stagingで確かめる。
+- CF-9・CF-13(Phase 4): subrequest数。`maintenance_list_projects`はDO呼び出しが2N+1(Nはproject数)、Cronはprojectごとに約3回(R2 list・DO・delete)になる。Free planの50/invocationに数えると、Cronでは名前順で後ろのprojectが毎回飛ばされうる。stagingで実測し、必要なら開始位置を回す。
+- CF-10(Phase 4): `MCP_OAUTH_ENABLED`は既定`0`である。deploy時に`1`とし、portなしのHTTPSの`MCP_PUBLIC_URL`を設定する。
+- CF-11(Phase 3): Static AssetsのSPAの応答にsecurity header・CSPを付けるため、`_headers`(又は同等)を用意する。
+- CF-12(Phase 5): データ取り込みの順序。R2へ本文をuploadしてからDOへmetadataを取り込むまでに24時間を超えると、D1に登録済み・DO初期化済みのprojectでは本文が孤立objectとしてCronに消される。取り込み中はCronを止めるか、D1とDOを先に揃えてからR2を入れる。また、Cronの`referencedContentKeys`呼び出しは、一度も使われていないprojectのDOにも空のstorageを作る。
+- T7-M4(Phase 4のdeploy gate): 上記のとおり`AUTH_REQUIRED`が`1`でないWorkerは、`/api/mcp`(`MCP_OAUTH_ENABLED=0`のとき)と`PUT`・`DELETE /api/memories/:id`(OAuthの設定によらない)を認証なしで開く。誤った値で本番・stagingへdeployしないよう、`AUTH_REQUIRED !== '1'`のときはloopbackのhost(`localhost`・`127.0.0.1`)以外へのrequestをWorkerが処理前に拒否するか、deploy CIで`wrangler.jsonc`とEnvironmentの`AUTH_REQUIRED`が`1`であることを検査する。どちらかが入るまで公開環境へdeployしない。
+- 既存の不具合(USER-NOTE-1、Cloud Runにもある): `last_checked_at`のないURL出典を持つ記憶を、bodyを変えずに書き直す(`update_memory`、棚卸しのarchive等)とYAMLExceptionになる。移行とは別のbugfixで直す。
 
 ### builderに任せること
 

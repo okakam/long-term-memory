@@ -8,6 +8,8 @@ import { expect, test } from 'vitest';
 import { fetchPublicSource, type SourceFetchDependencies } from '@/lib/maintenance/source-fetcher';
 import { isPublicAddress } from '@/lib/maintenance/public-address';
 
+import { SHIFT_JIS_BYTES, SHIFT_JIS_HASH, SHIFT_JIS_TEXT, SOURCE_HTML_FIXTURE, SOURCE_HTML_HASH, SOURCE_HTML_TEXT } from './source-text-fixture';
+
 interface ResponseSpec {
   status?: number;
   headers?: Record<string, string>;
@@ -153,4 +155,20 @@ test('HTMLのscript命令を実行も本文化もせず表示テキストだけ�
     expect(result.text).not.toContain('fetch(');
     expect(result.text).not.toContain('attacker.test');
   }
+});
+
+test('本文のテキスト化とcontent hashはWorkerのfetcherと同じ固定例の値になる', async () => {
+  const html = dependencies({
+    responses: [{ headers: { 'content-type': 'text/html; charset=UTF-8' }, body: SOURCE_HTML_FIXTURE }],
+  });
+  expect(await fetchPublicSource('https://example.test/golden', html.deps)).toEqual({
+    status: 'ok', text: SOURCE_HTML_TEXT, content_hash: SOURCE_HTML_HASH, checked_at: '2026-10-12T00:00:00.000Z',
+  });
+
+  const shiftJis = dependencies({
+    responses: [{ headers: { 'content-type': 'text/plain; charset="Shift_JIS"' }, body: Buffer.from(SHIFT_JIS_BYTES) }],
+  });
+  expect(await fetchPublicSource('https://example.test/sjis', shiftJis.deps)).toEqual({
+    status: 'ok', text: SHIFT_JIS_TEXT, content_hash: SHIFT_JIS_HASH, checked_at: '2026-10-12T00:00:00.000Z',
+  });
 });

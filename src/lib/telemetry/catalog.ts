@@ -1,4 +1,4 @@
-import type { TelemetryKind } from './store';
+import type { TelemetryKind } from './store-core';
 
 export const TOOL_CATALOG: Array<{ tool: string; kind: TelemetryKind }> = [
   { tool: 'remember_user_fact', kind: 'write' },

@@ -301,12 +301,12 @@
     2. `wrangler d1 execute ltm-core --local`で、smoke用の`users`の行と`web_sessions`の行を投入する。session IDはscriptが生成し、D1にはhashだけを保存する。
     3. そのsession cookieと`Origin: http://localhost:8787`で、実際のAPIを順に呼ぶ。
        - `POST /api/projects`: project `smoke`を作る。D1とDOの両方にできる。
-       - `PUT /api/projects/smoke/maintenance`: 自動棚卸しを有効にする。設定はDOの`maintenanceStore`に入る。D1には入れない。
+       - `PATCH /api/projects/smoke/maintenance`: 自動棚卸しを有効にする(Cloud Run・既存UIと同じmethod。現在の設定を`GET`で読み、`version`を付けて送る)。設定はDOの`maintenanceStore`に入る。D1には入れない。
        - `POST /api/auth/tokens`: PATを作る。
     4. PATを標準出力へ出し、session cookieは失効させる。値はファイルへ書かない。
 
     `LTM_AUTO_MAINTENANCE_TOKEN`は`.dev.vars`の値を使う。
-  - `.dev.vars.example`には変数名とダミー値だけを書く(`AUTH_REQUIRED=1`、`MCP_OAUTH_ENABLED=1`、`MCP_PUBLIC_URL=http://localhost:8787`、`FIREBASE_PROJECT_ID=`、`LTM_MAINTENANCE_TOKEN=`等)。
+  - `.dev.vars.example`には変数名とダミー値だけを書く(`AUTH_REQUIRED=1`、`MCP_OAUTH_ENABLED=0`(OAuthはportなしのHTTPSの公開URLを要するため、ローカルでは無効にしてPATでsmokeする)、`MCP_PUBLIC_URL=http://localhost:8787`、`FIREBASE_PROJECT_ID=`、`LTM_MAINTENANCE_TOKEN=`等)。
 
 - [ ] **Step 1:** `pnpm --dir cloudflare dev`を起動する。`dev-bootstrap.mjs`のあと、`CLOUD_RUN_URL=http://localhost:8787 LTM_MCP_TOKEN=<bootstrapの出力> LTM_SMOKE_PROJECT_ID=smoke LTM_AUTO_MAINTENANCE_TOKEN=<.dev.varsの値> pnpm dlx tsx scripts/cloud-run-smoke.ts`(CIと同じ起動方法)が通ることを確認し、出力を記録する。token値は記録しない。
 - [ ] **Step 2:** 文書を更新する。
@@ -318,4 +318,4 @@
   - ルート: `pnpm test`、`pnpm lint`、`tsc --noEmit`、`NODE_ENV=production pnpm build`。
   - Cloudflare: `pnpm --dir cloudflare test`、`typecheck`、`build`(bundle sizeを記録)。
   - `git diff --check`。
-- [ ] **Step 4:** commitし、`develop`向けのPRを作る。
+- [ ] **Step 4:** commitし、`develop`向けのPRを作る(push・PRは最終レビューの後にユーザーの確認を得て行う)。

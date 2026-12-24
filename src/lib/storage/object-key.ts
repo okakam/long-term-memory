@@ -34,3 +34,15 @@ export function memoryObjectKey(prefix: string, projectId: string, name: string,
   if (!/^[a-f0-9]{64}$/.test(contentHash)) throw new Error(`invalid content hash: ${contentHash}`);
   return `${memoryPrefix(prefix, projectId, name)}${contentHash}.md`;
 }
+
+/**
+ * 棚卸しのrevision本文: `<prefix>/<project>/maintenance/revisions/<memoryHash>/<revisionId>-<contentHash>.md`。
+ * prefixが空なら`<project>/maintenance/…`(R2の形式。`memoryPrefix`と同じく先頭に`/`を付けない)。
+ */
+export function revisionObjectKey(prefix: string, projectId: string, memoryHash: string, revisionId: string, contentHash: string): string {
+  const project = assertProjectId(projectId);
+  const normalized = normalizePrefix(prefix, true);
+  const key = `${normalized === '' ? '' : `${normalized}/`}${project}/maintenance/revisions/${memoryHash}/${revisionId}-${contentHash}.md`;
+  validateRelativePath(key);
+  return key;
+}

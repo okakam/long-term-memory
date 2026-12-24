@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, normalize, relative, resolve } from 'node:path';
 
 import { expect, test } from 'vitest';
@@ -46,4 +46,30 @@ function nodeOnlyImports(entry: string): string[] {
 test.each(WORKERS_SAFE_MODULES)('%s はNode専用moduleを値としてimportしない', (entry) => {
   expect(existsSync(join(repoRoot, entry))).toBe(true);
   expect(nodeOnlyImports(entry)).toEqual([]);
+});
+
+/** `cloudflare/src`の`.ts`を再帰的に列挙する。 */
+function workerSources(dir = join(repoRoot, 'cloudflare/src')): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return workerSources(path);
+    return entry.name.endsWith('.ts') && !entry.name.endsWith('.d.ts') ? [path] : [];
+  });
+}
+
+test('cloudflare/srcが値としてimportする`@/lib`のmoduleは、すべてWORKERS_SAFE_MODULESに載っている', () => {
+  const listed = new Set<string>(WORKERS_SAFE_MODULES);
+  const missing = new Set<string>();
+  for (const file of workerSources()) {
+    for (const match of readFileSync(file, 'utf8').matchAll(IMPORT)) {
+      if (match[2]) continue; // import type / export type
+      const spec = match[3] ?? match[4]!;
+      if (!spec.startsWith('@/lib/')) continue;
+      const local = resolveLocal(spec, file);
+      expect(local, `${spec} (${relative(repoRoot, file)})`).not.toBeNull();
+      const modulePath = relative(repoRoot, local!);
+      if (!listed.has(modulePath)) missing.add(`${modulePath} (${relative(repoRoot, file)})`);
+    }
+  }
+  expect([...missing].sort()).toEqual([]);
 });

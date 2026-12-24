@@ -1,7 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
-import { getAuthStore } from '@/lib/auth/store';
-
 import type { ToolContext } from '../context';
 import { ReindexInput } from '../schemas';
 import { json, text } from './util';
@@ -13,7 +11,7 @@ export function registerMetaTools(server: McpServer, ctx: ToolContext): void {
     description: 'Call this first to find accessible projects, then pass the chosen project_id to other tools.',
   }, async () => {
     if (!ctx.principal) return json(await ctx.svc.listProjects());
-    const projects = await (await getAuthStore()).listAccessibleProjects(ctx.principal.userId);
+    const projects = await ctx.authStore.listAccessibleProjects(ctx.principal.userId);
     return json(projects.map(({ project_id, role, created_at, updated_at }) => ({
       project_id, role, created_at, updated_at,
     })));

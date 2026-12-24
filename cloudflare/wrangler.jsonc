@@ -23,6 +23,24 @@
   "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProjectStore"] }],
   "observability": { "enabled": true },
-  // FIREBASE_PROJECT_IDの実値はcommitしない。ローカルは.dev.vars、deploy時は--varで渡す。
-  "vars": { "FIREBASE_PROJECT_ID": "", "ALLOWED_EMAIL_DOMAIN": "okakam.net" }
+  // 日次の掃除(設計書5.9、src/cron.ts): D1の期限切れ行と、作成から24時間以上経ったR2の孤立object(1回1,000件まで)。
+  // curatorの日次実行はローカルのtimerのまま(Cloudflare Cronは使わない)。
+  "triggers": { "crons": ["17 3 * * *"] },
+  // varsはprocess.envにも入る(nodejs_compat)。実値(公開URL、FIREBASE_*、curatorのUID)はcommitしない。
+  // ローカルは.dev.vars、deploy時は--varで渡す。FIREBASE_API_KEY・FIREBASE_AUTH_DOMAIN・FIREBASE_APP_IDは
+  // Web UIへ渡す公開設定(GET /api/auth/config)。MCP_PUBLIC_URLはwrangler devの既定URL。
+  // MCPのOAuthはportなしのHTTPSの公開URLを要するため、既定では無効にする(deploy時に有効にする)。
+  // secrets(LTM_MAINTENANCE_TOKEN、LTM_AUTO_MAINTENANCE_TOKEN)はここに書かず、wrangler secret put・.dev.varsで渡す。
+  "vars": {
+    "AUTH_REQUIRED": "1",
+    "MCP_OAUTH_ENABLED": "0",
+    "MCP_PUBLIC_URL": "http://localhost:8787",
+    "MCP_ALLOWED_ORIGINS": "",
+    "FIREBASE_PROJECT_ID": "",
+    "ALLOWED_EMAIL_DOMAIN": "okakam.net",
+    "LTM_CURATOR_USER_ID": "",
+    "FIREBASE_API_KEY": "",
+    "FIREBASE_AUTH_DOMAIN": "",
+    "FIREBASE_APP_ID": ""
+  }
 }

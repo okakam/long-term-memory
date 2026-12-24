@@ -94,6 +94,21 @@ export class DoDocumentGateway implements FirestoreGateway {
     return result;
   }
 
+  /**
+   * 全文書の`content_key`(記憶・name・tombstone・棚卸しrevisionの本文key)。Cronの孤立object削除が使う。
+   * collectionを指定せずに全文書を見るので、親の記憶が消えたあとに残ったrevision等も参照中として数える。
+   */
+  contentKeys(): string[] {
+    return this.storage.sql
+      .exec<{ content_key: SqlStorageValue }>(
+        "SELECT DISTINCT json_extract(data, '$.content_key') AS content_key FROM ltm_documents " +
+        "WHERE json_extract(data, '$.content_key') IS NOT NULL",
+      )
+      .toArray()
+      .map((row) => row.content_key)
+      .filter((key): key is string => typeof key === 'string');
+  }
+
   private read(path: string): FirestoreDocument {
     assertPath(path, 'document');
     const row = this.storage.sql.exec<{ data: string }>('SELECT data FROM ltm_documents WHERE path = ?', path).toArray()[0];
