@@ -26,9 +26,9 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --dir functions --ignore-workspace install --frozen-lockfile --ignore-scripts
-      - run: pnpm --dir functions --ignore-workspace test
-      - run: pnpm --dir functions --ignore-workspace build
+      - run: pnpm --dir functions install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir functions test
+      - run: pnpm --dir functions build
       - run: pnpm test
       - run: pnpm lint
       - run: NODE_ENV=production pnpm build

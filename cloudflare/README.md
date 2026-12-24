@@ -1,0 +1,76 @@
+# cloudflare/(Cloudflare Workers版)
+
+Cloud Run版を置き換えるWorker(Hono、Durable Objects、D1、R2)。移行完了(Phase 5)まではCloud Runが本番であり、このpackageはdeployしない。設計は`docs/superpowers/specs/2026-11-28-cloudflare-migration-design.md`、計画は`docs/superpowers/plans/2026-11-28-cloudflare-migration.md`(ロードマップ)とその分割計画、計測は`docs/cloudflare-poc-results.md`にある。
+
+## 構成
+
+- `src/index.ts`: Honoのrouting。security header・same-origin guardのmiddlewareと、`src/routes/*`の配線だけを持つ。
+- `src/routes/*`: route定義。handlerの本体はルートの`src/lib/http/*`をCloud Runと共有し、ここではWorker用の`HttpDeps`(`src/deps.ts`)を渡すだけにする。
+- `src/memory/router.ts`: `DoMemoryRouter`。MCP toolsからの呼び出しを、project IDごとの`ProjectStore` DO(`src/project-store.ts`)へ転送する。
+- `src/storage/*`: D1(認証・OAuth・web session・users・telemetry)、DO SQLite、R2の実装。
+- `src/auth/*`: Firebase ID tokenの検証、web session(`ltm_session` cookie)、cookieを認証に使わないpath(`/api/mcp`)の判定。
+- `src/maintenance/source-fetcher.ts`: 出典URL取得(設計書5.8)。
+- `src/cron.ts`: 日次の掃除(`17 3 * * *`、設計書5.9)。
+- `migrations/`: D1のschema。`0001_auth.sql`はルートの`src/lib/auth/schema.sql`と一致させる(ルートのtestが差分を検出する)。
+
+## コマンド
+
+リポジトリのrootから`pnpm --dir cloudflare <cmd>`で実行する。pnpm 11では`--ignore-workspace`を付けない(`pnpm-workspace.yaml`の`allowBuilds`が読まれず、esbuild・workerdのbuild scriptが拒否される)。
+
+| コマンド | 内容 |
+|---|---|
+| `pnpm --dir cloudflare install --frozen-lockfile` | 依存関係を入れる |
+| `pnpm --dir cloudflare test` | workerdでtestを実行する(Node専用依存のないルートのtestも含む) |
+| `pnpm --dir cloudflare typecheck` | 型検査 |
+| `pnpm --dir cloudflare build` | `wrangler deploy --dry-run --outdir dist`(deployしない)。`node cloudflare/scripts/measure-bundle.mjs`でsizeを測る |
+| `pnpm --dir cloudflare dev` | `wrangler dev`(`http://localhost:8787`、ローカルのD1・R2・DO) |
+
+## ローカル設定(`.dev.vars`)
+
+```sh
+cp cloudflare/.dev.vars.example cloudflare/.dev.vars
+```
+
+- `.dev.vars`は`.gitignore`済みで、commitしない。値は`wrangler.jsonc`の`vars`より優先され、`process.env`にも入る。
+- `LTM_MAINTENANCE_TOKEN`と`LTM_AUTO_MAINTENANCE_TOKEN`には、ローカルで生成した乱数(例: `openssl rand -hex 32`)を入れる。本番の値を流用しない。
+- `AUTH_REQUIRED`はローカルでも`1`のままにする。`0`はWorkerでは一部にしか効かず、`/api/mcp`と`PUT`・`DELETE /api/memories/:id`は認証なしで開くのに、`/api/projects`等は401のままになる(設計書9章の挙動差)。認証済みの状態は、下記の`dev-bootstrap.mjs`で作る。
+- MCPのOAuthはportなしのHTTPSの公開URLを要するため、ローカルでは`MCP_OAUTH_ENABLED=0`のままにし、PATで接続する。
+- Firebaseの値(`FIREBASE_PROJECT_ID`等)はWeb UIのログインに使う。PATで行うsmokeでは空でよい。
+
+## ローカルsmoke
+
+Cloud Runと同じ`scripts/cloud-run-smoke.ts`を、変更せずに`wrangler dev`へ向ける。
+
+1. `wrangler dev`を起動する(別のterminal)。
+
+   ```sh
+   pnpm --dir cloudflare dev
+   ```
+
+2. smokeの前提を作る。`dev-bootstrap.mjs`は裏口を作らず、次の順に処理する。PATは標準出力にだけ出て、ファイルには書かれない。
+   - ローカルD1へmigrationを適用する。
+   - smoke用user(Firebaseには存在しない)とweb session(hashだけ)をD1へ入れる。
+   - そのcookieと`Origin: http://localhost:8787`で実際のweb APIを呼ぶ。`POST /api/projects`でproject `smoke`を作り、`PATCH /api/projects/smoke/maintenance`で自動棚卸しを有効にし、`POST /api/auth/tokens`でPATを作る。
+   - 最後にsessionを失効させる。
+
+   project `smoke`が既にあれば409を受け入れて続けるので、何度実行してもよい(実行ごとに新しいPATができる)。
+
+   ```sh
+   PAT=$(node cloudflare/scripts/dev-bootstrap.mjs)
+   ```
+
+   - 接続先は`LTM_DEV_URL`、project名は`LTM_SMOKE_PROJECT_ID`で変えられる。
+   - `wrangler dev --persist-to <dir>`で起動したときは、`LTM_DEV_PERSIST_TO=<dir>`も渡す。
+
+3. smokeを実行する(CIと同じ起動方法)。
+
+   ```sh
+   CLOUD_RUN_URL=http://localhost:8787 LTM_MCP_TOKEN="$PAT" LTM_SMOKE_PROJECT_ID=smoke \
+     LTM_AUTO_MAINTENANCE_TOKEN="$(grep '^LTM_AUTO_MAINTENANCE_TOKEN=' cloudflare/.dev.vars | cut -d= -f2-)" \
+     pnpm dlx tsx scripts/cloud-run-smoke.ts
+   ```
+
+   `Cloud Run smoke: PASS`が出れば合格である。
+
+- ローカルのstate(D1・R2・DO)は`cloudflare/.wrangler/state`にある。最初からやり直すときは、`wrangler dev`を止めてからこのdirectoryを消す。
+- Cron(`scheduled`)はローカルでは自動で動かない。試すときは`curl "http://localhost:8787/cdn-cgi/local/scheduled"`で呼ぶ。

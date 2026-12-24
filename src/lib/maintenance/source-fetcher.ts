@@ -7,25 +7,19 @@ import { Readable, type Transform } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 
 import { isPublicAddress } from '@/lib/maintenance/public-address';
+import {
+  FetchFailure,
+  MAX_DECODED_BYTES,
+  MAX_REDIRECTS,
+  parseSourceUrl,
+  sourceHostname,
+  TOTAL_TIMEOUT_MS,
+  type FetchFailureCode,
+  type SourceFetchResult,
+} from '@/lib/maintenance/source-policy';
+import { decodeSourceText, parseSourceContentType, type SourceContentType } from '@/lib/maintenance/source-text';
 
-const MAX_REDIRECTS = 3;
-const TOTAL_TIMEOUT_MS = 10_000;
-const MAX_DECODED_BYTES = 1_048_576;
-
-export type FetchFailureCode =
-  | 'unsupported_url'
-  | 'blocked_address'
-  | 'redirect_limit'
-  | 'timeout'
-  | 'size_limit'
-  | 'content_type'
-  | 'http_error'
-  | 'network_error'
-  | 'parse_error';
-
-export type SourceFetchResult =
-  | { status: 'ok'; text: string; content_hash: string; checked_at: string }
-  | { status: 'failed'; reason_code: FetchFailureCode; checked_at: string };
+export type { FetchFailureCode, SourceFetchResult } from '@/lib/maintenance/source-policy';
 
 export interface ResolvedAddress {
   address: string;
@@ -36,10 +30,6 @@ export interface SourceFetchDependencies {
   now: () => number;
   resolve: (host: string) => Promise<ResolvedAddress[]>;
   request: (options: https.RequestOptions) => ClientRequest;
-}
-
-class FetchFailure extends Error {
-  constructor(readonly code: FetchFailureCode) { super(code); }
 }
 
 const defaultDependencies: SourceFetchDependencies = {
@@ -79,25 +69,6 @@ function deadlineRace<T>(promise: Promise<T>, deadline: number, now: () => numbe
   });
 }
 
-function normalizedHost(url: URL): string {
-  const hostname = url.hostname;
-  return hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname;
-}
-
-function parseUrl(value: string): URL {
-  let url: URL;
-  try { url = new URL(value); } catch { throw new FetchFailure('unsupported_url'); }
-  if (url.protocol !== 'https:' || url.username !== '' || url.password !== '' || (url.port !== '' && url.port !== '443')) {
-    throw new FetchFailure('unsupported_url');
-  }
-  const host = normalizedHost(url);
-  if (host.length === 0) throw new FetchFailure('unsupported_url');
-  // Even public IP literals are rejected: a DNS name is required for a stable
-  // TLS identity and to keep every destination behind the same address policy.
-  if (isIP(host) !== 0) throw new FetchFailure('blocked_address');
-  return url;
-}
-
 function assertAddressSet(addresses: ResolvedAddress[]): ResolvedAddress {
   if (addresses.length === 0) throw new FetchFailure('network_error');
   for (const entry of addresses) {
@@ -128,84 +99,9 @@ function contentEncoding(response: IncomingMessage): string[] {
   return value.split(',').map((entry) => entry.trim().toLowerCase()).filter((entry) => entry !== '' && entry !== 'identity').reverse();
 }
 
-function decodeHtmlEntities(input: string): string {
-  const named: Record<string, string> = {
-    amp: '&', apos: "'", gt: '>', lt: '<', nbsp: ' ', quot: '"', copy: '©', reg: '®',
-    ndash: '–', mdash: '—', hellip: '…', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”',
-  };
-  return input.replace(/&(#(?:x[\da-f]+|\d+)|[a-z][a-z\d]+);/gi, (entity, name: string) => {
-    if (name[0] === '#') {
-      const isHex = name[1]?.toLowerCase() === 'x';
-      const codePoint = Number.parseInt(name.slice(isHex ? 2 : 1), isHex ? 16 : 10);
-      if (!Number.isInteger(codePoint) || codePoint <= 0 || codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)) return '\uFFFD';
-      return String.fromCodePoint(codePoint);
-    }
-    return named[name.toLowerCase()] ?? entity;
-  });
-}
-
-function findTagEnd(html: string, start: number): number {
-  let quote: string | null = null;
-  for (let index = start; index < html.length; index += 1) {
-    const character = html[index]!;
-    if (quote !== null) {
-      if (character === quote) quote = null;
-    } else if (character === '"' || character === "'") quote = character;
-    else if (character === '>') return index;
-  }
-  return -1;
-}
-
-function htmlToText(html: string): string {
-  const pieces: string[] = [];
-  let cursor = 0;
-  while (cursor < html.length) {
-    const opening = html.indexOf('<', cursor);
-    if (opening < 0) { pieces.push(html.slice(cursor)); break; }
-    if (opening > cursor) pieces.push(html.slice(cursor, opening));
-    if (html.startsWith('<!--', opening)) {
-      const closingComment = html.indexOf('-->', opening + 4);
-      if (closingComment < 0) break;
-      cursor = closingComment + 3;
-      continue;
-    }
-    const tagEnd = findTagEnd(html, opening + 1);
-    if (tagEnd < 0) break;
-    const tagContents = html.slice(opening + 1, tagEnd);
-    const parsed = tagContents.match(/^\s*(\/?)\s*([a-z][a-z\d:-]*)/i);
-    cursor = tagEnd + 1;
-    if (!parsed) continue;
-    const isClosing = parsed[1] === '/';
-    const tagName = parsed[2]!.toLowerCase();
-    if (!isClosing && ['script', 'style', 'template', 'noscript'].includes(tagName)) {
-      const close = new RegExp(`<\\/\\s*${tagName}\\s*>`, 'ig');
-      close.lastIndex = cursor;
-      const match = close.exec(html);
-      if (!match) break;
-      cursor = match.index + match[0].length;
-      continue;
-    }
-    if (['address', 'article', 'aside', 'blockquote', 'br', 'dd', 'div', 'dl', 'dt', 'fieldset', 'figcaption', 'figure',
-      'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'li', 'main', 'nav', 'ol', 'p', 'pre',
-      'section', 'table', 'tr', 'ul'].includes(tagName)) pieces.push('\n');
-  }
-  return decodeHtmlEntities(pieces.join(''))
-    .replace(/[\t\f\v ]+/g, ' ')
-    .replace(/ *\n */g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
-
-function decodeContentType(response: IncomingMessage): { mediaType: 'text/html' | 'text/plain'; charset: string } {
+function decodeContentType(response: IncomingMessage): SourceContentType {
   const header = response.headers['content-type'] as string | string[] | undefined;
-  const value: string | undefined = Array.isArray(header) ? header[0] : header;
-  if (!value) throw new FetchFailure('content_type');
-  const [rawType, ...parameters]: string[] = value.split(';');
-  const type = rawType?.trim().toLowerCase();
-  if (type !== 'text/html' && type !== 'text/plain') throw new FetchFailure('content_type');
-  const charsetParameter = parameters.map((item) => item.trim()).find((item) => /^charset\s*=/i.test(item));
-  const charset = charsetParameter?.slice(charsetParameter.indexOf('=') + 1).trim().replace(/^['"]|['"]$/g, '') || 'utf-8';
-  return { mediaType: type, charset };
+  return parseSourceContentType(Array.isArray(header) ? header[0] : header);
 }
 
 function decompressor(name: string): Transform {
@@ -229,7 +125,7 @@ function requestOnce(
   deadline: number,
   dependencies: SourceFetchDependencies,
 ): Promise<RequestResult> {
-  const hostname = normalizedHost(url);
+  const hostname = sourceHostname(url);
   const path = url.pathname + url.search;
   const timeoutMs = remaining(deadline, dependencies.now);
   const requestOptions: https.RequestOptions = {
@@ -332,9 +228,7 @@ function requestOnce(
         if (settled) return;
         try {
           const bytes = Buffer.concat(chunks, size);
-          const text = new TextDecoder(content.charset, { fatal: false }).decode(bytes);
-          const normalized = content.mediaType === 'text/html' ? htmlToText(text) : text;
-          finish(undefined, { kind: 'text', text: normalized });
+          finish(undefined, { kind: 'text', text: decodeSourceText(bytes, content) });
         } catch {
           finish(new FetchFailure('parse_error'));
         }
@@ -350,8 +244,8 @@ async function fetchRedirectChain(
   deadline: number,
   dependencies: SourceFetchDependencies,
 ): Promise<string> {
-  const url = parseUrl(value);
-  const host = normalizedHost(url);
+  const url = parseSourceUrl(value);
+  const host = sourceHostname(url);
   let addresses: ResolvedAddress[];
   try {
     addresses = await deadlineRace(dependencies.resolve(host), deadline, dependencies.now);

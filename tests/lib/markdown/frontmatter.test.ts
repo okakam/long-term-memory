@@ -81,6 +81,36 @@ source_refs:
     });
   });
 
+  test('確認日時のないURL出典はkeyを補わずに読み、そのまま書き直せる', () => {
+    const text = serializeMemory(memory({
+      status: 'active',
+      sources: [{ kind: 'url', url: 'https://example.test/doc', captured_at: '2026-10-01T00:00:00.000Z' }],
+    }));
+    const parsed = parseMemoryString(text);
+
+    expect(parsed.sources).toStrictEqual([
+      { kind: 'url', url: 'https://example.test/doc', captured_at: '2026-10-01T00:00:00.000Z' },
+    ]);
+    expect(serializeMemory(parsed)).toBe(text);
+  });
+
+  test('確認済みのURL出典は、YAML timestampで書かれた確認日時もISO文字列で読む', () => {
+    const text = serializeMemory(memory({
+      status: 'active',
+      sources: [{
+        kind: 'url', url: 'https://example.test/doc', captured_at: '2026-10-01T00:00:00.000Z',
+        last_checked_at: '2026-10-05T00:00:00.000Z', content_hash: 'a'.repeat(64),
+      }],
+    }));
+    const parsed = parseMemoryString(text.replace("last_checked_at: '2026-10-05T00:00:00.000Z'", 'last_checked_at: 2026-10-05T00:00:00.000Z'));
+
+    expect(parsed.sources).toStrictEqual([{
+      kind: 'url', url: 'https://example.test/doc', captured_at: '2026-10-01T00:00:00.000Z',
+      last_checked_at: '2026-10-05T00:00:00.000Z', content_hash: 'a'.repeat(64),
+    }]);
+    expect(serializeMemory(parsed)).toBe(text);
+  });
+
   test.each(['y', 'n', 'yes', 'no', 'on', 'off'])('YAML boolean alias %s を文字列として往復する', (alias) => {
     const parsed = parseMemoryString(serializeMemory(memory({ tags: [alias] })));
     expect(parsed.tags).toEqual([alias]);

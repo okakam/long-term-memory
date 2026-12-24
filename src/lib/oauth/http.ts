@@ -1,4 +1,4 @@
-import { OAuthProtocolError } from './service';
+import { OAuthProtocolError } from './service-core';
 import { getOAuthConfiguration } from './config';
 
 function headers(retryAfter: number | null = null): Headers {

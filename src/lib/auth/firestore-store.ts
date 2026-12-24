@@ -1,7 +1,8 @@
 import type { Firestore } from 'firebase-admin/firestore';
 
 import type { AuthStoreLike, MemberRecord, ProjectRecord, TokenRecord } from './store';
-import { createFirestoreMetadataStore, type FirestoreMetadataStore } from '@/lib/storage/firestore-metadata';
+import type { FirestoreMetadataStore } from '@/lib/storage/firestore-metadata';
+import { createFirestoreMetadataStore } from '@/lib/storage/firestore-admin';
 
 export class FirestoreAuthStore implements AuthStoreLike {
   constructor(private readonly metadata: FirestoreMetadataStore) {}
