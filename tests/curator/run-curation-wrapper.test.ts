@@ -1,5 +1,5 @@
-import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 // Runs the wrapper against a stub pnpm that records which credentials each step receives.
-function runWrapper(failingScript?: string) {
+function runWrapper(failingScript?: string, prepareLog?: (logDir: string) => void) {
   const dir = mkdtempSync(join(tmpdir(), 'ltm-wrapper-'));
   dirs.push(dir);
   const repo = join(dir, 'repo');
@@ -29,6 +29,7 @@ echo "$script auto=\${LTM_AUTO_MAINTENANCE_TOKEN:+set} pat=\${LTM_MCP_TOKEN:+set
 exit 0
 `);
   chmodSync(join(bin, 'pnpm'), 0o755);
+  prepareLog?.(join(dir, 'log'));
   const envFile = join(dir, 'env');
   writeFileSync(envFile, [
     'LTM_MODE=remote', 'DRY_RUN=1', 'MCP_PUBLIC_URL=https://ltm.example', 'CLAUDE_BIN=claude',
@@ -46,7 +47,12 @@ exit 0
     },
     encoding: 'utf8',
   });
-  return { status: result.status, calls: readFileSync(calls, 'utf8').trim().split('\n') };
+  return {
+    status: result.status,
+    stderr: result.stderr,
+    calls: existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n') : [],
+    lockExists: existsSync(join(dir, 'log/run.lock')),
+  };
 }
 
 test('wrapperは通常棚卸しと共有集約に別々のcredentialだけを渡す', () => {
@@ -83,4 +89,55 @@ test('実行中のlockがあれば二重実行せずに失敗する', () => {
   });
   expect(result.status).toBe(1);
   expect(result.stderr).toContain('another curator run is in progress');
+});
+
+function lockOwnedBy(pid: number | string) {
+  return (logDir: string) => {
+    mkdirSync(join(logDir, 'run.lock'), { recursive: true });
+    writeFileSync(join(logDir, 'run.lock/pid'), `${pid}\n`);
+  };
+}
+
+test('正常終了後はlockを残さない', () => {
+  expect(runWrapper()).toMatchObject({ status: 0, lockExists: false });
+});
+
+test('失敗したときもlockを残さない', () => {
+  expect(runWrapper('scripts/curator/run-dated-curation.ts')).toMatchObject({ status: 1, lockExists: false });
+});
+
+test('強制終了したcuratorが残したlockは引き取って実行する', () => {
+  const dead = spawnSync('true').pid;
+  const result = runWrapper(undefined, lockOwnedBy(dead));
+  expect(result).toMatchObject({ status: 0, lockExists: false });
+  expect(result.calls).toHaveLength(2);
+  expect(result.stderr).toContain('removed a stale curator lock');
+});
+
+test('pidが別のprocessに再利用されていれば、残ったlockとみなす', () => {
+  expect(runWrapper(undefined, lockOwnedBy(process.pid))).toMatchObject({ status: 0, lockExists: false });
+});
+
+test('実行中のcuratorが持つlockは引き取らず、消しもしない', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ltm-wrapper-owner-'));
+  dirs.push(dir);
+  writeFileSync(join(dir, 'run-curation.sh'), 'while :; do sleep 0.1; done\n');
+  const owner = spawn('bash', [join(dir, 'run-curation.sh')], { stdio: 'ignore' });
+  try {
+    const result = runWrapper(undefined, lockOwnedBy(owner.pid!));
+    expect(result).toMatchObject({ status: 1, lockExists: true, calls: [] });
+    expect(result.stderr).toContain('another curator run is in progress');
+  } finally {
+    owner.kill('SIGKILL');
+  }
+});
+
+test('持ち主の記録がないlockは、12時間を過ぎたときだけ引き取る', () => {
+  const emptyLock = (hours: number) => (logDir: string) => {
+    mkdirSync(join(logDir, 'run.lock'), { recursive: true });
+    const time = new Date(Date.now() - hours * 3_600_000);
+    utimesSync(join(logDir, 'run.lock'), time, time);
+  };
+  expect(runWrapper(undefined, emptyLock(11))).toMatchObject({ status: 1, lockExists: true, calls: [] });
+  expect(runWrapper(undefined, emptyLock(13))).toMatchObject({ status: 0, lockExists: false });
 });

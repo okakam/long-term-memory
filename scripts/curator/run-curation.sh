@@ -61,12 +61,41 @@ LOG_DIR="${LTM_CURATOR_LOG_DIR:-$HOME/.local/state/ltm-curator}"
 mkdir -p "$LOG_DIR"
 chmod 700 "$LOG_DIR"
 # Serialize runs (timer and manual) without relying on flock, which macOS lacks.
+# The lock directory records its owner's pid, so a lock left behind by SIGKILL or
+# a power loss is taken over instead of blocking every later run.
 LOCK_DIR="$LOG_DIR/run.lock"
+
+lock_is_stale() {
+  local owner command
+  owner="$(cat "$LOCK_DIR/pid" 2>/dev/null || true)"
+  if [[ ! "$owner" =~ ^[0-9]+$ ]]; then
+    # No owner recorded: another run may be between mkdir and writing its pid.
+    [[ -n "$(find "$LOCK_DIR" -maxdepth 0 -mmin +720 2>/dev/null)" ]]
+    return
+  fi
+  [[ "$owner" == "$$" ]] && return 0
+  # The pid may have been reused by an unrelated process after a reboot.
+  command="$(ps -p "$owner" -o command= 2>/dev/null || true)"
+  [[ "$command" != *run-curation.sh* ]]
+}
+
 if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-  echo "another curator run is in progress" >&2
-  exit 1
+  STALE_DIR="$LOG_DIR/run.lock.stale.$$"
+  # Rename first: when two runs find the same stale lock, only one rename succeeds.
+  if ! lock_is_stale || ! mv "$LOCK_DIR" "$STALE_DIR" 2>/dev/null; then
+    echo "another curator run is in progress" >&2
+    exit 1
+  fi
+  rm -f "$STALE_DIR/pid"
+  rmdir "$STALE_DIR"
+  echo "removed a stale curator lock" >&2
+  if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+    echo "another curator run is in progress" >&2
+    exit 1
+  fi
 fi
-trap 'rmdir "$LOCK_DIR"' EXIT
+trap 'rm -f "$LOCK_DIR/pid"; rmdir "$LOCK_DIR"' EXIT
+echo "$$" > "$LOCK_DIR/pid"
 export PATH="${LTM_CURATOR_PATH:-$PATH}"
 cd "$REPO_ROOT"
 umask 077
