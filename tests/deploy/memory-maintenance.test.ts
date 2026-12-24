@@ -12,7 +12,7 @@ test('Cloud Runデプロイはauto maintenance tokenをSecret Managerから参�
 });
 
 test('Cloud Run smokeは専用maintenance registryが通常17 toolsから隔離されることを確認する', () => {
-  const names = ['maintenance_list_projects', 'maintenance_snapshot', 'maintenance_apply'];
+  const names = ['maintenance_list_projects', 'maintenance_snapshot', 'maintenance_apply', 'report_run'];
   expect(() => assertMaintenanceTools({ result: { tools: names.map((name) => ({ name })) } })).not.toThrow();
   expect(() => assertMaintenanceTools({ result: { tools: [{ name: 'forget_memory' }] } })).toThrow('unexpected maintenance MCP tool catalog');
   const smoke = readFileSync(resolve(root, 'scripts/cloud-run-smoke.ts'), 'utf8');

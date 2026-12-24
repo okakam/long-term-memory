@@ -5,6 +5,7 @@ import { SHARED_PROJECT_ID } from '@/lib/slug';
 
 import type { ToolContext } from '../context';
 import { MaintenanceApplyInput, MaintenanceListProjectsInput, MaintenanceSnapshotInput } from '../schemas';
+import { registerReportRunTool } from './report-run';
 import { json } from './util';
 
 function toolError(message: string) {
@@ -51,4 +52,6 @@ export function registerMaintenanceTools(server: McpServer, ctx: ToolContext): v
       return toolError('maintenance proposal could not be applied');
     }
   });
+
+  registerReportRunTool(server, ctx, 'maintenance');
 }

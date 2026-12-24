@@ -21,7 +21,7 @@ curatorはGitHub Actionsで実行しません。このrepositoryはpublicで、s
 - 終了codeが0で、応答が1件だけ、`subtype=success`、`is_error=false`、`stop_reason=end_turn`、結果がJSON配列のときだけ成功とします。`[]`は「提案なし」、それ以外は失敗です。
 - 5分の時間切れ・出力512 KiB超過・runner停止のときは、Claudeのprocess groupごと止めます(TERMの5秒後にKILL)。正常終了後に残った子processも止めます。
 
-共通記憶集約はcurator PATと`LTM_MAINTENANCE_TOKEN`を使用し、通常棚卸し用`LTM_AUTO_MAINTENANCE_TOKEN`は使いません。専用curation registryは4 toolsだけを公開し、PATのUIDとmaintenance tokenをrequestごとに確認します。source projectのactive記憶を作成日時順に25件ずつ全page読み、sessionを含む全typeを候補にします。archivedは除外し、反映時にも現在statusとhashを確認します。Claudeは標準入力のsnapshotからJSON proposalだけを返し、MCP書き込みtoolは使えません。Node runnerがschema、source manifest、引用範囲、hash、capを確認してから反映します。source memoryとproposal memoryの全フィールドを共有前に機密情報filter(`src/lib/curation/sharing-filter.ts`)へ通します。filterは秘密鍵、主要serviceと`ltm_`のtoken、JWT、`password=`などの代入、URL内の認証情報、メールアドレス、ローカル・内部URL、private IPv4を検出します。既知の形しか検出できないので、機密でないことの保証にはなりません。元記憶は変更せず、共通記憶には`source_refs`を残します。共有上限40件に達した候補はID/hashだけを保留領域へ記録し、次の日次実行で再評価します。反映時にsource hashが変わった候補も現在のactive記憶とhashで保留し、次回以降に再評価します。既存記憶を完全削除して枠を作ることはありません。
+共通記憶集約はcurator PATと`LTM_MAINTENANCE_TOKEN`を使用し、通常棚卸し用`LTM_AUTO_MAINTENANCE_TOKEN`は使いません。専用curation registryは5 tools(`report_run`を含む)だけを公開し、PATのUIDとmaintenance tokenをrequestごとに確認します。source projectのactive記憶を作成日時順に25件ずつ全page読み、sessionを含む全typeを候補にします。archivedは除外し、反映時にも現在statusとhashを確認します。Claudeは標準入力のsnapshotからJSON proposalだけを返し、MCP書き込みtoolは使えません。Node runnerがschema、source manifest、引用範囲、hash、capを確認してから反映します。source memoryとproposal memoryの全フィールドを共有前に機密情報filter(`src/lib/curation/sharing-filter.ts`)へ通します。filterは秘密鍵、主要serviceと`ltm_`のtoken、JWT、`password=`などの代入、URL内の認証情報、メールアドレス、ローカル・内部URL、private IPv4を検出します。既知の形しか検出できないので、機密でないことの保証にはなりません。元記憶は変更せず、共通記憶には`source_refs`を残します。共有上限40件に達した候補はID/hashだけを保留領域へ記録し、次の日次実行で再評価します。反映時にsource hashが変わった候補も現在のactive記憶とhashで保留し、次回以降に再評価します。既存記憶を完全削除して枠を作ることはありません。
 
 日次cursorはprojectごとに`__shared__`配下のFirestore metadataへ保存します。初回はactive記憶の全履歴、以後は前回cursorから固定されたrun開始時刻までを処理します。本文をcursor/manifestへ保存しません。各pageのsource hashに対する全outcomeを記録し、全pageのsnapshotとoutcomeが完了したschedule runだけがcursorを進めます。途中失敗時はそのprojectを未完了のまま残し、次回runで再試行します。
 
@@ -29,7 +29,7 @@ curatorはGitHub Actionsで実行しません。このrepositoryはpublicで、s
 
 ローカルでは`DRY_RUN=1 GITHUB_EVENT_NAME=workflow_dispatch ~/.local/libexec/ltm-curator/run-curation.sh`のように環境変数で上書きして実行します。設定ファイルの値より実行時の`DRY_RUN`が優先されます。`GITHUB_EVENT_NAME`を`schedule`以外にすると手動実行扱いになり、日次cursorを更新しません。手動実行は書き込みを避けるため`DRY_RUN=1`から始めてください。共有集約の期間を指定する場合、UTC `YYYY-MM-DD`の`FROM_DATE`と`TO_DATE`を両方指定します。範囲は`FROM_DATE`当日00:00 UTCを含み、`TO_DATE`当日00:00 UTCを含まない半開区間です。片方だけの指定や存在しない日付、空範囲は拒否します。空欄の場合は初回全履歴（以後は日次cursor）を基準とします。
 
-手動write実行でも日次cursorは変更しません。dry-runはproposal作成までで、MCP write、outcome checkpoint、cursor更新を行いません。スケジュール実行だけが完了したprojectのcursorを進めます。再実行やbackfillは安定したoperation IDと`source_refs`で重複登録を避けます。project単位でsnapshot・Claude・applyに失敗した場合、そのprojectのcursorは進めません。
+手動write実行でも日次cursorは変更しません。dry-runはproposal作成までで、記憶の変更、outcome checkpoint、cursor更新を行いません(下記の実行報告だけは記録します)。スケジュール実行だけが完了したprojectのcursorを進めます。再実行やbackfillは安定したoperation IDと`source_refs`で重複登録を避けます。project単位でsnapshot・Claude・applyに失敗した場合、そのprojectのcursorは進めません。
 
 ## ローカル定期実行
 
@@ -85,6 +85,20 @@ launchdはmacOSのローカル時刻10:00に実行します。変更後にrunner
 プロジェクト管理画面(`/projects`)からownerが自動棚卸し設定、最新処理status、archive、revisionを確認できます。project memoryの復元はrevisionを選択して実行します。設定更新はversion競合を検出し、記憶復元は現在hash競合をHTTP 409で返します。shared履歴と復元requestはcurator UIDだけが扱えます。共有の復元ボタンはpending requestを作るだけで、次のscheduleまたはmanual writeのcuration jobがcurator PATとmaintenance tokenを再検証してから適用します。dry-runでは適用しません。読み取り・revision確認・適用時の一時障害は`pending`を保ち、次のwrite実行で再試行します。現在hashの不一致、memory消失、revision消失、CAS競合など安全に再試行できないrequestは`failed`として記録します。
 
 履歴APIはevent、revision hash、operation ID、memory ID、理由コードだけを返します。本文、source URL、GCS object keyはブラウザへ返しません。自動棚卸しと共通集約は完全削除を行いません。利用者による手動の完全削除は従来どおりです。
+
+## 稼働状況の確認
+
+各runnerは実行の終わりに専用registryの`report_run`を呼び、成否・試運転か・反映数だけを利用履歴へ記録します。project名、記憶本文、失敗の詳細は送りません。報告できなくても実行結果は変わりません。
+
+Dashboard(`/dashboard`)の「アラート」R6に、通常棚卸しと共有集約の状態を別々に表示します。最終実行・最終成功は、選択した期間とその前の同じ長さの期間から探します。利用件数には含めません。
+
+| 表示 | 意味 |
+|---|---|
+| 正常 | 最後の実行が書き込みありで成功した。変更が0件でも正常です |
+| 試運転中 | 最後の実行が`DRY_RUN=1`で成功した。記憶は変更されていません |
+| 最後の実行が失敗 | runnerが失敗を報告した。ローカルのlogを確認します |
+| 2日以上実行の報告がありません | timerの停止、PATHや認証の問題などでrunnerが最後まで動いていません |
+| 実行の報告がありません | 期間内に一度も報告がない |
 
 ## 失敗の確認
 

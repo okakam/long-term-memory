@@ -1,8 +1,8 @@
 import { Delta } from '@/components/dashboard/Delta';
 import { DailyLineChart } from '@/components/dashboard/DailyLineChart';
 import type { AccessibleProject } from '@/components/project-management/ProjectManagementPanel';
+import type { CuratorRunStatus } from '@/lib/telemetry/curator-runs';
 import type {
-  CuratorMetric,
   DailyMetric,
   ErrorMetric,
   ProjectMetric,
@@ -22,7 +22,8 @@ interface DashboardOverviewProps {
   tools: ToolMetric[];
   projects: ProjectMetric[];
   errors: ErrorMetric[];
-  curator: CuratorMetric;
+  /** nullは利用履歴を読めず、状態が分からないこと。 */
+  curatorRuns: CuratorRunStatus[] | null;
   projectFacts: number;
   sessionSummaries: number;
   displayDay(date: string): string;
@@ -31,9 +32,21 @@ interface DashboardOverviewProps {
   projectLink(projectId?: string): string;
 }
 
+function curatorRunText(run: CuratorRunStatus, displayIso: (value: string | null) => string): string {
+  const label = run.job === 'maintenance' ? '通常棚卸し: ' : '共有集約: ';
+  const times = '最終実行: ' + displayIso(run.lastRunIso) + ' / 最終成功: ' + displayIso(run.lastSuccessIso) + '）';
+  switch (run.state) {
+    case 'never': return label + '実行の報告がありません';
+    case 'stale': return label + '2日以上実行の報告がありません（' + times;
+    case 'failed': return label + '最後の実行が失敗（' + times;
+    case 'dry_run': return label + '試運転中（書き込みなし。' + times;
+    case 'success': return label + '正常（' + times;
+  }
+}
+
 export function DashboardOverview({
   days, selectedProjectId, accessibleProjects, telemetryUnavailable, windowLabel, summary, previous,
-  series, tools, projects, errors, curator, projectFacts, sessionSummaries,
+  series, tools, projects, errors, curatorRuns, projectFacts, sessionSummaries,
   displayDay, displayIso, queryLink, projectLink,
 }: DashboardOverviewProps) {
   const cards = [
@@ -100,7 +113,9 @@ export function DashboardOverview({
             ? <li>R1: 未帰属呼び出しが多いため readless 判定を抑制中</li>
             : <li>R1: {summary.readlessRate > 0.5 ? 'readless connection が 50% 超' : '正常'}</li>}
           <li>R4: {projectFacts > sessionSummaries ? 'remember_project_fact が session summary を上回っています' : '正常'}</li>
-          <li>R6: {curator.stale ? 'curator が stale（最終成功: ' + displayIso(curator.lastWriteIso) + '）' : '正常（最終成功: ' + displayIso(curator.lastWriteIso) + '）'}</li>
+          {curatorRuns === null
+            ? <li>R6: 棚卸しの実行状況を読み込めませんでした</li>
+            : curatorRuns.map((run) => <li key={run.job}>{'R6 ' + curatorRunText(run, displayIso)}</li>)}
         </ul>
       </section>
 

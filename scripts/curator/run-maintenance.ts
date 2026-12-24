@@ -8,6 +8,7 @@ import { fetchPublicSource, type SourceFetchResult } from '@/lib/maintenance/sou
 
 import { runClaudeForJsonArray } from './claude-runner';
 import { callMcpTool, McpClientError, McpToolError, type McpClientOptions } from './mcp-client';
+import { reportRun } from './report-run';
 
 export interface MaintenanceProject {
   project_id: string;
@@ -161,6 +162,7 @@ export async function runMaintenanceAndReport(
 ): Promise<MaintenanceRunSummary> {
   const summary = await runMaintenance(options);
   writeStdout(JSON.stringify(summary));
+  await reportRun(options.client, { dry_run: options.dry_run, ok: summary.failed === 0, changes: summary.applied });
   return summary;
 }
 

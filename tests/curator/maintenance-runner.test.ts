@@ -26,8 +26,9 @@ function response(value: unknown): Response {
   }), { status: 200, headers: { 'content-type': 'application/json' } });
 }
 
-function fixture(projects: Array<{ project_id: string; settings_version: number }>) {
+function fixture(projects: Array<{ project_id: string; settings_version: number }>, reportStatus = 200) {
   const applyCalls: unknown[] = [];
+  const reports: unknown[] = [];
   const fetcher = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
     const request = JSON.parse(String(init?.body)) as { params: { name: string; arguments: Record<string, unknown> } };
     if (request.params.name === 'maintenance_list_projects') return response(projects);
@@ -38,6 +39,10 @@ function fixture(projects: Array<{ project_id: string; settings_version: number 
     if (request.params.name === 'maintenance_apply') {
       applyCalls.push(request.params.arguments);
       return response({ outcome: 'applied' });
+    }
+    if (request.params.name === 'report_run') {
+      reports.push(request.params.arguments);
+      return reportStatus === 200 ? response({ recorded: true }) : new Response('unavailable', { status: reportStatus });
     }
     return new Response('unexpected tool', { status: 400 });
   });
@@ -55,7 +60,7 @@ function fixture(projects: Array<{ project_id: string; settings_version: number 
     fetchSource: vi.fn(async (): Promise<SourceFetchResult> => ({ status: 'failed', reason_code: 'network_error', checked_at: '2026-10-12T00:00:00.000Z' })),
     propose: vi.fn(async () => [proposal]),
   };
-  return { options, fetcher, applyCalls, proposal };
+  return { options, fetcher, applyCalls, reports, proposal };
 }
 
 test('dry_run_has_no_mutations', async () => {
@@ -122,5 +127,27 @@ test('Claudeへsnapshotを標準入力で渡し、source URLを除き、結果�
     for (const field of ['operation_id', 'expected_hashes', 'reason_code', 'prune_links']) expect(stdin).toContain(`"${field}"`);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('実行の成否・試運転か・反映数だけをserverへ報告する', async () => {
+  const succeeded = fixture([{ project_id: 'alpha', settings_version: 3 }]);
+  await runMaintenanceAndReport(succeeded.options, () => undefined);
+  expect(succeeded.reports).toEqual([{ dry_run: false, ok: true, changes: 1 }]);
+
+  const failed = fixture([{ project_id: 'failed-project', settings_version: 3 }]);
+  failed.options.dry_run = true;
+  await runMaintenanceAndReport(failed.options, () => undefined);
+  expect(failed.reports).toEqual([{ dry_run: true, ok: false, changes: 0 }]);
+});
+
+test('報告できなくても、実行結果は変えない', async () => {
+  const { options } = fixture([{ project_id: 'alpha', settings_version: 3 }], 503);
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  try {
+    await expect(runMaintenanceAndReport(options, () => undefined)).resolves.toMatchObject({ applied: 1, failed: 0 });
+    expect(errorSpy).toHaveBeenCalledWith('curator run status was not reported');
+  } finally {
+    errorSpy.mockRestore();
   }
 });

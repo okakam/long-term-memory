@@ -188,17 +188,3 @@ export function errorBreakdown(rows: TelemetryRow[]): ErrorMetric[] {
   }
   return [...counts.values()].sort((a, b) => b.calls - a.calls || a.error_code.localeCompare(b.error_code));
 }
-
-export interface CuratorMetric {
-  lastWriteIso: string | null;
-  stale: boolean;
-  ageDays: number | null;
-}
-
-export function curatorStatus(rows: TelemetryRow[], now = new Date(), staleDays = 2): CuratorMetric {
-  const writes = calls(rows).filter((row) => row.kind === 'write' && row.maintenance === 1 && row.ok === 1);
-  const lastWriteIso = writes.length ? writes.reduce((latest, row) => row.ts > latest ? row.ts : latest, writes[0].ts) : null;
-  if (!lastWriteIso) return { lastWriteIso: null, stale: true, ageDays: null };
-  const ageDays = Math.max(0, (now.getTime() - Date.parse(lastWriteIso)) / 86_400_000);
-  return { lastWriteIso, stale: ageDays >= staleDays, ageDays };
-}
