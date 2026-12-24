@@ -12,7 +12,8 @@ const STALE_MS = 2 * 86_400_000;
 /** runnerが実行の終わりに呼ぶMCP tool。呼び出し自体の行も利用件数から除く。 */
 export const REPORT_RUN_TOOL = 'report_run';
 const runTool = (job: CuratorJob, dryRun: boolean) => `${job}_${dryRun ? 'dry_run' : 'run'}`;
-const CURATOR_TOOLS = new Set([REPORT_RUN_TOOL, ...CURATOR_JOBS.flatMap((job) => [runTool(job, true), runTool(job, false)])]);
+const COPY_TOOL = 'curator_copy';
+const CURATOR_TOOLS = new Set([REPORT_RUN_TOOL, COPY_TOOL, ...CURATOR_JOBS.flatMap((job) => [runTool(job, true), runTool(job, false)])]);
 
 export interface CuratorRunReport {
   job: CuratorJob;
@@ -58,4 +59,21 @@ export function curatorRunStatuses(rows: TelemetryRow[], now = new Date()): Cura
     if (now.getTime() - Date.parse(last.ts) >= STALE_MS) state = 'stale';
     return { job, state, lastRunIso: last.ts, lastSuccessIso };
   });
+}
+
+/** ローカルにinstallしたコピーとcheckoutが、mainのcodeと一致するかの報告。 */
+export function curatorCopyEvent(upToDate: boolean): ToolCallEvent {
+  return {
+    projectId: SHARED_PROJECT_ID, tool: COPY_TOOL, kind: 'meta', ok: upToDate, errorCode: upToDate ? null : 'conflict',
+    durationMs: 0, maintenance: true,
+  };
+}
+
+/** `unknown`は、渡した期間に確認できた報告がないこと。 */
+export type CuratorCopyState = 'current' | 'outdated' | 'unknown';
+
+export function curatorCopyState(rows: TelemetryRow[]): CuratorCopyState {
+  const last = latest(rows.filter((row) => row.event === 'tool_call' && row.tool === COPY_TOOL));
+  if (!last) return 'unknown';
+  return last.ok === 1 ? 'current' : 'outdated';
 }

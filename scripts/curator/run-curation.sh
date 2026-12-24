@@ -100,6 +100,21 @@ export PATH="${LTM_CURATOR_PATH:-$PATH}"
 cd "$REPO_ROOT"
 umask 077
 
+# A staged copy silently goes stale when a release is not installed here. Report
+# it with the run status; the check never changes the outcome of the run.
+# Older checkouts lack --check and would install instead, so look for it first.
+export LTM_CURATOR_UP_TO_DATE=""
+INSTALLER="$REPO_ROOT/scripts/curator/install.sh"
+if [[ -f "$SCRIPT_DIR/SKILL.md" ]] && grep -q -e '--check' "$INSTALLER" 2>/dev/null; then
+  CHECK_STATUS=0
+  env -u LTM_MCP_TOKEN -u LTM_MAINTENANCE_TOKEN -u LTM_AUTO_MAINTENANCE_TOKEN \
+    LTM_CURATOR_LIBEXEC="$SCRIPT_DIR" bash "$INSTALLER" --check >&2 || CHECK_STATUS=$?
+  case "$CHECK_STATUS" in
+    0) LTM_CURATOR_UP_TO_DATE=1 ;;
+    1) LTM_CURATOR_UP_TO_DATE=0 ;;
+  esac
+fi
+
 # Normal-project maintenance uses only its dedicated token; shared curation
 # never receives it. A maintenance failure does not skip shared curation.
 MAINTENANCE_STATUS=0

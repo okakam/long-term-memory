@@ -5,7 +5,7 @@ import { authRequired } from '@/lib/auth/config';
 import { requireWebPrincipal } from '@/lib/auth/web-principal';
 import { getAuthStore } from '@/lib/auth/store';
 import { formatJst } from '@/lib/datetime';
-import { curatorRunStatuses, isCuratorRunRow } from '@/lib/telemetry/curator-runs';
+import { curatorCopyState, curatorRunStatuses, isCuratorRunRow } from '@/lib/telemetry/curator-runs';
 import { dailySeries, errorBreakdown, perProject, perTool, summarize, visibleRows } from '@/lib/telemetry/query';
 import { getTelemetryStore, type TelemetryRow } from '@/lib/telemetry/store';
 import { resolveTelemetryWindow } from '@/lib/telemetry/window';
@@ -106,6 +106,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
     projects={projects}
     errors={errors}
     curatorRuns={curatorRuns}
+    curatorCopyOutdated={curatorCopyState(storedRows) === 'outdated'}
     projectFacts={projectFacts}
     sessionSummaries={sessionSummaries}
     displayDay={displayDay}

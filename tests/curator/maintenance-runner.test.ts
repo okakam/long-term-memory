@@ -141,6 +141,17 @@ test('実行の成否・試運転か・反映数だけをserverへ報告する',
   expect(failed.reports).toEqual([{ dry_run: true, ok: false, changes: 0 }]);
 });
 
+test.each([['1', true], ['0', false]])('wrapperが確かめたコピーの状態(%s)も報告する', async (value, expected) => {
+  vi.stubEnv('LTM_CURATOR_UP_TO_DATE', value);
+  try {
+    const { options, reports } = fixture([]);
+    await runMaintenanceAndReport(options, () => undefined);
+    expect(reports).toEqual([{ dry_run: false, ok: true, changes: 0, up_to_date: expected }]);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 test('報告できなくても、実行結果は変えない', async () => {
   const { options } = fixture([{ project_id: 'alpha', settings_version: 3 }], 503);
   const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);

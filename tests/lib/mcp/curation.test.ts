@@ -135,3 +135,17 @@ test('report_run records a dry run under the curation job', async () => {
   expect((await response.json()).result.isError).not.toBe(true);
   expect(telemetry.rows()).toContainEqual(expect.objectContaining({ project_id: '__shared__', tool: 'curation_dry_run', ok: 1 }));
 });
+
+test('report_run records whether the local copy is current only when it is known', async () => {
+  process.env.AUTH_REQUIRED = '0';
+  process.env.MCP_OAUTH_ENABLED = '0';
+  process.env.LTM_MAINTENANCE_TOKEN = 'shared-maintenance-secret';
+  const telemetry = TelemetryStore.open();
+  setTelemetryStoreForTests(telemetry);
+  const service = fixture();
+  const copies = () => telemetry.rows().filter((row) => row.tool === 'curator_copy').map((row) => row.ok);
+  await call(service, 8, 'report_run', { dry_run: true, ok: true, changes: 0 });
+  expect(copies()).toEqual([]);
+  await call(service, 9, 'report_run', { dry_run: true, ok: true, changes: 0, up_to_date: false });
+  expect(copies()).toEqual([0]);
+});

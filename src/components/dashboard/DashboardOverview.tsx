@@ -24,6 +24,7 @@ interface DashboardOverviewProps {
   errors: ErrorMetric[];
   /** nullは利用履歴を読めず、状態が分からないこと。 */
   curatorRuns: CuratorRunStatus[] | null;
+  curatorCopyOutdated: boolean;
   projectFacts: number;
   sessionSummaries: number;
   displayDay(date: string): string;
@@ -46,7 +47,7 @@ function curatorRunText(run: CuratorRunStatus, displayIso: (value: string | null
 
 export function DashboardOverview({
   days, selectedProjectId, accessibleProjects, telemetryUnavailable, windowLabel, summary, previous,
-  series, tools, projects, errors, curatorRuns, projectFacts, sessionSummaries,
+  series, tools, projects, errors, curatorRuns, curatorCopyOutdated, projectFacts, sessionSummaries,
   displayDay, displayIso, queryLink, projectLink,
 }: DashboardOverviewProps) {
   const cards = [
@@ -116,6 +117,7 @@ export function DashboardOverview({
           {curatorRuns === null
             ? <li>R6: 棚卸しの実行状況を読み込めませんでした</li>
             : curatorRuns.map((run) => <li key={run.job}>{'R6 ' + curatorRunText(run, displayIso)}</li>)}
+          {curatorCopyOutdated ? <li>R6 棚卸し用コピー: 古いため更新が必要（checkoutを更新し、install.shを再実行）</li> : null}
         </ul>
       </section>
 

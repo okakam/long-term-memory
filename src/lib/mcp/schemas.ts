@@ -167,6 +167,7 @@ export const ReportRunInput = z.object({
   dry_run: z.boolean(),
   ok: z.boolean(),
   changes: z.number().int().min(0).max(100_000),
+  up_to_date: z.boolean().optional(),
 }).strict();
 
 export type RememberUserFactArgs = z.infer<typeof RememberUserFactInput>;

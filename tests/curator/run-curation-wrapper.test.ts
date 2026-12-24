@@ -141,3 +141,44 @@ test('持ち主の記録がないlockは、12時間を過ぎたときだけ引�
   expect(runWrapper(undefined, emptyLock(11))).toMatchObject({ status: 1, lockExists: true, calls: [] });
   expect(runWrapper(undefined, emptyLock(13))).toMatchObject({ status: 0, lockExists: false });
 });
+
+/** installしたコピーとして実行し、`install.sh --check`の終了codeごとに各stepへ渡る値を返す。 */
+function runStaged(checkStatus: number, installScript?: string) {
+  const dir = mkdtempSync(join(tmpdir(), 'ltm-wrapper-staged-'));
+  dirs.push(dir);
+  const libexec = join(dir, 'libexec');
+  const repo = join(dir, 'repo');
+  const bin = join(dir, 'bin');
+  for (const path of [libexec, bin, join(repo, 'node_modules/.bin'), join(repo, 'scripts/curator')]) mkdirSync(path, { recursive: true });
+  writeFileSync(join(libexec, 'run-curation.sh'), readFileSync(resolve(root, 'scripts/curator/run-curation.sh')));
+  writeFileSync(join(libexec, 'SKILL.md'), 'skill');
+  writeFileSync(join(repo, 'node_modules/.bin/tsx'), '#!/bin/sh\n', { mode: 0o755 });
+  writeFileSync(join(bin, 'pnpm'), `#!/bin/bash\necho "\${LTM_CURATOR_UP_TO_DATE-unset}" >> '${dir}/calls'\n`, { mode: 0o755 });
+  writeFileSync(join(repo, 'scripts/curator/install.sh'), installScript ?? `# --check
+echo "$1 $LTM_CURATOR_LIBEXEC \${LTM_MCP_TOKEN-}\${LTM_MAINTENANCE_TOKEN-}\${LTM_AUTO_MAINTENANCE_TOKEN-}" > '${dir}/check'
+exit ${checkStatus}
+`);
+  writeFileSync(join(dir, 'env'), 'LTM_MODE=remote\nDRY_RUN=1\nMCP_PUBLIC_URL=https://ltm.example\nCLAUDE_BIN=/bin/true\nLTM_MCP_TOKEN=pat\nLTM_MAINTENANCE_TOKEN=shared\nLTM_AUTO_MAINTENANCE_TOKEN=auto\n');
+  const result = spawnSync('bash', [join(libexec, 'run-curation.sh')], {
+    env: {
+      NODE_ENV: 'test', HOME: dir, PATH: `${bin}:/usr/bin:/bin`, LTM_CURATOR_REPO_ROOT: repo,
+      LTM_CURATOR_ENV: join(dir, 'env'), LTM_CURATOR_LOG_DIR: join(dir, 'log'),
+    },
+    encoding: 'utf8',
+  });
+  const readOr = (name: string) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : '');
+  return { status: result.status, values: readOr('calls').split('\n').slice(0, -1), check: readOr('check').trim(), libexec, dir };
+}
+
+test.each([[0, '1'], [1, '0'], [2, '']])('コピーの確認が終了code %iなら、実行は続けて各stepへ「%s」を渡す', (code, expected) => {
+  const result = runStaged(code);
+  expect(result.status).toBe(0);
+  expect(result.values).toEqual([expected, expected]);
+  expect(result.check).toBe(`--check ${result.libexec}`);
+});
+
+test('--checkに対応しない古いinstall.shは実行しない', () => {
+  const result = runStaged(0, "touch \"$HOME/installed\"\n");
+  expect(result).toMatchObject({ status: 0, values: ['', ''] });
+  expect(existsSync(join(result.dir, 'installed'))).toBe(false);
+});
