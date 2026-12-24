@@ -35,6 +35,8 @@ curatorはGitHub Actionsで実行しません。このrepositoryはpublicで、s
 
 Linuxでは`systemd/ltm-curator.service`と`systemd/ltm-curator.timer`、macOSでは`launchd/com.user.ltm-shared-curator.plist`を使います。`install.sh`が`uname`で選び、`LTM_CURATOR_SCHEDULER=systemd|launchd`で上書きできます。runnerはinstall時のrepository checkoutのcodeを実行するため、mainを追う専用checkoutからinstallし、更新時は`git pull`と`pnpm install --frozen-lockfile`の後にinstall scriptを再実行してください。
 
+`scripts/curator/install.sh --check`は何も変更せずに、installしたコピーとcheckoutの差、checkoutと`origin/main`の差(curatorが使うpathだけ)を調べます。終了codeは0が最新、1が要更新、2が`origin/main`を確認できなかったことを表します。installしたwrapperは実行のたびにこれを呼び、結果をlogと実行報告へ出します。古くても実行は止めません。
+
 ### Linux(systemd user timer)
 
 本番Cloud Runへ接続する場合は`LTM_MODE=remote`とし、設定ファイルへ`MCP_PUBLIC_URL`、curator UIDのPAT(`LTM_MCP_TOKEN`)、`LTM_MAINTENANCE_TOKEN`、`LTM_AUTO_MAINTENANCE_TOKEN`を設定します。後者2つはSecret Managerの`ltm-maintenance-prod`、`ltm-auto-maintenance-prod`と同じ値です。値を画面やlogへ出さず、設定ファイルは`chmod 600`にします。`CLAUDE_BIN`はログイン済みClaude CLIの絶対pathとし、`LTM_CURATOR_PATH`にnode・pnpm・claudeのdirectoryを含めます。
@@ -88,7 +90,7 @@ launchdはmacOSのローカル時刻10:00に実行します。変更後にrunner
 
 ## 稼働状況の確認
 
-各runnerは実行の終わりに専用registryの`report_run`を呼び、成否・試運転か・反映数だけを利用履歴へ記録します。project名、記憶本文、失敗の詳細は送りません。報告できなくても実行結果は変わりません。
+各runnerは実行の終わりに専用registryの`report_run`を呼び、成否・試運転か・反映数と、コピーが最新かだけを利用履歴へ記録します。project名、記憶本文、失敗の詳細は送りません。報告できなくても実行結果は変わりません。
 
 Dashboard(`/dashboard`)の「アラート」R6に、通常棚卸しと共有集約の状態を別々に表示します。最終実行・最終成功は、選択した期間とその前の同じ長さの期間から探します。利用件数には含めません。
 
@@ -99,6 +101,15 @@ Dashboard(`/dashboard`)の「アラート」R6に、通常棚卸しと共有集�
 | 最後の実行が失敗 | runnerが失敗を報告した。ローカルのlogを確認します |
 | 2日以上実行の報告がありません | timerの停止、PATHや認証の問題などでrunnerが最後まで動いていません |
 | 実行の報告がありません | 期間内に一度も報告がない |
+
+コピーが古いときは「R6 棚卸し用コピー: 古いため更新が必要」も表示します。専用checkoutで次を実行してください。
+
+```bash
+git pull --ff-only
+pnpm install --frozen-lockfile
+CLAUDE_BIN="$(command -v claude)" scripts/curator/install.sh
+scripts/curator/install.sh --check
+```
 
 ## 失敗の確認
 
@@ -113,7 +124,7 @@ Dashboard(`/dashboard`)の「アラート」R6に、通常棚卸しと共有集�
 ## ローカル受入
 
 ```bash
-pnpm exec vitest run tests/curator/claude-runner.test.ts tests/curator/run-curation-wrapper.test.ts tests/curator/maintenance-runner.test.ts tests/curator/dated-curation.test.ts tests/deploy/memory-maintenance.test.ts tests/deploy/dated-curation.test.ts tests/curator/curator-skill.test.ts
+pnpm exec vitest run tests/curator/claude-runner.test.ts tests/curator/run-curation-wrapper.test.ts tests/curator/install-check.test.ts tests/curator/maintenance-runner.test.ts tests/curator/dated-curation.test.ts tests/deploy/memory-maintenance.test.ts tests/deploy/dated-curation.test.ts tests/curator/curator-skill.test.ts
 pnpm test
 pnpm lint
 pnpm exec tsc --noEmit

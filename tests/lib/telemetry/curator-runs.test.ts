@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 
-import { curatorRunEvent, curatorRunStatuses, isCuratorRunRow, type CuratorRunReport } from '@/lib/telemetry/curator-runs';
+import { curatorCopyEvent, curatorCopyState, curatorRunEvent, curatorRunStatuses, isCuratorRunRow, type CuratorRunReport } from '@/lib/telemetry/curator-runs';
 import { TelemetryStore } from '@/lib/telemetry/store-core';
 
 const NOW = new Date('2026-12-24T03:00:00.000Z');
@@ -58,6 +58,17 @@ test('実行の報告だけを、通常の呼び出しと見分ける', () => {
   store.recordToolCall({ ...curatorRunEvent(run()), ts: NOW.toISOString() });
   store.recordToolCall({ projectId: 'p', tool: 'report_run', kind: 'meta', ok: true, durationMs: 1 });
   store.recordToolCall({ projectId: 'p', tool: 'get_memory', kind: 'read', ok: true, durationMs: 1 });
+  store.recordToolCall(curatorCopyEvent(true));
   store.recordConnect({ projectId: 'p', sessionId: 's' });
-  expect(store.rows().map(isCuratorRunRow)).toEqual([true, true, false, false]);
+  expect(store.rows().map(isCuratorRunRow)).toEqual([true, true, false, true, false]);
+});
+
+test('棚卸し用コピーの状態は最後の報告で決まり、報告がなければ不明とする', () => {
+  const store = TelemetryStore.open();
+  expect(curatorCopyState(store.rows())).toBe('unknown');
+  store.recordToolCall({ ...curatorCopyEvent(true), ts: '2026-12-23T01:00:00.000Z' });
+  expect(curatorCopyState(store.rows())).toBe('current');
+  store.recordToolCall({ ...curatorCopyEvent(false), ts: '2026-12-24T01:00:00.000Z' });
+  expect(curatorCopyState(store.rows())).toBe('outdated');
+  expect(curatorRunStatuses(store.rows(), NOW).map((status) => status.state)).toEqual(['never', 'never']);
 });
