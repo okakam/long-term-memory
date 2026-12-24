@@ -1,6 +1,9 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { expect, test, vi } from 'vitest';
 
-import { runDatedCuration } from '../../scripts/curator/run-dated-curation';
+import { createClaudeCurationProposer, runDatedCuration } from '../../scripts/curator/run-dated-curation';
 import type { CurationPage, CurationWindow } from '../../src/lib/curation/types';
 import type { Memory } from '../../src/lib/memory/types';
 
@@ -212,4 +215,19 @@ test('write run leaves transiently unavailable restore requests pending for retr
   expect(summary.failed).toBe(0);
   expect(calls.some((call) => call.name === 'curation_checkpoint' && call.args.action === 'restore_result')).toBe(false);
   expect(calls.some((call) => call.name === 'curation_snapshot' && call.args.view === 'sources')).toBe(true);
+});
+
+test('Claudeへsource pageと既存の共有記憶を標準入力で渡し、結果の配列を返す', async () => {
+  const root = mkdtempSync('/tmp/ltm-curation-output-');
+  const claude = join(root, 'claude');
+  const result = { type: 'result', subtype: 'success', is_error: false, stop_reason: 'end_turn', result: '[{"draft":1}]' };
+  writeFileSync(claude, `#!/bin/sh\ncat > '${root}/stdin'\ncat <<'JSON'\n${JSON.stringify(result)}\nJSON\n`, { mode: 0o700 });
+  try {
+    await expect(createClaudeCurationProposer(sourcePage([memory(1)], 0, null), [memory(2)], claude)).resolves.toEqual([{ draft: 1 }]);
+    const stdin = readFileSync(join(root, 'stdin'), 'utf8');
+    expect(stdin).toContain('Memory body 1');
+    expect(stdin).toContain('Memory body 2');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

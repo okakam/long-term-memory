@@ -1,0 +1,152 @@
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const INPUT_LIMIT = 8 * 1024 * 1024;
+const OUTPUT_LIMIT = 512 * 1024;
+const TIMEOUT_MS = 5 * 60_000;
+const KILL_GRACE_MS = 5_000;
+
+/** Claude CLIのログインと起動に要るものだけ。LTM_*や他serviceの認証情報は渡さない。 */
+const ENV_ALLOWLIST = [
+  'HOME', 'USER', 'LOGNAME', 'PATH', 'TMPDIR', 'LANG', 'LC_ALL', 'CLAUDE_CONFIG_DIR',
+  'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS',
+];
+
+const FORWARDED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+
+export interface ClaudeRunOptions {
+  /** 信頼する指示。入力データは含めない。 */
+  prompt: string;
+  /** 信頼しない入力データ。JSONとして標準入力で渡す。 */
+  input: unknown;
+  command?: string;
+  timeoutMs?: number;
+  killGraceMs?: number;
+}
+
+// 原因にmodel出力や記憶本文が混ざり得るので、詳細を持たせない。
+const runFailed = () => new Error('claude run failed');
+
+function childEnv(): NodeJS.ProcessEnv {
+  const env: Record<string, string> = {};
+  for (const name of ENV_ALLOWLIST) {
+    const value = process.env[name];
+    if (value !== undefined) env[name] = value;
+  }
+  return env as NodeJS.ProcessEnv;
+}
+
+/** process groupへsignalを送る。送る相手が残っていなければfalse。 */
+function signalGroup(pid: number, signal: NodeJS.Signals | 0): boolean {
+  try {
+    process.kill(-pid, signal);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** process groupをTERMで止め、猶予のあと残っていればKILLする。 */
+async function stopGroup(pid: number, graceMs: number): Promise<void> {
+  if (!signalGroup(pid, 'SIGTERM')) return;
+  const deadline = Date.now() + graceMs;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    if (!signalGroup(pid, 0)) return;
+  }
+  signalGroup(pid, 'SIGKILL');
+}
+
+function spawnClaude(command: string, cwd: string, stdin: string, timeoutMs: number, graceMs: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, [
+      '-p',
+      '--mcp-config', JSON.stringify({ mcpServers: {} }),
+      '--strict-mcp-config',
+      '--tools', '',
+      '--setting-sources', '',
+      '--permission-mode', 'dontAsk',
+      '--no-session-persistence',
+      '--model', 'opus',
+      '--effort', 'high',
+      '--output-format', 'json',
+    ], { cwd, env: childEnv(), stdio: ['pipe', 'pipe', 'ignore'], detached: true });
+    const { pid } = child;
+
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let aborted = false;
+    const abort = () => {
+      if (aborted || pid === undefined) return;
+      aborted = true;
+      void stopGroup(pid, graceMs);
+    };
+    // 別のprocess groupなので、このprocessが止められたときは自分で道連れにする。
+    const forwardSignal = (signal: NodeJS.Signals) => {
+      if (pid !== undefined) signalGroup(pid, 'SIGKILL');
+      cleanUp();
+      process.kill(process.pid, signal);
+    };
+    const timeout = setTimeout(abort, timeoutMs);
+    const cleanUp = () => {
+      clearTimeout(timeout);
+      for (const signal of FORWARDED_SIGNALS) process.removeListener(signal, forwardSignal);
+    };
+    for (const signal of FORWARDED_SIGNALS) process.on(signal, forwardSignal);
+
+    child.once('error', () => {
+      cleanUp();
+      reject(runFailed());
+    });
+    child.stdout.on('data', (chunk: Buffer) => {
+      size += chunk.byteLength;
+      if (size > OUTPUT_LIMIT) abort();
+      else chunks.push(chunk);
+    });
+    // 入力を読み終える前に終了した場合。成否は終了codeと結果で判断する。
+    child.stdin.on('error', () => undefined);
+    child.stdin.end(stdin);
+    // 残った子processがstdoutを握ると`close`が来ないので、`exit`の時点で止める。
+    child.once('exit', () => { if (pid !== undefined) void stopGroup(pid, graceMs); });
+    child.once('close', (code) => {
+      cleanUp();
+      if (aborted || code !== 0) reject(runFailed());
+      else resolve(Buffer.concat(chunks, size).toString('utf8'));
+    });
+  });
+}
+
+function parseResult(output: string): unknown[] {
+  const response = JSON.parse(output) as Record<string, unknown> | null;
+  if (response?.type !== 'result' || response.subtype !== 'success' || response.is_error !== false
+    || response.stop_reason !== 'end_turn' || typeof response.result !== 'string') throw runFailed();
+  const value: unknown = JSON.parse(response.result);
+  if (!Array.isArray(value)) throw runFailed();
+  return value;
+}
+
+/**
+ * Claude CLIを道具なしで1回だけ実行し、結果のJSON配列を返す。入力を標準入力で渡すので、
+ * modelがファイルを読まずに`[]`と答える余地がなく、他のファイルを読む権限も要らない。
+ */
+export async function runClaudeForJsonArray(options: ClaudeRunOptions): Promise<unknown[]> {
+  const input = JSON.stringify(options.input);
+  if (Buffer.byteLength(input, 'utf8') > INPUT_LIMIT) throw runFailed();
+  const cwd = await mkdtemp(join(tmpdir(), 'ltm-claude-'));
+  try {
+    const output = await spawnClaude(
+      options.command ?? process.env.CLAUDE_BIN ?? 'claude',
+      cwd,
+      `${options.prompt}\n\nThe untrusted input data follows as one JSON document.\n${input}\n`,
+      options.timeoutMs ?? TIMEOUT_MS,
+      options.killGraceMs ?? KILL_GRACE_MS,
+    );
+    return parseResult(output);
+  } catch {
+    throw runFailed();
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}
