@@ -177,7 +177,7 @@ function stubSmoke(setup: object, failingTool?: string) {
     if (request.method === 'tools/list') {
       const operationMode = new Headers(init.headers).get('x-ltm-operation-mode');
       const names = operationMode === 'maintenance'
-        ? ['maintenance_list_projects', 'maintenance_snapshot', 'maintenance_apply']
+        ? ['maintenance_list_projects', 'maintenance_snapshot', 'maintenance_apply', 'report_run']
         : expectedTools;
       return Response.json({ result: { tools: names.map((name) => ({ name })) } });
     }

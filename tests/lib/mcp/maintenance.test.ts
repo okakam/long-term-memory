@@ -10,6 +10,7 @@ import { handleMcpRequest } from '@/lib/mcp/transport';
 import { openDb } from '@/lib/db/connection';
 import { resolveStorage } from '@/lib/paths';
 import { resetSessionState } from '@/lib/mcp/session';
+import { resetTelemetryStore, setTelemetryStoreForTests, TelemetryStore } from '@/lib/telemetry/store';
 
 const ENV_KEYS = ['AUTH_REQUIRED', 'MCP_OAUTH_ENABLED', 'LTM_AUTO_MAINTENANCE_TOKEN', 'LTM_MAINTENANCE_TOKEN'];
 const originalEnv = new Map(ENV_KEYS.map((key) => [key, process.env[key]]));
@@ -40,6 +41,7 @@ async function call(service: MemoryService, id: number, params: Record<string, u
 
 afterEach(async () => {
   await resetSessionState();
+  resetTelemetryStore();
   for (const db of databases.splice(0)) db.close();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   for (const [key, value] of originalEnv) {
@@ -48,7 +50,7 @@ afterEach(async () => {
   }
 });
 
-test('automation bearer exposes only its three maintenance tools', async () => {
+test('automation bearer exposes only its dedicated maintenance tools', async () => {
   process.env.AUTH_REQUIRED = '1';
   process.env.MCP_OAUTH_ENABLED = '0';
   process.env.LTM_AUTO_MAINTENANCE_TOKEN = 'ltm_auto_test';
@@ -65,7 +67,7 @@ test('automation bearer exposes only its three maintenance tools', async () => {
 
   expect(response.status).toBe(200);
   const names = (await response.json()).result.tools.map((tool: { name: string }) => tool.name);
-  expect(names).toEqual(['maintenance_list_projects', 'maintenance_snapshot', 'maintenance_apply']);
+  expect(names).toEqual(['maintenance_list_projects', 'maintenance_snapshot', 'maintenance_apply', 'report_run']);
 
   const forbidden = await call(service, 2, {
     name: 'remember_user_fact',
@@ -107,7 +109,7 @@ test('local-session does not reuse the normal registry for automation credential
   const normal = await request(30, false);
   expect((await normal.json()).result.tools).toHaveLength(17);
   const automated = await request(31, true);
-  expect((await automated.json()).result.tools.map((tool: { name: string }) => tool.name)).toHaveLength(3);
+  expect((await automated.json()).result.tools.map((tool: { name: string }) => tool.name)).toHaveLength(4);
   const normalAgain = await request(32, false);
   expect((await normalAgain.json()).result.tools).toHaveLength(17);
 });
@@ -164,4 +166,24 @@ test('opt_out_revokes_inflight_apply', async () => {
   expect((await response.json()).result).toMatchObject({ isError: true });
   expect(service.get('alpha', memory.id)).toMatchObject({ status: 'active', body: memory.body });
   expect(await service.listRevisionsAsync('alpha', memory.id)).toHaveLength(0);
+});
+
+test('report_run records only aggregate run status under the maintenance job', async () => {
+  process.env.AUTH_REQUIRED = '1';
+  process.env.MCP_OAUTH_ENABLED = '0';
+  process.env.LTM_AUTO_MAINTENANCE_TOKEN = 'ltm_auto_test';
+  const telemetry = TelemetryStore.open();
+  setTelemetryStoreForTests(telemetry);
+  const { service } = serviceFixture();
+  const response = await call(service, 40, { name: 'report_run', arguments: { dry_run: false, ok: false, changes: 2 } });
+  expect((await response.json()).result.isError).not.toBe(true);
+  expect(telemetry.rows()).toContainEqual(expect.objectContaining({
+    project_id: '__shared__', tool: 'maintenance_run', ok: 0, result_count: 2, maintenance: 1, user_id: null,
+  }));
+  expect(service.listProjects()).toEqual([]);
+
+  const invalid = await call(service, 41, { name: 'report_run', arguments: { dry_run: false, ok: true, changes: 0, note: 'free text' } });
+  const body = await invalid.json();
+  expect(body.error || body.result?.isError).toBeTruthy();
+  expect(telemetry.rows().filter((row) => row.tool === 'maintenance_run')).toHaveLength(1);
 });

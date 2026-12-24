@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import DashboardPage from '@/app/dashboard/page';
+import { curatorCopyEvent, curatorRunEvent } from '@/lib/telemetry/curator-runs';
 import { resetTelemetryStore, setTelemetryStoreForTests, TelemetryStore } from '@/lib/telemetry/store';
 
 vi.mock('next/navigation', () => ({
@@ -97,4 +98,43 @@ test('dashboard の日次推移は read・write・meta の折れ線グラフで�
   expect((html.match(/<polyline /g) ?? []).length).toBe(3);
   expect(html).toContain('表で表示');
   expect((html.match(/<time /g) ?? []).length).toBe(7);
+});
+
+test('dashboard は棚卸しの試運転・失敗・未報告を区別し、利用件数には含めない', async () => {
+  vi.stubEnv('AUTH_REQUIRED', '0');
+  const telemetry = TelemetryStore.open();
+  setTelemetryStoreForTests(telemetry);
+  const render = async (project?: string) => renderToStaticMarkup(await DashboardPage({ searchParams: Promise.resolve({ days: '7', project }) }));
+  expect(await render()).toContain('R6 通常棚卸し: 実行の報告がありません');
+
+  const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  telemetry.recordToolCall({ ...curatorRunEvent({ job: 'maintenance', dry_run: true, ok: true, changes: 0 }), ts: hoursAgo(1) });
+  telemetry.recordToolCall({ ...curatorRunEvent({ job: 'curation', dry_run: false, ok: false, changes: 0 }), ts: hoursAgo(1) });
+  for (const html of [await render(), await render('project')]) {
+    expect(html).toContain('R6 通常棚卸し: 試運転中（書き込みなし');
+    expect(html).toContain('R6 共有集約: 最後の実行が失敗');
+    expect(html).toMatch(/<strong>呼び出し<\/strong><div class="metric-value">0<\/div>/);
+    expect(html).toContain('エラーなし');
+  }
+});
+
+test('dashboard は棚卸し用コピーが古いことを知らせ、最新なら何も出さない', async () => {
+  vi.stubEnv('AUTH_REQUIRED', '0');
+  const telemetry = TelemetryStore.open();
+  setTelemetryStoreForTests(telemetry);
+  const render = async () => renderToStaticMarkup(await DashboardPage({ searchParams: Promise.resolve({ days: '7' }) }));
+  telemetry.recordToolCall({ ...curatorCopyEvent(true), ts: new Date(Date.now() - 7_200_000).toISOString() });
+  expect(await render()).not.toContain('R6 棚卸し用コピー');
+  telemetry.recordToolCall({ ...curatorCopyEvent(false), ts: new Date(Date.now() - 3_600_000).toISOString() });
+  expect(await render()).toContain('R6 棚卸し用コピー: 古いため更新が必要');
+});
+
+test('dashboard は履歴を読めないとき、棚卸しを未報告と断定しない', async () => {
+  vi.stubEnv('AUTH_REQUIRED', '0');
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const telemetry = TelemetryStore.open();
+  vi.spyOn(telemetry, 'rows').mockImplementation(() => { throw new Error('unavailable'); });
+  setTelemetryStoreForTests(telemetry);
+  const html = renderToStaticMarkup(await DashboardPage({ searchParams: Promise.resolve({}) }));
+  expect(html).not.toContain('実行の報告がありません');
 });

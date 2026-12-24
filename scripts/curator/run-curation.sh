@@ -61,15 +61,59 @@ LOG_DIR="${LTM_CURATOR_LOG_DIR:-$HOME/.local/state/ltm-curator}"
 mkdir -p "$LOG_DIR"
 chmod 700 "$LOG_DIR"
 # Serialize runs (timer and manual) without relying on flock, which macOS lacks.
+# The lock directory records its owner's pid, so a lock left behind by SIGKILL or
+# a power loss is taken over instead of blocking every later run.
 LOCK_DIR="$LOG_DIR/run.lock"
+
+lock_is_stale() {
+  local owner command
+  owner="$(cat "$LOCK_DIR/pid" 2>/dev/null || true)"
+  if [[ ! "$owner" =~ ^[0-9]+$ ]]; then
+    # No owner recorded: another run may be between mkdir and writing its pid.
+    [[ -n "$(find "$LOCK_DIR" -maxdepth 0 -mmin +720 2>/dev/null)" ]]
+    return
+  fi
+  [[ "$owner" == "$$" ]] && return 0
+  # The pid may have been reused by an unrelated process after a reboot.
+  command="$(ps -p "$owner" -o command= 2>/dev/null || true)"
+  [[ "$command" != *run-curation.sh* ]]
+}
+
 if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-  echo "another curator run is in progress" >&2
-  exit 1
+  STALE_DIR="$LOG_DIR/run.lock.stale.$$"
+  # Rename first: when two runs find the same stale lock, only one rename succeeds.
+  if ! lock_is_stale || ! mv "$LOCK_DIR" "$STALE_DIR" 2>/dev/null; then
+    echo "another curator run is in progress" >&2
+    exit 1
+  fi
+  rm -f "$STALE_DIR/pid"
+  rmdir "$STALE_DIR"
+  echo "removed a stale curator lock" >&2
+  if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+    echo "another curator run is in progress" >&2
+    exit 1
+  fi
 fi
-trap 'rmdir "$LOCK_DIR"' EXIT
+trap 'rm -f "$LOCK_DIR/pid"; rmdir "$LOCK_DIR"' EXIT
+echo "$$" > "$LOCK_DIR/pid"
 export PATH="${LTM_CURATOR_PATH:-$PATH}"
 cd "$REPO_ROOT"
 umask 077
+
+# A staged copy silently goes stale when a release is not installed here. Report
+# it with the run status; the check never changes the outcome of the run.
+# Older checkouts lack --check and would install instead, so look for it first.
+export LTM_CURATOR_UP_TO_DATE=""
+INSTALLER="$REPO_ROOT/scripts/curator/install.sh"
+if [[ -f "$SCRIPT_DIR/SKILL.md" ]] && grep -q -e '--check' "$INSTALLER" 2>/dev/null; then
+  CHECK_STATUS=0
+  env -u LTM_MCP_TOKEN -u LTM_MAINTENANCE_TOKEN -u LTM_AUTO_MAINTENANCE_TOKEN \
+    LTM_CURATOR_LIBEXEC="$SCRIPT_DIR" bash "$INSTALLER" --check >&2 || CHECK_STATUS=$?
+  case "$CHECK_STATUS" in
+    0) LTM_CURATOR_UP_TO_DATE=1 ;;
+    1) LTM_CURATOR_UP_TO_DATE=0 ;;
+  esac
+fi
 
 # Normal-project maintenance uses only its dedicated token; shared curation
 # never receives it. A maintenance failure does not skip shared curation.

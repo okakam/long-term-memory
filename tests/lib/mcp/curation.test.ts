@@ -8,6 +8,7 @@ import { MemoryService } from '@/lib/memory/service';
 import { resolveStorage } from '@/lib/paths';
 import { handleMcpRequest } from '@/lib/mcp/transport';
 import { resetSessionState } from '@/lib/mcp/session';
+import { resetTelemetryStore, setTelemetryStoreForTests, TelemetryStore } from '@/lib/telemetry/store';
 
 const ENV_KEYS = ['AUTH_REQUIRED', 'MCP_OAUTH_ENABLED', 'LTM_MAINTENANCE_TOKEN', 'LTM_AUTO_MAINTENANCE_TOKEN'];
 const originalEnv = new Map(ENV_KEYS.map((key) => [key, process.env[key]]));
@@ -47,6 +48,7 @@ async function call(service: MemoryService, id: number, name: string, args: Reco
 
 afterEach(async () => {
   await resetSessionState();
+  resetTelemetryStore();
   for (const db of dbs.splice(0)) db.close();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   if (originalHome === undefined) delete process.env.LTM_HOME;
@@ -72,7 +74,7 @@ test('curation mode requires shared maintenance gate and exposes only its dedica
   const allowed = await request(service, 3, 'curation', 'shared-maintenance-secret');
   expect(allowed.status).toBe(200);
   expect((await allowed.json()).result.tools.map((tool: { name: string }) => tool.name)).toEqual([
-    'list_projects', 'curation_snapshot', 'curation_apply', 'curation_checkpoint',
+    'list_projects', 'curation_snapshot', 'curation_apply', 'curation_checkpoint', 'report_run',
   ]);
 });
 
@@ -120,4 +122,30 @@ test('restore result checkpoint cannot mark a pending request complete', async (
   } finally {
     service.close();
   }
+});
+
+test('report_run records a dry run under the curation job', async () => {
+  process.env.AUTH_REQUIRED = '0';
+  process.env.MCP_OAUTH_ENABLED = '0';
+  process.env.LTM_MAINTENANCE_TOKEN = 'shared-maintenance-secret';
+  const telemetry = TelemetryStore.open();
+  setTelemetryStoreForTests(telemetry);
+  const service = fixture();
+  const response = await call(service, 7, 'report_run', { dry_run: true, ok: true, changes: 0 });
+  expect((await response.json()).result.isError).not.toBe(true);
+  expect(telemetry.rows()).toContainEqual(expect.objectContaining({ project_id: '__shared__', tool: 'curation_dry_run', ok: 1 }));
+});
+
+test('report_run records whether the local copy is current only when it is known', async () => {
+  process.env.AUTH_REQUIRED = '0';
+  process.env.MCP_OAUTH_ENABLED = '0';
+  process.env.LTM_MAINTENANCE_TOKEN = 'shared-maintenance-secret';
+  const telemetry = TelemetryStore.open();
+  setTelemetryStoreForTests(telemetry);
+  const service = fixture();
+  const copies = () => telemetry.rows().filter((row) => row.tool === 'curator_copy').map((row) => row.ok);
+  await call(service, 8, 'report_run', { dry_run: true, ok: true, changes: 0 });
+  expect(copies()).toEqual([]);
+  await call(service, 9, 'report_run', { dry_run: true, ok: true, changes: 0, up_to_date: false });
+  expect(copies()).toEqual([0]);
 });

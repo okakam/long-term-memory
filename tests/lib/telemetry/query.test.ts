@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { TOOL_CATALOG } from '@/lib/telemetry/catalog';
-import { curatorStatus, dailySeries, perProject, perTool, summarize, visibleRows } from '@/lib/telemetry/query';
+import { dailySeries, perProject, perTool, summarize, visibleRows } from '@/lib/telemetry/query';
 import type { TelemetryRow } from '@/lib/telemetry/store';
 import { resolveTelemetryWindow } from '@/lib/telemetry/window';
 
@@ -23,7 +23,6 @@ test('query は kind/error/attribution を集計する', () => {
   expect(tools).toHaveLength(16);
   expect(tools.find((tool) => tool.tool === 'link_memories')?.calls).toBe(0);
   expect(tools.find((tool) => tool.tool === 'get_memory')?.result_chars_p95).toBe(20);
-  expect(curatorStatus(rows, new Date('2026-09-05T17:00:00.000Z'))).toMatchObject({ stale: false, lastWriteIso: '2026-09-05T16:01:00.000Z' });
 });
 
 test('dailySeries は zero-count day と write 限定 maintenance を返す', () => {

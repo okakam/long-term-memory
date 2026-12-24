@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { expect, test, vi } from 'vitest';
@@ -26,8 +26,9 @@ function response(value: unknown): Response {
   }), { status: 200, headers: { 'content-type': 'application/json' } });
 }
 
-function fixture(projects: Array<{ project_id: string; settings_version: number }>) {
+function fixture(projects: Array<{ project_id: string; settings_version: number }>, reportStatus = 200) {
   const applyCalls: unknown[] = [];
+  const reports: unknown[] = [];
   const fetcher = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
     const request = JSON.parse(String(init?.body)) as { params: { name: string; arguments: Record<string, unknown> } };
     if (request.params.name === 'maintenance_list_projects') return response(projects);
@@ -38,6 +39,10 @@ function fixture(projects: Array<{ project_id: string; settings_version: number 
     if (request.params.name === 'maintenance_apply') {
       applyCalls.push(request.params.arguments);
       return response({ outcome: 'applied' });
+    }
+    if (request.params.name === 'report_run') {
+      reports.push(request.params.arguments);
+      return reportStatus === 200 ? response({ recorded: true }) : new Response('unavailable', { status: reportStatus });
     }
     return new Response('unexpected tool', { status: 400 });
   });
@@ -55,7 +60,7 @@ function fixture(projects: Array<{ project_id: string; settings_version: number 
     fetchSource: vi.fn(async (): Promise<SourceFetchResult> => ({ status: 'failed', reason_code: 'network_error', checked_at: '2026-10-12T00:00:00.000Z' })),
     propose: vi.fn(async () => [proposal]),
   };
-  return { options, fetcher, applyCalls, proposal };
+  return { options, fetcher, applyCalls, reports, proposal };
 }
 
 test('dry_run_has_no_mutations', async () => {
@@ -102,5 +107,58 @@ test('Claudeのraw stdoutはparse errorにせず、consoleへ流さない', asyn
   } finally {
     consoleSpy.mockRestore();
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Claudeへsnapshotを標準入力で渡し、source URLを除き、結果のproposalを返す', async () => {
+  const { proposal } = fixture([]);
+  const root = mkdtempSync('/tmp/ltm-model-output-');
+  const claude = join(root, 'claude');
+  const result = { type: 'result', subtype: 'success', is_error: false, stop_reason: 'end_turn', result: JSON.stringify([proposal]) };
+  writeFileSync(claude, `#!/bin/sh\ncat > '${root}/stdin'\ncat <<'JSON'\n${JSON.stringify(result)}\nJSON\n`, { mode: 0o700 });
+  const withUrl = { ...page, memories: [{ ...page.memories[0], memory: {
+    ...memory, sources: [{ kind: 'url' as const, url: 'https://private.example.test/doc', captured_at: '2026-09-01T00:00:00.000Z' }],
+  } }] };
+  try {
+    await expect(createClaudeProposer(withUrl, {}, claude)).resolves.toEqual([proposal]);
+    const stdin = readFileSync(join(root, 'stdin'), 'utf8');
+    expect(stdin).toContain(body);
+    expect(stdin).not.toContain('private.example.test');
+    for (const field of ['operation_id', 'expected_hashes', 'reason_code', 'prune_links']) expect(stdin).toContain(`"${field}"`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('実行の成否・試運転か・反映数だけをserverへ報告する', async () => {
+  const succeeded = fixture([{ project_id: 'alpha', settings_version: 3 }]);
+  await runMaintenanceAndReport(succeeded.options, () => undefined);
+  expect(succeeded.reports).toEqual([{ dry_run: false, ok: true, changes: 1 }]);
+
+  const failed = fixture([{ project_id: 'failed-project', settings_version: 3 }]);
+  failed.options.dry_run = true;
+  await runMaintenanceAndReport(failed.options, () => undefined);
+  expect(failed.reports).toEqual([{ dry_run: true, ok: false, changes: 0 }]);
+});
+
+test.each([['1', true], ['0', false]])('wrapperが確かめたコピーの状態(%s)も報告する', async (value, expected) => {
+  vi.stubEnv('LTM_CURATOR_UP_TO_DATE', value);
+  try {
+    const { options, reports } = fixture([]);
+    await runMaintenanceAndReport(options, () => undefined);
+    expect(reports).toEqual([{ dry_run: false, ok: true, changes: 0, up_to_date: expected }]);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test('報告できなくても、実行結果は変えない', async () => {
+  const { options } = fixture([{ project_id: 'alpha', settings_version: 3 }], 503);
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  try {
+    await expect(runMaintenanceAndReport(options, () => undefined)).resolves.toMatchObject({ applied: 1, failed: 0 });
+    expect(errorSpy).toHaveBeenCalledWith('curator run status was not reported');
+  } finally {
+    errorSpy.mockRestore();
   }
 });

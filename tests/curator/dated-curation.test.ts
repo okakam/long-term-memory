@@ -1,6 +1,9 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { expect, test, vi } from 'vitest';
 
-import { runDatedCuration } from '../../scripts/curator/run-dated-curation';
+import { createClaudeCurationProposer, runDatedCuration, runDatedCurationAndReport } from '../../scripts/curator/run-dated-curation';
 import type { CurationPage, CurationWindow } from '../../src/lib/curation/types';
 import type { Memory } from '../../src/lib/memory/types';
 
@@ -154,7 +157,7 @@ test('ignores malformed model proposals without failing the source page', async 
     propose: async () => [{ source_refs: null }],
   });
 
-  expect(summary.failed).toBe(0);
+  expect(summary).toMatchObject({ candidates: 0, rejected: 1, failed: 0 });
   expect(calls.some((call) => call.name === 'curation_apply')).toBe(false);
   expect(calls.find((call) => call.name === 'curation_checkpoint' && call.args.action === 'outcomes')?.args.outcomes)
     .toEqual([{ source_memory_id: 'memory-1', outcome: 'no_op', reason_code: 'not_generalizable' }]);
@@ -212,4 +215,63 @@ test('write run leaves transiently unavailable restore requests pending for retr
   expect(summary.failed).toBe(0);
   expect(calls.some((call) => call.name === 'curation_checkpoint' && call.args.action === 'restore_result')).toBe(false);
   expect(calls.some((call) => call.name === 'curation_snapshot' && call.args.view === 'sources')).toBe(true);
+});
+
+test('Claudeへsource pageと既存の共有記憶を標準入力で渡し、結果の配列を返す', async () => {
+  const root = mkdtempSync('/tmp/ltm-curation-output-');
+  const claude = join(root, 'claude');
+  const result = { type: 'result', subtype: 'success', is_error: false, stop_reason: 'end_turn', result: '[{"draft":1}]' };
+  writeFileSync(claude, `#!/bin/sh\ncat > '${root}/stdin'\ncat <<'JSON'\n${JSON.stringify(result)}\nJSON\n`, { mode: 0o700 });
+  try {
+    await expect(createClaudeCurationProposer(sourcePage([memory(1)], 0, null), [{ memory: memory(2), content_hash: 'b'.repeat(64) }], claude)).resolves.toEqual([{ draft: 1 }]);
+    const stdin = readFileSync(join(root, 'stdin'), 'utf8');
+    expect(stdin).toContain('Memory body 1');
+    expect(stdin).toContain('Memory body 2');
+    expect(stdin).toContain('b'.repeat(64));
+    const schema = JSON.parse(stdin.split('\n').find((line) => line.startsWith('{"$schema"'))!) as { properties: object; required: string[] };
+    expect(schema.required).toEqual(expect.arrayContaining(['confidence', 'source_refs', 'evidence', 'memory', 'reason_code']));
+    // runnerが付ける値なので、modelには求めない。
+    for (const field of ['operation_id', 'run_id', 'page_index']) {
+      expect(schema.properties).not.toHaveProperty(field);
+      expect(schema.required).not.toContain(field);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('既存の共有記憶は、更新の提案に要るcontent hashと一緒にproposerへ渡す', async () => {
+  const { fetcher } = fixture([sourcePage([memory(1)], 0, null)]);
+  const existing = { memory: memory(9), content_hash: 'c'.repeat(64) };
+  const withTarget: typeof fetcher = vi.fn(async (input, init) => {
+    const request = JSON.parse(String(init?.body)) as { params: { arguments: Record<string, unknown> } };
+    if (request.params.arguments.view === 'targets') return response({ ...targetPage('end'), page_index: 0, memories: [existing] });
+    return fetcher(input, init);
+  });
+  const propose = vi.fn(async () => []);
+  await runDatedCuration({
+    client: { baseUrl: 'https://ltm.example.test', bearerToken: 'curator-token', operationMode: 'curation', maintenanceToken: 'maintenance-token', fetcher: withTarget },
+    window, propose,
+  });
+  expect(propose).toHaveBeenCalledWith(expect.anything(), [expect.objectContaining({
+    memory: expect.objectContaining({ id: 'memory-9' }), content_hash: 'c'.repeat(64),
+  })]);
+});
+
+test('共有集約も、summaryを出してから実行の成否をserverへ報告する', async () => {
+  const { fetcher } = fixture([sourcePage([memory(1)], 0, null, { ...window, dry_run: true })]);
+  const reports: unknown[] = [];
+  const reporting: typeof fetcher = vi.fn(async (input, init) => {
+    const request = JSON.parse(String(init?.body)) as { params: { name: string; arguments: unknown } };
+    if (request.params.name !== 'report_run') return fetcher(input, init);
+    reports.push(request.params.arguments);
+    return response({ recorded: true });
+  });
+  const stdout: string[] = [];
+  const summary = await runDatedCurationAndReport({
+    client: { baseUrl: 'https://ltm.example.test', bearerToken: 'curator-token', operationMode: 'curation', maintenanceToken: 'maintenance-token', fetcher: reporting },
+    window: { ...window, dry_run: true }, propose: async () => [],
+  }, (line) => stdout.push(line));
+  expect(stdout).toEqual([JSON.stringify(summary)]);
+  expect(reports).toEqual([{ dry_run: true, ok: true, changes: 0 }]);
 });

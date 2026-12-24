@@ -4,13 +4,24 @@
 
 日次実行はローカルの定期実行(Linuxはsystemd user timer、macOSはlaunchd)で行います。毎日01:00 UTCに`scripts/curator/run-curation.sh`が通常projectの自動棚卸し(`run-maintenance.ts`)を実行してから、curator principalから読めるprojectの共通記憶集約(`run-dated-curation.ts`)を実行します。通常棚卸しが失敗しても共有集約は実行し、全体は失敗で終えます。各stepには専用credentialだけを渡し、通常棚卸しへcurator PATと`LTM_MAINTENANCE_TOKEN`を、共有集約へ`LTM_AUTO_MAINTENANCE_TOKEN`を渡しません。
 
-curatorはGitHub Actionsで実行しません。このrepositoryはpublicで、self-hosted runnerを登録すると外部PRのworkflowがrunner上で任意のcodeを実行できるためです。ローカルではログイン済みの`claude` CLI(サブスクリプション)を使い、Anthropic API keyは使いません。wrapperは`~/.local/state/ltm-curator/run.lock`で定期実行と手動実行の重複を防ぎます。
+curatorはGitHub Actionsで実行しません。このrepositoryはpublicで、self-hosted runnerを登録すると外部PRのworkflowがrunner上で任意のcodeを実行できるためです。ローカルではログイン済みの`claude` CLI(サブスクリプション)を使い、Anthropic API keyは使いません。wrapperは`~/.local/state/ltm-curator/run.lock`で定期実行と手動実行の重複を防ぎます。lockは持ち主のpidを記録し、強制終了や停電で残ったlockは次の実行が引き取ります(pidの記録がないlockは12時間後)。
 
 通常projectの棚卸しはプロジェクト管理画面(`/projects`)でownerが有効化したprojectだけを対象にします。初期値はdisabledです。この画面ではmemory type別review周期とsession archive日数をprojectごとに変更できます。`__shared__`は通常棚卸しの対象外です。
 
-通常棚卸しrunnerは`LTM_AUTO_MAINTENANCE_TOKEN`で専用MCP registryへ接続します。Claudeは読み取り専用のprivate snapshotを確認してproposalだけを返し、trusted Node runnerがschema、memory hash、出典引用を検証してから`maintenance_apply`を呼びます。公開URLを取得する場合はHTTPS、公開IP、最大3回redirect、10秒、展開後1 MiBの制限を適用します。生のmodel出力、本文、URL、tokenはActions logへ書きません。
+通常棚卸しrunnerは`LTM_AUTO_MAINTENANCE_TOKEN`で専用MCP registryへ接続します。Claudeは標準入力で受けたsnapshotを確認してproposalだけを返し、trusted Node runnerがschema、memory hash、出典引用を検証してから`maintenance_apply`を呼びます。公開URLを取得する場合はHTTPS、公開IP、最大3回redirect、10秒、展開後1 MiBの制限を適用します。生のmodel出力、本文、URL、tokenはActions logへ書きません。
 
-共通記憶集約はcurator PATと`LTM_MAINTENANCE_TOKEN`を使用し、通常棚卸し用`LTM_AUTO_MAINTENANCE_TOKEN`は使いません。専用curation registryは4 toolsだけを公開し、PATのUIDとmaintenance tokenをrequestごとに確認します。source projectのactive記憶を作成日時順に25件ずつ全page読み、sessionを含む全typeを候補にします。archivedは除外し、反映時にも現在statusとhashを確認します。Claudeはprivate temporary snapshotからJSON proposalだけを返し、MCP書き込みtoolは使えません。Node runnerがschema、source manifest、引用範囲、hash、capを確認してから反映します。source memoryとproposal memoryの全フィールドを共有前に機密情報filterへ通します。元記憶は変更せず、共通記憶には`source_refs`を残します。共有上限40件に達した候補はID/hashだけを保留領域へ記録し、次の日次実行で再評価します。反映時にsource hashが変わった候補も現在のactive記憶とhashで保留し、次回以降に再評価します。既存記憶を完全削除して枠を作ることはありません。
+### Claudeの隔離と完了判定
+
+両runnerは`scripts/curator/claude-runner.ts`だけを通してClaude CLIを起動します。
+
+- 記憶は標準入力で渡します。道具(`--tools ""`)、MCP server、ユーザー設定・hook(`--setting-sources ""`)、会話の保存を使わないので、記憶に埋め込まれた指示があってもファイルの読み書きやcommand実行はできません。作業directoryは空の一時directoryです。
+- 環境変数は`HOME`・`PATH`・proxyなど起動に要る名前だけを渡し、`LTM_*`や他serviceの認証情報、`ANTHROPIC_API_KEY`は渡しません。
+- modelは`opus`、effortは`high`に固定し、ユーザー設定の変更に左右されないようにします。
+- 出力形式はproposalのJSON Schemaで伝えます。schemaを伝えないと、modelが独自のfieldで返した提案を検証で全て捨てることになります。
+- 終了codeが0で、応答が1件だけ、`subtype=success`、`is_error=false`、`stop_reason=end_turn`、結果がJSON配列のときだけ成功とします。`[]`は「提案なし」、それ以外は失敗です。
+- 5分の時間切れ・出力512 KiB超過・runner停止のときは、Claudeのprocess groupごと止めます(TERMの5秒後にKILL)。正常終了後に残った子processも止めます。
+
+共通記憶集約はcurator PATと`LTM_MAINTENANCE_TOKEN`を使用し、通常棚卸し用`LTM_AUTO_MAINTENANCE_TOKEN`は使いません。専用curation registryは5 tools(`report_run`を含む)だけを公開し、PATのUIDとmaintenance tokenをrequestごとに確認します。source projectのactive記憶を作成日時順に25件ずつ全page読み、sessionを含む全typeを候補にします。archivedは除外し、反映時にも現在statusとhashを確認します。Claudeは標準入力のsnapshotからJSON proposalだけを返し、MCP書き込みtoolは使えません。Node runnerがschema、source manifest、引用範囲、hash、capを確認してから反映します。source memoryとproposal memoryの全フィールドを共有前に機密情報filter(`src/lib/curation/sharing-filter.ts`)へ通します。filterは秘密鍵、主要serviceと`ltm_`のtoken、JWT、`password=`などの代入、URL内の認証情報、メールアドレス、ローカル・内部URL、private IPv4を検出します。既知の形しか検出できないので、機密でないことの保証にはなりません。元記憶は変更せず、共通記憶には`source_refs`を残します。共有上限40件に達した候補はID/hashだけを保留領域へ記録し、次の日次実行で再評価します。反映時にsource hashが変わった候補も現在のactive記憶とhashで保留し、次回以降に再評価します。既存記憶を完全削除して枠を作ることはありません。
 
 日次cursorはprojectごとに`__shared__`配下のFirestore metadataへ保存します。初回はactive記憶の全履歴、以後は前回cursorから固定されたrun開始時刻までを処理します。本文をcursor/manifestへ保存しません。各pageのsource hashに対する全outcomeを記録し、全pageのsnapshotとoutcomeが完了したschedule runだけがcursorを進めます。途中失敗時はそのprojectを未完了のまま残し、次回runで再試行します。
 
@@ -18,11 +29,13 @@ curatorはGitHub Actionsで実行しません。このrepositoryはpublicで、s
 
 ローカルでは`DRY_RUN=1 GITHUB_EVENT_NAME=workflow_dispatch ~/.local/libexec/ltm-curator/run-curation.sh`のように環境変数で上書きして実行します。設定ファイルの値より実行時の`DRY_RUN`が優先されます。`GITHUB_EVENT_NAME`を`schedule`以外にすると手動実行扱いになり、日次cursorを更新しません。手動実行は書き込みを避けるため`DRY_RUN=1`から始めてください。共有集約の期間を指定する場合、UTC `YYYY-MM-DD`の`FROM_DATE`と`TO_DATE`を両方指定します。範囲は`FROM_DATE`当日00:00 UTCを含み、`TO_DATE`当日00:00 UTCを含まない半開区間です。片方だけの指定や存在しない日付、空範囲は拒否します。空欄の場合は初回全履歴（以後は日次cursor）を基準とします。
 
-手動write実行でも日次cursorは変更しません。dry-runはproposal作成までで、MCP write、outcome checkpoint、cursor更新を行いません。スケジュール実行だけが完了したprojectのcursorを進めます。再実行やbackfillは安定したoperation IDと`source_refs`で重複登録を避けます。project単位でsnapshot・Claude・applyに失敗した場合、そのprojectのcursorは進めません。
+手動write実行でも日次cursorは変更しません。dry-runはproposal作成までで、記憶の変更、outcome checkpoint、cursor更新を行いません(下記の実行報告だけは記録します)。スケジュール実行だけが完了したprojectのcursorを進めます。再実行やbackfillは安定したoperation IDと`source_refs`で重複登録を避けます。project単位でsnapshot・Claude・applyに失敗した場合、そのprojectのcursorは進めません。
 
 ## ローカル定期実行
 
 Linuxでは`systemd/ltm-curator.service`と`systemd/ltm-curator.timer`、macOSでは`launchd/com.user.ltm-shared-curator.plist`を使います。`install.sh`が`uname`で選び、`LTM_CURATOR_SCHEDULER=systemd|launchd`で上書きできます。runnerはinstall時のrepository checkoutのcodeを実行するため、mainを追う専用checkoutからinstallし、更新時は`git pull`と`pnpm install --frozen-lockfile`の後にinstall scriptを再実行してください。
+
+`scripts/curator/install.sh --check`は何も変更せずに、installしたコピーとcheckoutの差、checkoutと`origin/main`の差(curatorが使うpathだけ)を調べます。終了codeは0が最新、1が要更新、2が`origin/main`を確認できなかったことを表します。installしたwrapperは実行のたびにこれを呼び、結果をlogと実行報告へ出します。古くても実行は止めません。
 
 ### Linux(systemd user timer)
 
@@ -75,9 +88,33 @@ launchdはmacOSのローカル時刻10:00に実行します。変更後にrunner
 
 履歴APIはevent、revision hash、operation ID、memory ID、理由コードだけを返します。本文、source URL、GCS object keyはブラウザへ返しません。自動棚卸しと共通集約は完全削除を行いません。利用者による手動の完全削除は従来どおりです。
 
+## 稼働状況の確認
+
+各runnerは実行の終わりに専用registryの`report_run`を呼び、成否・試運転か・反映数と、コピーが最新かだけを利用履歴へ記録します。project名、記憶本文、失敗の詳細は送りません。報告できなくても実行結果は変わりません。
+
+Dashboard(`/dashboard`)の「アラート」R6に、通常棚卸しと共有集約の状態を別々に表示します。最終実行・最終成功は、選択した期間とその前の同じ長さの期間から探します。利用件数には含めません。
+
+| 表示 | 意味 |
+|---|---|
+| 正常 | 最後の実行が書き込みありで成功した。変更が0件でも正常です |
+| 試運転中 | 最後の実行が`DRY_RUN=1`で成功した。記憶は変更されていません |
+| 最後の実行が失敗 | runnerが失敗を報告した。ローカルのlogを確認します |
+| 2日以上実行の報告がありません | timerの停止、PATHや認証の問題などでrunnerが最後まで動いていません |
+| 実行の報告がありません | 期間内に一度も報告がない |
+
+コピーが古いときは「R6 棚卸し用コピー: 古いため更新が必要」も表示します。専用checkoutで次を実行してください。
+
+```bash
+git pull --ff-only
+pnpm install --frozen-lockfile
+CLAUDE_BIN="$(command -v claude)" scripts/curator/install.sh
+scripts/curator/install.sh --check
+```
+
 ## 失敗の確認
 
 - 通常棚卸しのsummaryはproject数、適用数、skip数、失敗数だけを出します。`failed`が1以上なら通常棚卸しを失敗扱いにし、共有集約は続行します。
+- 共有集約のsummaryの`candidates`は検証を通った提案、`rejected`は形式・引用・hashの検証で捨てた提案の数です。`candidates`が0で`rejected`が多い状態が続く場合は、modelの出力形式を疑います。
 - 共有集約が失敗した場合、日次cursorは未完了projectで進みません。次回の定期実行で再試行します。
 - 共有restore requestの読み取り・revision確認・適用で一時障害が起きた場合はrequestをpendingのまま保ち、runnerは結果checkpointを送らず次のwrite実行で再試行します。hash/revision競合など安全に再試行できない状態はrequestをfailedとしてプロジェクト管理画面へ表示します。
 - URL取得の失敗・曖昧な根拠・矛盾は候補を変更せず、再確認予定にします。
@@ -87,7 +124,7 @@ launchdはmacOSのローカル時刻10:00に実行します。変更後にrunner
 ## ローカル受入
 
 ```bash
-pnpm exec vitest run tests/curator/maintenance-runner.test.ts tests/curator/dated-curation.test.ts tests/deploy/memory-maintenance.test.ts tests/deploy/dated-curation.test.ts tests/curator/curator-skill.test.ts
+pnpm exec vitest run tests/curator/claude-runner.test.ts tests/curator/run-curation-wrapper.test.ts tests/curator/install-check.test.ts tests/curator/maintenance-runner.test.ts tests/curator/dated-curation.test.ts tests/deploy/memory-maintenance.test.ts tests/deploy/dated-curation.test.ts tests/curator/curator-skill.test.ts
 pnpm test
 pnpm lint
 pnpm exec tsc --noEmit

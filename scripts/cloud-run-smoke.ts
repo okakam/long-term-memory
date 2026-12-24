@@ -6,7 +6,7 @@ const EXPECTED_TOOLS = [
   'remember_user_fact', 'remember_reference', 'remember_session_summary', 'remember_feedback', 'remember_project_fact',
   'update_memory', 'forget_memory', 'link_memories', 'list_projects', 'reindex', 'setup_client_environment',
 ];
-const EXPECTED_MAINTENANCE_TOOLS = ['maintenance_list_projects', 'maintenance_snapshot', 'maintenance_apply'];
+const EXPECTED_MAINTENANCE_TOOLS = ['maintenance_list_projects', 'maintenance_snapshot', 'maintenance_apply', 'report_run'];
 
 interface JsonRpcResponse {
   result?: { content?: Array<{ type?: string; text?: string }>; tools?: Array<{ name?: string }>; isError?: boolean };
