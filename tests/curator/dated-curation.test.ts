@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { expect, test, vi } from 'vitest';
 
-import { createClaudeCurationProposer, runDatedCuration } from '../../scripts/curator/run-dated-curation';
+import { createClaudeCurationProposer, runDatedCuration, runDatedCurationAndReport } from '../../scripts/curator/run-dated-curation';
 import type { CurationPage, CurationWindow } from '../../src/lib/curation/types';
 import type { Memory } from '../../src/lib/memory/types';
 
@@ -256,4 +256,22 @@ test('既存の共有記憶は、更新の提案に要るcontent hashと一緒�
   expect(propose).toHaveBeenCalledWith(expect.anything(), [expect.objectContaining({
     memory: expect.objectContaining({ id: 'memory-9' }), content_hash: 'c'.repeat(64),
   })]);
+});
+
+test('共有集約も、summaryを出してから実行の成否をserverへ報告する', async () => {
+  const { fetcher } = fixture([sourcePage([memory(1)], 0, null, { ...window, dry_run: true })]);
+  const reports: unknown[] = [];
+  const reporting: typeof fetcher = vi.fn(async (input, init) => {
+    const request = JSON.parse(String(init?.body)) as { params: { name: string; arguments: unknown } };
+    if (request.params.name !== 'report_run') return fetcher(input, init);
+    reports.push(request.params.arguments);
+    return response({ recorded: true });
+  });
+  const stdout: string[] = [];
+  const summary = await runDatedCurationAndReport({
+    client: { baseUrl: 'https://ltm.example.test', bearerToken: 'curator-token', operationMode: 'curation', maintenanceToken: 'maintenance-token', fetcher: reporting },
+    window: { ...window, dry_run: true }, propose: async () => [],
+  }, (line) => stdout.push(line));
+  expect(stdout).toEqual([JSON.stringify(summary)]);
+  expect(reports).toEqual([{ dry_run: true, ok: true, changes: 0 }]);
 });

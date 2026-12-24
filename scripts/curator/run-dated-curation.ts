@@ -11,6 +11,7 @@ import { parseCurationWindow } from '@/lib/curation/window';
 
 import { runClaudeForJsonArray } from './claude-runner';
 import { callMcpTool, McpClientError, type McpClientOptions } from './mcp-client';
+import { reportRun } from './report-run';
 
 type CurationDraft = Omit<SharedProposal, 'operation_id' | 'run_id' | 'page_index'>;
 
@@ -287,6 +288,18 @@ export async function runDatedCuration(options: CurationRunnerOptions): Promise<
   return summary;
 }
 
+export async function runDatedCurationAndReport(
+  options: CurationRunnerOptions,
+  writeStdout: (line: string) => void = (line) => console.log(line),
+): Promise<CurationRunSummary> {
+  const summary = await runDatedCuration(options);
+  writeStdout(JSON.stringify(summary));
+  await reportRun(options.client, {
+    dry_run: options.window.dry_run, ok: summary.failed === 0, changes: summary.created + summary.updated,
+  });
+  return summary;
+}
+
 function required(name: string): string {
   const value = process.env[name];
   if (!value) throw new Error('dated curation runner configuration is incomplete');
@@ -345,8 +358,7 @@ async function main(): Promise<void> {
     maintenanceToken: required('LTM_MAINTENANCE_TOKEN'),
     operationMode: 'curation',
   };
-  const summary = await runDatedCuration({ client, window, propose: createClaudeCurationProposer });
-  console.log(JSON.stringify(summary));
+  const summary = await runDatedCurationAndReport({ client, window, propose: createClaudeCurationProposer });
   if (summary.failed > 0) process.exitCode = 1;
 }
 

@@ -7,6 +7,7 @@ import type { SharedProposal } from '@/lib/curation/types';
 
 import type { ToolContext } from '../context';
 import { CurationApplyInput, CurationCheckpointInput, CurationSnapshotInput } from '../curation-schemas';
+import { registerReportRunTool } from './report-run';
 import { json } from './util';
 
 function toolError(message: string) {
@@ -101,4 +102,6 @@ export function registerCurationTools(server: McpServer, ctx: ToolContext): void
       return toolError('curation checkpoint could not be recorded');
     }
   });
+
+  registerReportRunTool(server, ctx, 'curation');
 }

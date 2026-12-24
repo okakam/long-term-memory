@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 export type MaintenanceToolName = 'maintenance_list_projects' | 'maintenance_snapshot' | 'maintenance_apply';
 export type CurationToolName = 'list_projects' | 'curation_snapshot' | 'curation_apply' | 'curation_checkpoint';
-export type McpToolName = MaintenanceToolName | CurationToolName;
+export type McpToolName = MaintenanceToolName | CurationToolName | 'report_run';
 
 export interface McpClientOptions {
   baseUrl: string;

@@ -5,7 +5,8 @@ import { authRequired } from '@/lib/auth/config';
 import { requireWebPrincipal } from '@/lib/auth/web-principal';
 import { getAuthStore } from '@/lib/auth/store';
 import { formatJst } from '@/lib/datetime';
-import { curatorStatus, dailySeries, errorBreakdown, perProject, perTool, summarize, visibleRows } from '@/lib/telemetry/query';
+import { curatorRunStatuses, isCuratorRunRow } from '@/lib/telemetry/curator-runs';
+import { dailySeries, errorBreakdown, perProject, perTool, summarize, visibleRows } from '@/lib/telemetry/query';
 import { getTelemetryStore, type TelemetryRow } from '@/lib/telemetry/store';
 import { resolveTelemetryWindow } from '@/lib/telemetry/window';
 
@@ -74,7 +75,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
     telemetryUnavailable = true;
     console.error(`telemetry read failed: ${error instanceof Error ? error.message.slice(0, 200) : 'unknown'}`);
   }
-  const allVisibleRows = visibleRows(storedRows, {
+  const allVisibleRows = visibleRows(storedRows.filter((row) => !isCuratorRunRow(row)), {
     projectIds,
     userId: authRequired() ? principal.userId : undefined,
     selectedProject: requestedProject,
@@ -87,7 +88,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
   const tools = perTool(currentRows);
   const projects = perProject(currentRows);
   const errors = errorBreakdown(currentRows);
-  const curator = curatorStatus(allVisibleRows);
+  // project名を含まない集計なので、project絞り込みに関係なく全員に同じ状態を表示する。
+  const curatorRuns = telemetryUnavailable ? null : curatorRunStatuses(storedRows);
   const projectFacts = tools.find((tool) => tool.tool === 'remember_project_fact')?.calls ?? 0;
   const sessionSummaries = tools.find((tool) => tool.tool === 'remember_session_summary')?.calls ?? 0;
 
@@ -103,7 +105,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
     tools={tools}
     projects={projects}
     errors={errors}
-    curator={curator}
+    curatorRuns={curatorRuns}
     projectFacts={projectFacts}
     sessionSummaries={sessionSummaries}
     displayDay={displayDay}
