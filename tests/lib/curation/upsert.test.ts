@@ -132,6 +132,18 @@ test('candidate secrets and identifiers are skipped before shared storage', asyn
   expect(service.listProjects().find((project) => project.id === '__shared__')?.count ?? 0).toBe(0);
 });
 
+test('a token at the start of a line is skipped before shared storage', async () => {
+  const { service } = fixture();
+  const source = service.save('alpha', {
+    name: 'token-note', description: 'Token note', type: 'reference',
+    body: `Use this value:\n${['gh', 'p_', 'aB3dE5gH7j'.repeat(4)].join('')}`,
+  });
+  const candidate = await proposalFor(service, source.name);
+  const curation = new CurationService(service, () => new Date(Date.now() + 60_000).toISOString());
+  await expect(curation.applyProposal(candidate)).resolves.toMatchObject({ outcome: 'no_op' });
+  expect(service.listProjects().find((project) => project.id === '__shared__')?.count ?? 0).toBe(0);
+});
+
 test('source structured fields are checked before shared storage', async () => {
   const { service } = fixture();
   const source = service.save('alpha', {

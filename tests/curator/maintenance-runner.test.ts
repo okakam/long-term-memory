@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { expect, test, vi } from 'vitest';
@@ -101,6 +101,26 @@ test('Claudeのraw stdoutはparse errorにせず、consoleへ流さない', asyn
     expect(consoleSpy.mock.calls.flat().join('\n')).not.toContain(secretFixture);
   } finally {
     consoleSpy.mockRestore();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Claudeへsnapshotを標準入力で渡し、source URLを除き、結果のproposalを返す', async () => {
+  const { proposal } = fixture([]);
+  const root = mkdtempSync('/tmp/ltm-model-output-');
+  const claude = join(root, 'claude');
+  const result = { type: 'result', subtype: 'success', is_error: false, stop_reason: 'end_turn', result: JSON.stringify([proposal]) };
+  writeFileSync(claude, `#!/bin/sh\ncat > '${root}/stdin'\ncat <<'JSON'\n${JSON.stringify(result)}\nJSON\n`, { mode: 0o700 });
+  const withUrl = { ...page, memories: [{ ...page.memories[0], memory: {
+    ...memory, sources: [{ kind: 'url' as const, url: 'https://private.example.test/doc', captured_at: '2026-09-01T00:00:00.000Z' }],
+  } }] };
+  try {
+    await expect(createClaudeProposer(withUrl, {}, claude)).resolves.toEqual([proposal]);
+    const stdin = readFileSync(join(root, 'stdin'), 'utf8');
+    expect(stdin).toContain(body);
+    expect(stdin).not.toContain('private.example.test');
+    for (const field of ['operation_id', 'expected_hashes', 'reason_code', 'prune_links']) expect(stdin).toContain(`"${field}"`);
+  } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });
