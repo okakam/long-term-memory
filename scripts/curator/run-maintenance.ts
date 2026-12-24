@@ -1,5 +1,7 @@
 import { pathToFileURL } from 'node:url';
 
+import { z } from 'zod';
+
 import { MaintenanceProposalSchema, type MaintenanceProposal } from '@/lib/maintenance/proposal';
 import type { MaintenancePage } from '@/lib/maintenance/store';
 import { fetchPublicSource, type SourceFetchResult } from '@/lib/maintenance/source-fetcher';
@@ -195,7 +197,7 @@ export async function createClaudeProposer(
   command?: string,
 ): Promise<MaintenanceProposal[]> {
   try {
-    const proposed = await runClaudeForJsonArray({ prompt: PROPOSAL_PROMPT, input: modelPage(page, sourceResults), command });
+    const proposed = await runClaudeForJsonArray({ prompt: PROPOSAL_PROMPT, input: modelPage(page, sourceResults), itemSchema: z.toJSONSchema(MaintenanceProposalSchema), command });
     return proposed.map((item) => MaintenanceProposalSchema.parse(item));
   } catch {
     throw new Error('proposal unavailable');

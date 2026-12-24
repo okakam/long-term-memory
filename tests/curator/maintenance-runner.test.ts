@@ -119,6 +119,7 @@ test('Claudeへsnapshotを標準入力で渡し、source URLを除き、結果�
     const stdin = readFileSync(join(root, 'stdin'), 'utf8');
     expect(stdin).toContain(body);
     expect(stdin).not.toContain('private.example.test');
+    for (const field of ['operation_id', 'expected_hashes', 'reason_code', 'prune_links']) expect(stdin).toContain(`"${field}"`);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

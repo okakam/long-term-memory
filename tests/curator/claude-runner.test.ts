@@ -48,6 +48,14 @@ test('指示と入力データを標準入力で渡し、引数とファイル�
   expect(existsSync(recorded('cwd').trim())).toBe(false);
 });
 
+test('配列の要素が従うJSON Schemaを、入力より前に伝える', async () => {
+  const itemSchema = { type: 'object', required: ['evidence'] };
+  await runClaudeForJsonArray({ prompt: 'p', input: { data: 1 }, itemSchema, command: printing(success) });
+  const stdin = recorded('stdin');
+  expect(stdin).toContain(JSON.stringify(itemSchema));
+  expect(stdin.indexOf(JSON.stringify(itemSchema))).toBeLessThan(stdin.indexOf('{"data":1}'));
+});
+
 test('道具・設定・MCP・会話の保存を使わず、modelを固定して起動する', async () => {
   await runClaudeForJsonArray({ prompt: 'p', input: {}, command: printing(success) });
   const args = recorded('args').split('\0');

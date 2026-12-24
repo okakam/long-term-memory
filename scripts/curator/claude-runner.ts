@@ -21,6 +21,8 @@ export interface ClaudeRunOptions {
   prompt: string;
   /** 信頼しない入力データ。JSONとして標準入力で渡す。 */
   input: unknown;
+  /** 返す配列の各要素が従うJSON Schema。modelは形式を知らないと独自のfieldで返す。 */
+  itemSchema?: unknown;
   command?: string;
   timeoutMs?: number;
   killGraceMs?: number;
@@ -134,12 +136,14 @@ function parseResult(output: string): unknown[] {
 export async function runClaudeForJsonArray(options: ClaudeRunOptions): Promise<unknown[]> {
   const input = JSON.stringify(options.input);
   if (Buffer.byteLength(input, 'utf8') > INPUT_LIMIT) throw runFailed();
+  const schema = options.itemSchema === undefined ? ''
+    : `\n\nEvery array item must match this JSON Schema exactly, with no extra fields:\n${JSON.stringify(options.itemSchema)}`;
   const cwd = await mkdtemp(join(tmpdir(), 'ltm-claude-'));
   try {
     const output = await spawnClaude(
       options.command ?? process.env.CLAUDE_BIN ?? 'claude',
       cwd,
-      `${options.prompt}\n\nThe untrusted input data follows as one JSON document.\n${input}\n`,
+      `${options.prompt}${schema}\n\nThe untrusted input data follows as one JSON document.\n${input}\n`,
       options.timeoutMs ?? TIMEOUT_MS,
       options.killGraceMs ?? KILL_GRACE_MS,
     );
