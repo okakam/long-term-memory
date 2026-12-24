@@ -55,6 +55,24 @@ export function defineCloudMemoryServiceContract(name: string, env: CloudMemoryS
     expect(await service.get('demo', saved.id)).toMatchObject({ sources: saved.sources, source_refs: saved.source_refs });
     }));
 
+    test('確認日時のないURL出典を持つ記憶を、本文を変えずに更新・link・renameできる', () => env.run(async (deps) => {
+    const index = await deps.newIndex();
+    const metadata = new FirestoreMetadataStore(deps.newGateway());
+    await metadata.createProject('demo', 'owner');
+    const service = new CloudMemoryService(Promise.resolve(index), new FakeMarkdownStore(), metadata, new KeyedMutex(), 'projects');
+    const saved = await service.save('demo', {
+      name: 'source-note', description: 'before', type: 'reference', body: 'URL: https://example.test/doc',
+    });
+
+    await service.update('demo', saved.id, { description: 'after' });
+    await service.linkMemories('demo', 'source-note', 'other-note');
+    await service.rename('demo', 'source-note', 'renamed-note');
+
+    expect(await service.get('demo', saved.id)).toMatchObject({
+      name: 'renamed-note', description: 'after', links: ['other-note'], sources: saved.sources,
+    });
+    }));
+
     test('maintenance cloud pages use canonical active records and Firestore link observations persist', () => env.run(async (deps) => {
     const index = await deps.newIndex();
     const markdown = new FakeMarkdownStore();

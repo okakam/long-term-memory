@@ -89,7 +89,8 @@ export function parseMemoryString(text: string): Memory {
       const normalized = {
         ...source,
         captured_at: isoString(source.captured_at),
-        last_checked_at: isoString(source.last_checked_at),
+        // 未確認の出典にundefinedのkeyを付けない(YAMLはundefinedを書き出せず、次の保存が失敗する)。
+        ...(source.last_checked_at === undefined ? {} : { last_checked_at: isoString(source.last_checked_at) }),
       };
       const result = MemorySourceSchema.safeParse(normalized);
       return result.success ? [result.data] : [];

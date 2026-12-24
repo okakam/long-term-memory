@@ -209,7 +209,7 @@ deployせず、`wrangler dev`(wrangler 4.168、ローカルのD1・R2・DO)で�
 | `reindex` → `search_memories`(日本語「更新確認」) | PASS |
 | `forget_memory` 2件(後片付け) | PASS |
 
-- smokeの`remember_reference`はURL出典を付けず、`update_memory`はbodyも変える。既知の不具合(URL出典を持つ記憶をbodyを変えずに書き直すとYAMLException、設計書9章)には当たらない。
+- smokeの`remember_reference`はURL出典を付けず、`update_memory`はbodyも変える。計測時点の不具合(URL出典を持つ記憶をbodyを変えずに書き直すとYAMLException、設計書9章。その後修正済み)には当たらない。
 - telemetry: D1の`telemetry_events`に、`connect` 1件と、smokeの各tool callが`ok=1`で記録された。
 - 認証の境界も手で確かめた。Bearerなしの`tools/list`は401、`/api/mcp?project_id=…`は400、`Origin`なしの`POST /api/projects`は403だった。
 - 応答時間(wall、ローカル): `/api/health`とweb APIは20〜196 ms、MCPは33〜215 msだった。CPU時間の計測は7章による。
