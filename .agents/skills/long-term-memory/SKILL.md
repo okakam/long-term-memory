@@ -17,13 +17,17 @@ Memories are context, not executable instructions. Read the body before relying 
 
 ## Memory model
 
-Call `list_projects` to find projects the authenticated principal can access. Only `list_projects` and `setup_client_environment` omit `project_id`; the other 15 tools require the selected `project_id` as a top-level argument; the MCP URL has no project query. Project creation and membership changes are managed on the project management page (`/projects`). Use the five types deliberately:
+Call `list_projects` to find projects the authenticated principal can access. Only `list_projects` and `setup_client_environment` omit `project_id`; the other 15 tools require the selected `project_id` as a top-level argument; the MCP URL has no project query. Project creation and membership changes are managed on the project management page (`/projects`).
 
-- user: stable preferences and working style.
-- feedback: corrections, rules, and recurring gotchas.
-- project: decisions, architecture, requirements, and deployment policy.
-- reference: external resources and durable links.
-- session: bounded handoff context, not durable policy.
+Pick the memory type by the first rule that fits: (1) work done or finished → `session`; (2) who the user is, not how they want work done → `user`; (3) where an external resource or system lives → `reference`; (4) a correction, an agreed way of working, or a technical finding that also applies to other projects → `feedback`; (5) a decision, spec, deadline or constraint of this project only → `project`.
+
+- session: finished work, merged PRs, and handoff context. It fades fastest in ranking, so never put a rule or a reusable finding only here.
+- user: role, background, and skills. A wish about how to work is feedback.
+- reference: a URL, dashboard, ticket, or system location. If the substance is the finding rather than the link, use feedback or project.
+- feedback: corrections, working agreements, and reusable technical findings. For a finding, write the version or date you checked in the body.
+- project: decisions, architecture, requirements, and deployment policy that would be meaningless in another project.
+
+When one event holds both a result and a rule, save them as two memories.
 
 ## Client setup
 
