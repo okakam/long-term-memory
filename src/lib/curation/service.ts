@@ -5,6 +5,7 @@ import type { MemoryServicePort } from '@/lib/memory/port';
 import type { Memory, SourceRef } from '@/lib/memory/types';
 import { SHARED_PROJECT_ID, assertProjectId } from '@/lib/slug';
 import { decodeSourceAfter, encodeSourceAfter, readCurationPageToken, signCurationPageToken } from './cursor';
+import { isSafeToShare } from './sharing-filter';
 import type { CurationApplyResult, CurationOutcome, CurationPage, CurationWindow, SharedProposal } from './types';
 import type { CurationWindowInput } from './window';
 import { parseCurationWindow } from './window';
@@ -43,13 +44,6 @@ function pageHash(memories: CurationPage['memories']): string {
 
 function normalizedBody(value: string): string {
   return value.normalize('NFKC').replace(/\s+/gu, ' ').trim().toLocaleLowerCase('und');
-}
-
-function safeToShare(value: string): boolean {
-  return !/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i.test(value)
-    && !/\b(?:sk-[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16})\b/.test(value)
-    && !/\b(?:password|passwd|api[_ -]?key|access[_ -]?token|refresh[_ -]?token)\s*[:=]\s*\S+/i.test(value)
-    && !/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i.test(value);
 }
 
 function unique<T>(values: T[], key: (value: T) => string): T[] {
@@ -341,9 +335,7 @@ export class CurationService {
     }
     if (proposal.source_refs.some((ref) => !citations.has(ref.memory_id))) return conflict();
 
-    const sourceText = JSON.stringify([...sourceById.values()]);
-    const candidateText = JSON.stringify(proposal.memory);
-    if (!safeToShare(sourceText) || !safeToShare(candidateText)) {
+    if (!isSafeToShare([...sourceById.values()]) || !isSafeToShare(proposal.memory)) {
       for (const ref of proposal.source_refs) await this.source.curationStore.deleteDeferred(ref.project_id, ref.memory_id);
       return { outcome: 'no_op', operation_id: operationId };
     }
