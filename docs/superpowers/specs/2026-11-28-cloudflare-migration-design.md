@@ -306,7 +306,7 @@ Cloud Runの挙動は変えていない。Workerだけが次のように振る�
 - CF-11(Phase 3): Static AssetsのSPAの応答にsecurity header・CSPを付けるため、`_headers`(又は同等)を用意する。
 - CF-12(Phase 5): データ取り込みの順序。R2へ本文をuploadしてからDOへmetadataを取り込むまでに24時間を超えると、D1に登録済み・DO初期化済みのprojectでは本文が孤立objectとしてCronに消される。取り込み中はCronを止めるか、D1とDOを先に揃えてからR2を入れる。また、Cronの`referencedContentKeys`呼び出しは、一度も使われていないprojectのDOにも空のstorageを作る。
 - T7-M4(Phase 4のdeploy gate): 上記のとおり`AUTH_REQUIRED`が`1`でないWorkerは、`/api/mcp`(`MCP_OAUTH_ENABLED=0`のとき)と`PUT`・`DELETE /api/memories/:id`(OAuthの設定によらない)を認証なしで開く。誤った値で本番・stagingへdeployしないよう、`AUTH_REQUIRED !== '1'`のときはloopbackのhost(`localhost`・`127.0.0.1`)以外へのrequestをWorkerが処理前に拒否するか、deploy CIで`wrangler.jsonc`とEnvironmentの`AUTH_REQUIRED`が`1`であることを検査する。どちらかが入るまで公開環境へdeployしない。
-- 既存の不具合(USER-NOTE-1、Cloud Runにもある): `last_checked_at`のないURL出典を持つ記憶を、bodyを変えずに書き直す(`update_memory`、棚卸しのarchive等)とYAMLExceptionになる。移行とは別のbugfixで直す。
+- 既存の不具合(USER-NOTE-1、Cloud Runにもある): `last_checked_at`のないURL出典を持つ記憶を、bodyを変えずに書き直す(`update_memory`、棚卸しのarchive等)とYAMLExceptionになっていた。`parseMemoryString`が未確認の出典に`last_checked_at: undefined`を付けていたのが原因で、keyを付けないように直した(`bugfix/url-source-yaml-undefined`)。
 
 ### builderに任せること
 

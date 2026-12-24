@@ -178,12 +178,8 @@ async function archivedMemory(session: string) {
     expected_settings_version: version,
     action: {
       type: 'review', memory_id: saved.id, review_state: 'confirmed', next_review_at: '2027-06-01T00:00:00.000Z',
-      // last_checked_at無しのurl sourceは、次の書き込みでYAMLExceptionになる既知の不具合がある(別のbugfixで直す)。
-      // 自動棚卸しのreviewと同じく確認日時とhashを付ける。
-      sources: [{
-        kind: 'url', url: SOURCE_URL, captured_at: '2026-12-01T00:00:00.000Z',
-        last_checked_at: '2026-12-09T00:00:00.000Z', content_hash: 'a'.repeat(64),
-      }],
+      // 確認日時のない出典でも、続くarchiveで書き直せることを兼ねて確かめる。
+      sources: [{ kind: 'url', url: SOURCE_URL, captured_at: '2026-12-01T00:00:00.000Z' }],
     },
     reason_code: 'confirmed', now: '2026-12-10T00:00:00.000Z',
   });

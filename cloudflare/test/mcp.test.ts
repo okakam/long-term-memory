@@ -160,13 +160,11 @@ describe('POST /api/mcp', () => {
       return result.text;
     };
 
-    // URL付き(sources.kind=url)の記憶は、bodyを変えないupdateが既存のfrontmatter処理(last_checked_at: undefined)で
-    // 失敗する(Cloud Runも同じ。Task 5 reportで報告)。ここではMCP経路の確認に絞り、URLを付けない。
     expect(await step('remember_reference', {
-      name: 'deploy-guide', description: 'デプロイ手順', body: '長期記憶サービスの本番デプロイ',
+      name: 'deploy-guide', description: 'デプロイ手順', body: '長期記憶サービスの本番デプロイ', url: 'https://example.test/deploy',
     })).toMatch(/^saved reference memory deploy-guide \(/);
     const saved = JSON.parse(await step('get_memory', { id_or_name: 'deploy-guide', include_shared: false }));
-    expect(saved).toMatchObject({ name: 'deploy-guide', type: 'reference', scope: 'project', body: '長期記憶サービスの本番デプロイ' });
+    expect(saved).toMatchObject({ name: 'deploy-guide', type: 'reference', scope: 'project', body: '長期記憶サービスの本番デプロイ\n\nURL: https://example.test/deploy' });
     expect(await step('update_memory', { id_or_name: 'deploy-guide', patch: { description: '更新したデプロイ手順' } }))
       .toMatch(/^updated deploy-guide \(/);
     expect(await step('link_memories', { src: 'deploy-guide', dst: 'release-notes' })).toBe('linked deploy-guide -> release-notes');
