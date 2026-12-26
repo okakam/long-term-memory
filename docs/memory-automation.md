@@ -113,7 +113,11 @@ scripts/curator/install.sh --check
 
 ## 失敗の確認
 
-- 通常棚卸しのsummaryはproject数、適用数、skip数、失敗数だけを出します。`failed`が1以上なら通常棚卸しを失敗扱いにし、共有集約は続行します。
+- 通常棚卸しのsummaryはproject数、適用数、skip数、`rejected`(形式・引用・hashの検証で捨てた提案の数)、失敗数だけを出します。検証に合わない提案はその1件だけを捨て、同じprojectの他の提案は処理を続けます。`failed`が1以上なら通常棚卸しを失敗扱いにし、共有集約は続行します。
+- 通常棚卸しでprojectの処理が失敗すると、stderrのlog(Linuxは`~/.local/state/ltm-curator/systemd.err.log`)へ`maintenance failed: project="…" stage=… reason=…`を1行ずつ出します。決まったcodeだけを出し、記憶本文、URL、modelの出力、例外の内容は出しません。`stage`は`list_projects`・`snapshot`・`sources`・`proposal`・`apply`です。
+  - MCP: `request_failed`(通信・応答の異常)、`tool_rejected`(serverが拒否)、`invalid_response`(応答の形が違う)、`settings_changed`(実行中に棚卸し設定が変わった)
+  - Claude CLI: `input_too_large`、`output_too_large`、`spawn_failed`、`timeout`、`exit_nonzero`、`response_invalid`、`response_error`、`response_incomplete`(途中で切れた、または拒否)、`result_not_json`、`result_not_array`
+  - `unexpected`: 上記以外。runnerの不具合を疑います
 - 共有集約のsummaryの`candidates`は検証を通った提案、`rejected`は形式・引用・hashの検証で捨てた提案の数です。`candidates`が0で`rejected`が多い状態が続く場合は、modelの出力形式を疑います。
 - 共有集約が失敗した場合、日次cursorは未完了projectで進みません。次回の定期実行で再試行します。
 - 共有restore requestの読み取り・revision確認・適用で一時障害が起きた場合はrequestをpendingのまま保ち、runnerは結果checkpointを送らず次のwrite実行で再試行します。hash/revision競合など安全に再試行できない状態はrequestをfailedとしてプロジェクト管理画面へ表示します。
