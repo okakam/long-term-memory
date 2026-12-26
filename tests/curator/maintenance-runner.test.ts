@@ -177,6 +177,10 @@ test('Claudeへsnapshotを標準入力で渡し、source URLを除き、結果�
     expect(stdin).toContain(body);
     expect(stdin).not.toContain('private.example.test');
     expect(stdin).toContain('expected_hashes must contain exactly the memories the action changes');
+    expect(stdin).not.toContain('Put any other memory you rely on only in evidence');
+    for (const rule of ['archive superseded:', 'archive completed:', 'archive session_aged:', 'archive expired:', 'patch:', 'merge:', 'review:', 'prune_links:']) {
+      expect(stdin).toContain(`\n- ${rule}`);
+    }
     for (const field of ['operation_id', 'expected_hashes', 'reason_code', 'prune_links']) expect(stdin).toContain(`"${field}"`);
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -227,4 +231,40 @@ test('報告できなくても、実行結果は変えない', async () => {
   } finally {
     errorSpy.mockRestore();
   }
+});
+
+test('置き換え先の記憶をsnapshotから求めてClaudeへ渡す', async () => {
+  const root = mkdtempSync('/tmp/ltm-model-superseded-');
+  const claude = join(root, 'claude');
+  const result = { type: 'result', subtype: 'success', is_error: false, stop_reason: 'end_turn', result: '[]' };
+  writeFileSync(claude, `#!/bin/sh\ncat > '${root}/stdin'\ncat <<'JSON'\n${JSON.stringify(result)}\nJSON\n`, { mode: 0o700 });
+  const newer = { ...memory, id: 'memory-2', name: 'newer-note', supersedes: ['review-note'] };
+  try {
+    await createClaudeProposer({ ...page, memories: [...page.memories, { ...page.memories[0]!, memory: newer }] }, {}, claude);
+    const stdin = readFileSync(join(root, 'stdin'), 'utf8');
+    expect(stdin).toContain('"superseded_by":["memory-2"]');
+    expect(stdin).toContain('"superseded_by":[]');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('置き換えによるアーカイブを先に、古い記憶から順に反映する', async () => {
+  const { options, applyCalls, proposal, fetcher } = fixture([{ project_id: 'alpha', settings_version: 3 }]);
+  const item = (id: string, created_at: string) => ({
+    memory: { ...memory, id, name: id, created_at }, content_hash: 'a'.repeat(64), due: true, missing_links: [],
+  });
+  const chain = { ...page, memories: [item('memory-1', '2026-09-01T00:00:00.000Z'), item('old', '2026-09-02T00:00:00.000Z'), item('middle', '2026-09-03T00:00:00.000Z'), item('latest', '2026-09-04T00:00:00.000Z')] };
+  const inner = fetcher.getMockImplementation()!;
+  fetcher.mockImplementation(async (input, init) => (JSON.parse(String(init?.body)) as { params: { name: string } }).params.name === 'maintenance_snapshot'
+    ? response(chain) : inner(input, init));
+  const archive = (id: string, replacement: string): MaintenanceProposal => ({
+    operation_id: `archive-${id}`, settings_version: 3, expected_hashes: { [id]: 'a'.repeat(64) },
+    action: { type: 'archive', memory_id: id, archive_reason: 'superseded' }, reason_code: 'superseded',
+    evidence: [id, replacement].map((memory_id) => ({ memory_id, content_hash: 'a'.repeat(64), start: 0, end: 4 })),
+  });
+  options.propose = vi.fn(async () => [proposal, archive('middle', 'latest'), archive('old', 'middle')]);
+  await expect(runMaintenance(options)).resolves.toMatchObject({ applied: 3, rejected: 0 });
+  expect(applyCalls.map((call) => (call as { proposal: MaintenanceProposal }).proposal.operation_id))
+    .toEqual(['archive-old', 'archive-middle', 'review-memory-1']);
 });

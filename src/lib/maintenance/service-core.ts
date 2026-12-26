@@ -240,20 +240,44 @@ function mergeableTriples(left: Memory, right: Memory): boolean {
   return true;
 }
 
-function archiveEvidenceIsClear(reason: string, evidence: EvidenceText[], now: string): boolean {
-  const text = evidence.map((item) => item.quote).join('\n');
-  const normalized = normalizeText(text);
-  if (reason === 'completed') return /\b(?:complete(?:d)?|done|closed)\b|完了|終了済み/u.test(normalized);
-  if (reason === 'superseded') return /\b(?:superseded|replaced by|obsolete)\b|置き換え|後継/u.test(normalized);
-  if (reason === 'expired') {
-    const nowMs = Date.parse(now);
-    return text.split(/\r?\n/u).some((line) => {
-      if (!/\b(?:expires?|expired|valid until|expiry)\b|期限/iu.test(line)) return false;
-      const dates = line.match(/\b20\d{2}-\d{2}-\d{2}\b/gu) ?? [];
-      return dates.some((date) => Date.parse(`${date}T23:59:59.999Z`) < nowMs);
-    });
-  }
-  return false;
+/** 同じ文の中で完了を言い切っているか。否定・条件・予定の文は完了とみなさない。 */
+function statesCompletion(quote: string): boolean {
+  return quote.normalize('NFKC').toLocaleLowerCase().split(/[。\n]|[.!?](?:\s|$)/u).some((sentence) => {
+    if (/未完了|未了|ない|ません|まで|予定|\b(?:not|never|until|when|once|before|after|if|will)\b/u.test(sentence)) return false;
+    return /完了(?:した(?!ら)|しました|済み|\s*$)|終了済み|\b(?:completed?|done|closed)\b/u.test(sentence);
+  });
+}
+
+function hasOpenWork(memory: Memory): boolean {
+  return /未完了|未了|未対応|未確認|残り|残作業|\b(?:todo|pending|remaining)\b/iu.test(memory.body.normalize('NFKC'));
+}
+
+/**
+ * 完了はprojectの記憶だけを対象にする。sessionの記録はほとんどが完了を述べるので、
+ * 語で判定すると設定した保管日数を待たずに消える。
+ */
+function completionIsClear(memory: Memory, evidence: EvidenceText[], confidence: number): boolean {
+  return memory.type === 'project' && confidence >= 0.9 && !hasOpenWork(memory)
+    && evidence.some((item) => statesCompletion(item.quote));
+}
+
+/**
+ * 置き換えの根拠は、有効な記憶の`supersedes`指定か、対象自身の公開URL出典の明記に限る。
+ * 記憶の本文に「置き換え」等の語があっても、何が何を置き換えたのかは分からないので使わない。
+ */
+function replacementIsClear(memory: Memory, replacement: Memory | undefined, evidence: EvidenceText[]): boolean {
+  if (replacement) return replacement.supersedes.includes(memory.name) && !memory.supersedes.includes(replacement.name);
+  return sourceEvidence(evidence).some((item) =>
+    /\b(?:superseded|replaced by|obsolete)\b|置き換え|後継/u.test(normalizeText(item.quote)));
+}
+
+function expiryIsClear(evidence: EvidenceText[], now: string): boolean {
+  const nowMs = Date.parse(now);
+  return evidence.flatMap((item) => item.quote.split(/\r?\n/u)).some((line) => {
+    if (!/\b(?:expires?|expired|valid until|expiry)\b|期限/iu.test(line)) return false;
+    const dates = line.match(/\b20\d{2}-\d{2}-\d{2}\b/gu) ?? [];
+    return dates.some((date) => Date.parse(`${date}T23:59:59.999Z`) < nowMs);
+  });
 }
 
 export class MaintenanceServiceCore {
@@ -328,8 +352,20 @@ export class MaintenanceServiceCore {
         || proposal.expected_hashes[memoryId] !== current.content_hash) return conflict(proposal.operation_id);
       records.set(memoryId, current);
     }
+    // 変更しない記憶を引用できるのは、置き換えによるアーカイブの置き換え先1件だけ。
+    const otherIds = [...new Set(proposal.evidence.map((item) => item.memory_id))].filter((memoryId) => !records.has(memoryId));
+    let replacement: Memory | undefined;
+    if (otherIds.length > 0) {
+      if (proposal.action.type !== 'archive' || proposal.action.archive_reason !== 'superseded' || otherIds.length > 1) {
+        return conflict(proposal.operation_id);
+      }
+      const current = await this.source.getMaintenanceMemory(projectId, otherIds[0]!);
+      if (!current || (current.memory.status ?? 'active') !== 'active') return conflict(proposal.operation_id);
+      records.set(otherIds[0]!, current);
+      replacement = current.memory;
+    }
     const evidence = await evidenceFor(proposal.evidence, records, this.fetchSource);
-    if (!evidence || proposal.evidence.some((item) => !records.has(item.memory_id))) return conflict(proposal.operation_id);
+    if (!evidence) return conflict(proposal.operation_id);
     const memory = records.get(ids[0]!)!.memory;
     let action: MutationAction;
 
@@ -367,7 +403,11 @@ export class MaintenanceServiceCore {
         if (proposal.reason_code !== reason || !citesEvery(evidence, [memory.id])) return conflict(proposal.operation_id);
         if (reason === 'session_aged') {
           if (memory.type !== 'session' || Date.parse(deriveLegacyReview(memory, settings)) > now.getTime()) return conflict(proposal.operation_id);
-        } else if (!archiveEvidenceIsClear(reason, evidence, nowIso)) return conflict(proposal.operation_id);
+        } else if (reason === 'superseded') {
+          if (!replacementIsClear(memory, replacement, evidence)) return conflict(proposal.operation_id);
+        } else if (reason === 'completed') {
+          if (!completionIsClear(memory, evidence, proposal.confidence ?? 0)) return conflict(proposal.operation_id);
+        } else if (!expiryIsClear(evidence, nowIso)) return conflict(proposal.operation_id);
         action = { type: 'archive', memory_id: memory.id, archive_reason: reason };
         break;
       }
