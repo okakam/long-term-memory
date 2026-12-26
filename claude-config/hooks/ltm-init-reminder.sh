@@ -22,7 +22,7 @@ if [[ -e "$FLAG_FILE" ]]; then
 fi
 
 WORK_PATTERN='実作業|実装|修正|直し|直す|調査|原因|なぜ|設計|追加|削除|リファクタ|レビュー|バグ|不具合|テスト|移行|対応|作って|変えて|実行|導入|implement|fix|refactor|investigat|debug|review|design|migrat|add |remove|build|deploy'
-IS_WORK=$(printf '%s' "$PROMPT" | jq -r --arg pattern "$WORK_PATTERN" '((. | length) >= 40) or (test($pattern; "i"))' 2>/dev/null || printf 'false')
+IS_WORK=$(printf '%s' "$PROMPT" | jq -Rrs --arg pattern "$WORK_PATTERN" '((. | length) >= 40) or (test($pattern; "i"))' 2>/dev/null || printf 'false')
 if [[ "$IS_WORK" != "true" ]]; then
   exit 0
 fi
