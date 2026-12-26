@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
-import { runClaudeForJsonArray } from '../../scripts/curator/claude-runner';
+import { ClaudeRunError, runClaudeForJsonArray } from '../../scripts/curator/claude-runner';
 
 let root: string;
 
@@ -105,6 +105,25 @@ test.each<[string, unknown]>([
   expect(error).toBeInstanceOf(Error);
   expect((error as Error).message).toBe('claude run failed');
   expect(JSON.stringify(error, Object.getOwnPropertyNames(error))).not.toContain('private-model-output');
+});
+
+const reasonOf = async (options: Partial<Parameters<typeof runClaudeForJsonArray>[0]>) => {
+  const error = await runClaudeForJsonArray({ prompt: 'p', input: {}, ...options }).catch((cause: unknown) => cause);
+  expect(error).toBeInstanceOf(ClaudeRunError);
+  return (error as ClaudeRunError).reason;
+};
+
+test('失敗の種類を、決まった理由codeで示す', async () => {
+  expect(await reasonOf({ command: join(root, 'missing') })).toBe('spawn_failed');
+  expect(await reasonOf({ command: fakeClaude('exit 3') })).toBe('exit_nonzero');
+  expect(await reasonOf({ command: fakeClaude('sleep 30'), timeoutMs: 200, killGraceMs: 100 })).toBe('timeout');
+  expect(await reasonOf({ command: fakeClaude('head -c 700000 /dev/zero; sleep 30'), killGraceMs: 100 })).toBe('output_too_large');
+  expect(await reasonOf({ command: printing(success), input: 'x'.repeat(8 * 1024 * 1024) })).toBe('input_too_large');
+  expect(await reasonOf({ command: printing('not json') })).toBe('response_invalid');
+  expect(await reasonOf({ command: printing({ ...success, is_error: true }) })).toBe('response_error');
+  expect(await reasonOf({ command: printing({ ...success, stop_reason: 'max_tokens' }) })).toBe('response_incomplete');
+  expect(await reasonOf({ command: printing({ ...success, result: 'not json' }) })).toBe('result_not_json');
+  expect(await reasonOf({ command: printing({ ...success, result: '{}' }) })).toBe('result_not_array');
 });
 
 test('正しい結果を出しても終了codeが0でなければ失敗する', async () => {
