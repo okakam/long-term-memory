@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { expect, test, vi } from 'vitest';
 
+import { ClaudeRunError } from '../../scripts/curator/claude-runner';
 import { createClaudeProposer, runMaintenance, runMaintenanceAndReport, type MaintenanceRunnerOptions } from '../../scripts/curator/run-maintenance';
 import type { MaintenanceProposal } from '../../src/lib/maintenance/proposal';
 import type { SourceFetchResult } from '../../src/lib/maintenance/source-fetcher';
@@ -29,6 +30,7 @@ function response(value: unknown): Response {
 function fixture(projects: Array<{ project_id: string; settings_version: number }>, reportStatus = 200) {
   const applyCalls: unknown[] = [];
   const reports: unknown[] = [];
+  const failures: string[] = [];
   const fetcher = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
     const request = JSON.parse(String(init?.body)) as { params: { name: string; arguments: Record<string, unknown> } };
     if (request.params.name === 'maintenance_list_projects') return response(projects);
@@ -59,15 +61,16 @@ function fixture(projects: Array<{ project_id: string; settings_version: number 
     now: () => '2026-10-12T00:00:00.000Z',
     fetchSource: vi.fn(async (): Promise<SourceFetchResult> => ({ status: 'failed', reason_code: 'network_error', checked_at: '2026-10-12T00:00:00.000Z' })),
     propose: vi.fn(async () => [proposal]),
+    logFailure: (line) => failures.push(line),
   };
-  return { options, fetcher, applyCalls, reports, proposal };
+  return { options, fetcher, applyCalls, reports, failures, proposal };
 }
 
 test('dry_run_has_no_mutations', async () => {
   const { options, applyCalls } = fixture([{ project_id: 'alpha', settings_version: 3 }]);
   options.dry_run = true;
   const summary = await runMaintenance(options);
-  expect(summary).toEqual({ scanned_projects: 1, applied: 0, skipped: 1, failed: 0 });
+  expect(summary).toEqual({ scanned_projects: 1, applied: 0, skipped: 1, rejected: 0, failed: 0 });
   expect(applyCalls).toHaveLength(0);
 });
 
@@ -80,6 +83,55 @@ test('project単位の失敗を集計し、他projectのproposal処理は続け�
   expect(summary.failed).toBe(1);
   expect(summary.applied).toBe(1);
   expect(applyCalls).toHaveLength(1);
+});
+
+test('形式・引用・hashが合わない提案だけを捨て、同じprojectの正しい提案は反映する', async () => {
+  const { options, applyCalls, failures, proposal } = fixture([{ project_id: 'alpha', settings_version: 3 }]);
+  options.propose = vi.fn(async () => [
+    { ...proposal, operation_id: 'malformed', unexpected: true },
+    'not an object',
+    { ...proposal, operation_id: 'stale-hash', expected_hashes: { 'memory-1': 'b'.repeat(64) } },
+    proposal,
+  ]);
+  await expect(runMaintenance(options)).resolves.toEqual({ scanned_projects: 1, applied: 1, skipped: 0, rejected: 3, failed: 0 });
+  expect(applyCalls).toEqual([{ project_id: 'alpha', proposal }]);
+  expect(failures).toEqual([]);
+});
+
+test('失敗したprojectと段階と理由codeをlogへ出す', async () => {
+  const { options, failures } = fixture([
+    { project_id: 'failed-project', settings_version: 3 },
+    { project_id: 'changed-project', settings_version: 4 },
+    { project_id: 'alpha', settings_version: 3 },
+  ]);
+  options.propose = vi.fn(async () => { throw new ClaudeRunError('timeout'); });
+  await expect(runMaintenance(options)).resolves.toMatchObject({ failed: 3 });
+  expect(failures).toEqual([
+    'maintenance failed: project="failed-project" stage=snapshot reason=request_failed',
+    'maintenance failed: project="changed-project" stage=snapshot reason=settings_changed',
+    'maintenance failed: project="alpha" stage=proposal reason=timeout',
+  ]);
+});
+
+test('反映の通信障害とproject一覧の失敗も理由をlogへ出す', async () => {
+  const apply = fixture([{ project_id: 'alpha', settings_version: 3 }]);
+  const normal = apply.fetcher.getMockImplementation()!;
+  apply.fetcher.mockImplementation(async (input, init) => String(init?.body).includes('"maintenance_apply"')
+    ? new Response('unavailable', { status: 503 }) : normal(input, init));
+  await expect(runMaintenance(apply.options)).resolves.toMatchObject({ failed: 1 });
+  expect(apply.failures).toEqual(['maintenance failed: project="alpha" stage=apply reason=request_failed']);
+
+  const list = fixture([]);
+  list.fetcher.mockImplementation(async () => new Response('unavailable', { status: 503 }));
+  await expect(runMaintenance(list.options)).resolves.toMatchObject({ failed: 1 });
+  expect(list.failures).toEqual(['maintenance failed: stage=list_projects reason=request_failed']);
+});
+
+test('想定外の例外の内容はlogへ出さない', async () => {
+  const { options, failures } = fixture([{ project_id: 'alpha', settings_version: 3 }]);
+  options.propose = vi.fn(async () => { throw new Error('private-model-output-secret'); });
+  await runMaintenance(options);
+  expect(failures).toEqual(['maintenance failed: project="alpha" stage=proposal reason=unexpected']);
 });
 
 test('stdout_contains_only_summary', async () => {
@@ -101,7 +153,7 @@ test('Claudeのraw stdoutはparse errorにせず、consoleへ流さない', asyn
   chmodSync(claude, 0o700);
   const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
   try {
-    await expect(createClaudeProposer(page, {}, claude)).rejects.toThrow('proposal unavailable');
+    await expect(createClaudeProposer(page, {}, claude)).rejects.toThrow('claude run failed');
     expect(consoleSpy).not.toHaveBeenCalled();
     expect(consoleSpy.mock.calls.flat().join('\n')).not.toContain(secretFixture);
   } finally {
@@ -124,7 +176,21 @@ test('Claudeへsnapshotを標準入力で渡し、source URLを除き、結果�
     const stdin = readFileSync(join(root, 'stdin'), 'utf8');
     expect(stdin).toContain(body);
     expect(stdin).not.toContain('private.example.test');
+    expect(stdin).toContain('expected_hashes must contain exactly the memories the action changes');
     for (const field of ['operation_id', 'expected_hashes', 'reason_code', 'prune_links']) expect(stdin).toContain(`"${field}"`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Claudeが返した配列に形式の合わない提案が混ざっても、配列全体は失敗にしない', async () => {
+  const { proposal } = fixture([]);
+  const root = mkdtempSync('/tmp/ltm-model-output-');
+  const claude = join(root, 'claude');
+  const result = { type: 'result', subtype: 'success', is_error: false, stop_reason: 'end_turn', result: JSON.stringify([{ bad: 1 }, proposal]) };
+  writeFileSync(claude, `#!/bin/sh\ncat > /dev/null\ncat <<'JSON'\n${JSON.stringify(result)}\nJSON\n`, { mode: 0o700 });
+  try {
+    await expect(createClaudeProposer(page, {}, claude)).resolves.toEqual([{ bad: 1 }, proposal]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

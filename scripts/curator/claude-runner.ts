@@ -28,8 +28,18 @@ export interface ClaudeRunOptions {
   killGraceMs?: number;
 }
 
-// 原因にmodel出力や記憶本文が混ざり得るので、詳細を持たせない。
-const runFailed = () => new Error('claude run failed');
+export type ClaudeRunFailure =
+  | 'input_too_large' | 'output_too_large' | 'spawn_failed' | 'timeout' | 'exit_nonzero'
+  | 'response_invalid' | 'response_error' | 'response_incomplete' | 'result_not_json' | 'result_not_array'
+  | 'unexpected';
+
+/** 原因にmodel出力や記憶本文が混ざり得るので、決まった理由code以外の詳細を持たせない。 */
+export class ClaudeRunError extends Error {
+  constructor(readonly reason: ClaudeRunFailure) {
+    super('claude run failed');
+    this.name = 'ClaudeRunError';
+  }
+}
 
 function childEnv(): NodeJS.ProcessEnv {
   const env: Record<string, string> = {};
@@ -79,10 +89,10 @@ function spawnClaude(command: string, cwd: string, stdin: string, timeoutMs: num
 
     const chunks: Buffer[] = [];
     let size = 0;
-    let aborted = false;
-    const abort = () => {
+    let aborted: 'timeout' | 'output_too_large' | undefined;
+    const abort = (reason: 'timeout' | 'output_too_large') => {
       if (aborted || pid === undefined) return;
-      aborted = true;
+      aborted = reason;
       void stopGroup(pid, graceMs);
     };
     // 別のprocess groupなので、このprocessが止められたときは自分で道連れにする。
@@ -91,7 +101,7 @@ function spawnClaude(command: string, cwd: string, stdin: string, timeoutMs: num
       cleanUp();
       process.kill(process.pid, signal);
     };
-    const timeout = setTimeout(abort, timeoutMs);
+    const timeout = setTimeout(() => abort('timeout'), timeoutMs);
     const cleanUp = () => {
       clearTimeout(timeout);
       for (const signal of FORWARDED_SIGNALS) process.removeListener(signal, forwardSignal);
@@ -100,11 +110,11 @@ function spawnClaude(command: string, cwd: string, stdin: string, timeoutMs: num
 
     child.once('error', () => {
       cleanUp();
-      reject(runFailed());
+      reject(new ClaudeRunError('spawn_failed'));
     });
     child.stdout.on('data', (chunk: Buffer) => {
       size += chunk.byteLength;
-      if (size > OUTPUT_LIMIT) abort();
+      if (size > OUTPUT_LIMIT) abort('output_too_large');
       else chunks.push(chunk);
     });
     // 入力を読み終える前に終了した場合。成否は終了codeと結果で判断する。
@@ -114,18 +124,25 @@ function spawnClaude(command: string, cwd: string, stdin: string, timeoutMs: num
     child.once('exit', () => { if (pid !== undefined) void stopGroup(pid, graceMs); });
     child.once('close', (code) => {
       cleanUp();
-      if (aborted || code !== 0) reject(runFailed());
+      if (aborted) reject(new ClaudeRunError(aborted));
+      else if (code !== 0) reject(new ClaudeRunError('exit_nonzero'));
       else resolve(Buffer.concat(chunks, size).toString('utf8'));
     });
   });
 }
 
+function parseJson(text: string, reason: ClaudeRunFailure): unknown {
+  try { return JSON.parse(text); } catch { throw new ClaudeRunError(reason); }
+}
+
 function parseResult(output: string): unknown[] {
-  const response = JSON.parse(output) as Record<string, unknown> | null;
-  if (response?.type !== 'result' || response.subtype !== 'success' || response.is_error !== false
-    || response.stop_reason !== 'end_turn' || typeof response.result !== 'string') throw runFailed();
-  const value: unknown = JSON.parse(response.result);
-  if (!Array.isArray(value)) throw runFailed();
+  const response = parseJson(output, 'response_invalid') as Record<string, unknown> | null;
+  if (response?.type !== 'result') throw new ClaudeRunError('response_invalid');
+  if (response.subtype !== 'success' || response.is_error !== false) throw new ClaudeRunError('response_error');
+  if (response.stop_reason !== 'end_turn') throw new ClaudeRunError('response_incomplete');
+  if (typeof response.result !== 'string') throw new ClaudeRunError('response_invalid');
+  const value = parseJson(response.result, 'result_not_json');
+  if (!Array.isArray(value)) throw new ClaudeRunError('result_not_array');
   return value;
 }
 
@@ -135,7 +152,7 @@ function parseResult(output: string): unknown[] {
  */
 export async function runClaudeForJsonArray(options: ClaudeRunOptions): Promise<unknown[]> {
   const input = JSON.stringify(options.input);
-  if (Buffer.byteLength(input, 'utf8') > INPUT_LIMIT) throw runFailed();
+  if (Buffer.byteLength(input, 'utf8') > INPUT_LIMIT) throw new ClaudeRunError('input_too_large');
   const schema = options.itemSchema === undefined ? ''
     : `\n\nEvery array item must match this JSON Schema exactly, with no extra fields:\n${JSON.stringify(options.itemSchema)}`;
   const cwd = await mkdtemp(join(tmpdir(), 'ltm-claude-'));
@@ -148,8 +165,8 @@ export async function runClaudeForJsonArray(options: ClaudeRunOptions): Promise<
       options.killGraceMs ?? KILL_GRACE_MS,
     );
     return parseResult(output);
-  } catch {
-    throw runFailed();
+  } catch (error) {
+    throw error instanceof ClaudeRunError ? error : new ClaudeRunError('unexpected');
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
