@@ -10,6 +10,20 @@ curatorはGitHub Actionsで実行しません。このrepositoryはpublicで、s
 
 通常棚卸しrunnerは`LTM_AUTO_MAINTENANCE_TOKEN`で専用MCP registryへ接続します。Claudeは標準入力で受けたsnapshotを確認してproposalだけを返し、trusted Node runnerがschema、memory hash、出典引用を検証してから`maintenance_apply`を呼びます。公開URLを取得する場合はHTTPS、公開IP、最大3回redirect、10秒、展開後1 MiBの制限を適用します。生のmodel出力、本文、URL、tokenはActions logへ書きません。
 
+### 提案が反映される条件
+
+`maintenance_apply`は次の条件を満たす提案だけを反映します。条件はClaudeへの指示(`run-maintenance.ts`の`PROPOSAL_PROMPT`)にも同じ内容で書いてあり、`src/lib/maintenance/service-core.ts`を変えたら両方を直します。試運転はこの判定を通らないので、試運転の提案数は実際の反映数より多くなることがあります。
+
+| 理由 | 条件 |
+|---|---|
+| `superseded` | 有効な記憶が対象を`supersedes`に指定していて、提案が対象とその記憶の両方を引用している。または対象の公開URL出典が置き換えを明記している |
+| `completed` | `project`の記憶で、完了を言い切った文を引用し、残作業の記載がなく、confidenceが0.9以上 |
+| `session_aged` | `session`で、設定した保管日数を過ぎている |
+| `expired` | 引用した1行に期限の語と過去の日付がある |
+| 本文の修正・意味の重複の統合 | `body`だけを変え、新しい本文の全行が引用した行と一致し、confidenceが0.9以上。統合は、元の2件の文面が大きく重なることも必要 |
+
+置き換えた記憶を早く片付けたいときは、新しい記憶の`supersedes`に古い記憶の名前を指定してください。語の有無では判定しないので、指定がない`project`の記憶は残り、`session`は保管日数を過ぎてから片付きます。置き換えによるアーカイブは、作成が古い記憶から順に反映します。
+
 ### Claudeの隔離と完了判定
 
 両runnerは`scripts/curator/claude-runner.ts`だけを通してClaude CLIを起動します。
