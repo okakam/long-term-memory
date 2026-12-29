@@ -53,6 +53,7 @@ export const WORKERS_SAFE_MODULES = [
   'src/lib/mcp/tools/write.ts',
   'src/lib/telemetry/store-core.ts',
   'src/lib/telemetry/instrument.ts',
+  'src/lib/telemetry/dashboard.ts',
   'src/lib/maintenance/source-policy.ts',
   'src/lib/maintenance/source-text.ts',
   'src/lib/memory/types.ts',

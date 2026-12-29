@@ -3,9 +3,11 @@ import type { KgGraphData } from '@/lib/graph/builder';
 import type { MemoryServicePort, ProjectSummary } from '@/lib/memory/port';
 import { MEMORY_TYPES, type MemorySummary, type MemoryType } from '@/lib/memory/types';
 import { assertMemoryName, SHARED_PROJECT_ID } from '@/lib/slug';
+import { parseDays, type DashboardData, type DashboardScope } from '@/lib/telemetry/dashboard';
 
 import type { HttpDeps, WebPrincipal } from './deps';
 import type {
+  DashboardViewResponse,
   MemoriesViewResponse,
   MemoryViewResponse,
   MeResponse,
@@ -23,6 +25,11 @@ import { requirePrincipal } from './web-auth';
 const MEMORIES_PER_TYPE = 500;
 const MEMORIES_LIMIT = MEMORIES_PER_TYPE * MEMORY_TYPES.length;
 const SEARCH_LIMIT = 50;
+
+/** 読み取りAPIの依存。`dashboard`は認可済みの`scope`を、利用者ごとの集計先で集計する。 */
+export interface DashboardDeps extends HttpDeps {
+  dashboard(userId: string, scope: DashboardScope): Promise<DashboardData>;
+}
 
 // 権限やsessionは変わるので、エラーを含む全応答をcacheさせない。
 const NO_STORE = { 'cache-control': 'no-store' };
@@ -142,5 +149,29 @@ export function viewSearch(request: Request, deps: HttpDeps): Promise<Response> 
       (await memory.searchSummaries(id, query, { limit: SEARCH_LIMIT })).map((item) => ({ project_id: id, memory: item }))
     )));
     return { results: results.flat() };
+  });
+}
+
+/**
+ * `GET /api/views/dashboard?days=&project=`: 利用状況の集計。
+ * 集計先は受け取った`scope`を信頼するので、project絞り込みの認可と、読めるprojectの範囲はここで決める。
+ */
+export function viewDashboard(request: Request, deps: DashboardDeps): Promise<Response> {
+  return respond<DashboardViewResponse>(request, deps, async (principal) => {
+    const params = new URL(request.url).searchParams;
+    const selected = params.get('project') || null;
+    if (selected) await assertProjectAccess(principal, selected, 'read', deps.authStore);
+    const accessible = await deps.authStore.listAccessibleProjects(principal.userId);
+    const data = await deps.dashboard(principal.userId, {
+      days: parseDays(params.get('days')),
+      projectIds: selected ? [selected] : [...accessible.map((project) => project.project_id), SHARED_PROJECT_ID],
+      userId: principal.userId,
+      selectedProject: selected ?? undefined,
+    });
+    return {
+      ...data,
+      selected_project: selected,
+      accessible_projects: accessible.map(({ project_id, role }) => ({ project_id, role })),
+    };
   });
 }

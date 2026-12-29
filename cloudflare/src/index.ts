@@ -12,6 +12,7 @@ import { sameOriginGuard } from './routes/same-origin';
 import { securityHeaders } from './routes/security-headers';
 import { viewRoutes } from './routes/views';
 
+export { DashboardAggregator } from './dashboard-aggregator';
 export { ProjectStore } from './project-store';
 
 const workerFirstPrefixes = ['/api/', '/oauth/', '/.well-known/'];

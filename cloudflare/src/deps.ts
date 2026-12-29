@@ -1,6 +1,7 @@
 import type { JWTVerifyGetKey } from 'jose';
 
-import type { DirectoryUser, HttpDeps, UserDirectoryPort } from '@/lib/http/deps';
+import type { DirectoryUser, UserDirectoryPort } from '@/lib/http/deps';
+import type { DashboardDeps } from '@/lib/http/view-handlers';
 import type { McpDeps } from '@/lib/mcp/session-core';
 import { OAuthServiceCore } from '@/lib/oauth/service-core';
 import type { TelemetryStoreLike } from '@/lib/telemetry/store-core';
@@ -35,14 +36,15 @@ function allowedUsers(directory: D1UserDirectory, allowedDomain: string): UserDi
 }
 
 /**
- * Workerの`HttpDeps`。requestごとに作る(D1TelemetryStoreの記録停止とDoMemoryRouterのproject cacheをrequestに閉じる)。
+ * Workerの`HttpDeps`と、Dashboardの集計(`DashboardAggregator` DO)の呼び出し。
+ * requestごとに作る(D1TelemetryStoreの記録停止とDoMemoryRouterのproject cacheをrequestに閉じる)。
  * session cookieには常に`Secure`を付ける(`http://localhost`で受け付けるかはbrowserによる)。
  */
 export function workerHttpDeps(
   env: Env,
   ctx: Pick<ExecutionContext, 'waitUntil'> | undefined,
   options: WorkerDepsOptions = {},
-): HttpDeps & { authStore: D1AuthStore } {
+): DashboardDeps & { authStore: D1AuthStore } {
   const sql = new D1Sql(env.DB);
   const authStore = new D1AuthStore(sql);
   const oauthStore = new D1OAuthStore(sql);
@@ -75,6 +77,7 @@ export function workerHttpDeps(
       await env.PROJECT_STORE.get(env.PROJECT_STORE.idFromName(projectId)).ensureProject(projectId, ownerUserId);
     },
     telemetry: options.telemetryStore?.(env) ?? new D1TelemetryStore(sql),
+    dashboard: (userId, scope) => env.DASHBOARD.get(env.DASHBOARD.idFromName(userId)).load(scope),
     firebaseWebConfig: () => ({
       apiKey: env.FIREBASE_API_KEY ?? '',
       authDomain: env.FIREBASE_AUTH_DOMAIN ?? '',
