@@ -10,7 +10,7 @@
     "dev:web": "vite build -c web/vite.config.ts --watch",
     "test": "pnpm build:web && vitest run && vitest run -c web/vite.config.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p web/tsconfig.json",
-    "build:web": "vite build -c web/vite.config.ts",
+    "build:web": "NODE_ENV=production vite build -c web/vite.config.ts",
     "build": "pnpm build:web && wrangler deploy --dry-run --outdir dist"
   },
   "dependencies": {

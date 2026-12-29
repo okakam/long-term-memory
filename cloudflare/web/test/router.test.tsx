@@ -65,6 +65,14 @@ test('sessionがなければ /sign-in へ移る', async () => {
   expect(router.state.location.pathname).toBe('/sign-in');
 });
 
+test('未定義のURLも、sessionがなければ「見つかりませんでした。」ではなく /sign-in へ移る', async () => {
+  respond({ '/api/auth/me': 401 });
+  const router = open('/no-such-page');
+  await screen.findByRole('heading', { name: 'ログイン' });
+  expect(router.state.location.pathname).toBe('/sign-in');
+  expect(screen.queryByText('見つかりませんでした。')).toBeNull();
+});
+
 test.each([500, 'network-error'] as const)('sessionの確認が%sで失敗したら、ログインへ移さず再試行できる', async (failure) => {
   respond({ '/api/auth/me': failure });
   const router = open('/projects');
