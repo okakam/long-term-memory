@@ -1,5 +1,5 @@
-import { cleanup, render, screen } from '@testing-library/react';
-import { act, useEffect } from 'react';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { useEffect } from 'react';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterEach, expect, test, vi } from 'vitest';

@@ -27,7 +27,7 @@ Cloud Run版を置き換えるWorker(Hono、Durable Objects、D1、R2)。移行�
 | `pnpm --dir cloudflare test` | SPAをbuildしてから、workerdのtest(Node専用依存のないルートのtestも含む)とSPAのtest(happy-dom)を実行する |
 | `pnpm --dir cloudflare typecheck` | WorkerとSPAの型検査 |
 | `pnpm --dir cloudflare build:web` | SPAを`dist-web/`へbuildする(`NODE_ENV=production`に固定) |
-| `pnpm --dir cloudflare dev:web` | SPAの変更を監視してbuildし直す(`vite build --watch`) |
+| `pnpm --dir cloudflare dev:web` | SPAの変更を監視してbuildし直す(`vite build --watch`)。`build:web`と違い`NODE_ENV`を固定しないので、shellの値がそのまま効く |
 | `pnpm --dir cloudflare build` | SPAをbuildしてから`wrangler deploy --dry-run --outdir dist`(deployしない)。`node cloudflare/scripts/measure-bundle.mjs`でsizeを測る |
 | `pnpm --dir cloudflare dev` | SPAをbuildしてから`wrangler dev`(`http://localhost:8787`、ローカルのD1・R2・DO) |
 

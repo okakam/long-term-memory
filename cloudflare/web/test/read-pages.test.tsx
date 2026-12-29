@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import type { KgGraphData } from '@/lib/graph/builder';
@@ -180,6 +180,32 @@ test('/p/alpha/graph は件数とgraphを表示する', async () => {
   expect(await screen.findByText('graph-memory')).toBeTruthy();
 });
 
+test('別のprojectのgraphへ移ると、新しいgraphを絞り込みのない状態で表示する', async () => {
+  const graphOf = (name: string, tag: string): KgGraphData => ({
+    ...graph, memories: [{ id: `id-${name}`, name, type: 'project', description: `${name}の説明`, tags: [tag] }],
+  });
+  respond({
+    '/api/auth/me': me,
+    '/api/views/projects/alpha/graph': graphOf('alpha-memory', 'alpha-tag'),
+    '/api/views/projects/beta/graph': graphOf('beta-memory', 'beta-tag'),
+  });
+  const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
+  const router = open('/p/alpha/graph');
+  await screen.findByText('alpha-memory');
+  fireEvent.click(screen.getByRole('button', { name: 'Memories only' }));
+  fireEvent.click(screen.getByRole('button', { name: 'alpha-tag' }));
+  // 絞り込みが画面に反映されてから移る。
+  await waitFor(() => expect([pressed('Memories only'), pressed('alpha-tag')]).toEqual(['true', 'true']));
+
+  await act(() => router.navigate('/p/beta/graph'));
+  await screen.findByRole('link', { name: 'beta' });
+  // alphaのtagを持ち越すと、betaの記憶がすべて隠れる。
+  expect(await screen.findByText('beta-memory')).toBeTruthy();
+  expect(screen.queryByText('alpha-memory')).toBeNull();
+  expect([pressed('Knowledge graph'), pressed('Memories only'), pressed('beta-tag')]).toEqual(['true', 'false', 'false']);
+  expect(screen.queryByRole('button', { name: 'Clear tags' })).toBeNull();
+});
+
 test.each([
   '/p/Bad_Slug',
   '/p/Bad_Slug/memories',
@@ -204,6 +230,20 @@ test.each([
   expect(paths(fetchMock)).toContain('/api/views/projects/alpha/memories/gone');
   expect(screen.getByRole('navigation', { name: 'メインナビゲーション' })).toBeTruthy();
   expect(router.state.location.pathname).toBe('/p/alpha/memories/gone');
+});
+
+test.each([500, 'network-error'] as const)('読み取りAPIが%sで失敗したら、URLを変えずに「再試行」で読み直せる', async (failure) => {
+  respond({ '/api/auth/me': me, '/api/views/projects/alpha': failure });
+  const router = open('/p/alpha');
+  await screen.findByText('読み込みに失敗しました。');
+  expect(router.state.location.pathname).toBe('/p/alpha');
+  expect(screen.getByRole('navigation', { name: 'メインナビゲーション' })).toBeTruthy();
+
+  respond({ '/api/auth/me': me, '/api/views/projects/alpha': { project_id: 'alpha', counts } });
+  fireEvent.click(screen.getByRole('button', { name: '再試行' }));
+  await screen.findByText('3 memories');
+  expect(screen.queryByText('読み込みに失敗しました。')).toBeNull();
+  expect(router.state.location.pathname).toBe('/p/alpha');
 });
 
 test('表示中にsessionが切れて401になったら /sign-in へ移る', async () => {

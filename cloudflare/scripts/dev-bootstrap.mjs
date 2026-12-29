@@ -138,7 +138,7 @@ async function main() {
   } finally {
     // bootstrapのsessionは使い終わったら失効させる(cookieは返していないが、D1の行も無効にする)。
     // 失効の失敗は警告だけにする。元の例外を隠さず、PATを出力したあとのexit codeも変えない
-    // (sessionは10分で期限が切れる)。
+    // (sessionは10分、`--web-session`では8時間で期限が切れる)。
     if (!keepSession) {
       try {
         expectStatus('DELETE /api/auth/session', await api('DELETE', '/api/auth/session', { cookie }), [204]);
