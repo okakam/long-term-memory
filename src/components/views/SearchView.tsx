@@ -12,7 +12,7 @@ export function SearchView({ query, results }: { query: string; results: SearchV
         <button type="submit">Search</button>
       </form>
       {!query ? <p>Enter a query to search every accessible project.</p> : results.length === 0 ? <p>No memories found.</p> : (
-        <table>
+        <div className="table-scroll"><table>
           <thead><tr><th>Project</th><th>Name</th><th>Type</th><th>Description</th></tr></thead>
           <tbody>{results.map(({ project_id, memory }) => (
             <tr key={project_id + ':' + memory.id}>
@@ -22,7 +22,7 @@ export function SearchView({ query, results }: { query: string; results: SearchV
               <td>{memory.description}</td>
             </tr>
           ))}</tbody>
-        </table>
+        </table></div>
       )}
     </main>
   );

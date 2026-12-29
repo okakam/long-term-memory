@@ -26,7 +26,8 @@ export function removeRevokedGrant(grants: OAuthGrantSummary[], grantId: string)
 }
 
 export function OAuthGrantSettings({ initialGrants }: { initialGrants: OAuthGrantSummary[] }) {
-  const [grants, setGrants] = useState(initialGrants);
+  // 一覧のAPIは失効済みの接続も返す。失効の操作のあとと同じく、再読み込みしても表示しない。
+  const [grants, setGrants] = useState(() => initialGrants.filter((grant) => grant.revoked_at === null));
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 

@@ -286,7 +286,8 @@ export function KgGraph({ data, projectId }: KgGraphProps) {
             {tags.length > 0 ? <button type="button" onClick={() => setTags([])}>Clear tags</button> : null}
           </div>
         ) : null}
-        {focused ? <button type="button" onClick={() => setFocused(null)}>Clear focus</button> : null}
+        {/* focusしたときに現れるとtoolbarが折り返してgraphが動き、ダブルクリックの2回目がnodeを外れるので、常に置く。 */}
+        <button type="button" onClick={() => setFocused(null)} disabled={!focused}>Clear focus</button>
       </div>
       {displayed.nodes.some((node) => node.kind === 'memory') ? (
         <div className="kg-graph">
@@ -299,6 +300,8 @@ export function KgGraph({ data, projectId }: KgGraphProps) {
             minZoom={0.12}
             maxZoom={2.2}
             nodesDraggable={false}
+            // dragできないnodeでは、ダブルクリックのzoomがeventを止め、onNodeDoubleClickが呼ばれない。
+            zoomOnDoubleClick={false}
             proOptions={{ hideAttribution: true }}
             onNodeClick={(_event, node) => handleNodeClick(node.id)}
             onNodeDoubleClick={(_event, node) => handleDoubleClick(node.id)}

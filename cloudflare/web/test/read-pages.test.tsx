@@ -180,6 +180,27 @@ test('/p/alpha/graph は件数とgraphを表示する', async () => {
   expect(await screen.findByText('graph-memory')).toBeTruthy();
 });
 
+test('graphの記憶をダブルクリックすると詳細へ移る', async () => {
+  respond({ '/api/auth/me': me, '/api/views/projects/alpha/graph': graph, '/api/views/projects/alpha/memories/graph-memory': { memory: memory('graph-memory') } });
+  const router = open('/p/alpha/graph');
+  // React Flowのzoomがeventを止めないことも確かめるので、handlerを直接呼ばずDOMのeventを送る。
+  fireEvent.doubleClick(await screen.findByText('graph-memory'));
+  await waitFor(() => expect(router.state.location.pathname).toBe('/p/alpha/memories/graph-memory'));
+});
+
+test('graphのClear focusは常に場所を取り、focusがないときは押せない', async () => {
+  respond({ '/api/auth/me': me, '/api/views/projects/alpha/graph': graph });
+  open('/p/alpha/graph');
+  const node = await screen.findByText('graph-memory');
+  // focusしたときにbuttonが現れるとtoolbarが折り返し、ダブルクリックの2回目がnodeを外れる。
+  const clear = () => screen.getByRole('button', { name: 'Clear focus' }) as HTMLButtonElement;
+  expect(clear().disabled).toBe(true);
+  fireEvent.click(node);
+  await waitFor(() => expect(clear().disabled).toBe(false));
+  fireEvent.click(clear());
+  await waitFor(() => expect(clear().disabled).toBe(true));
+});
+
 test('別のprojectのgraphへ移ると、新しいgraphを絞り込みのない状態で表示する', async () => {
   const graphOf = (name: string, tag: string): KgGraphData => ({
     ...graph, memories: [{ id: `id-${name}`, name, type: 'project', description: `${name}の説明`, tags: [tag] }],
@@ -286,4 +307,14 @@ test('画面を移ると、Next.jsと同じく先頭から表示する', async (
   await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, 0));
   // data modeの`ScrollRestoration`はinline scriptを描画しない。
   expect(document.querySelector('script')).toBeNull();
+});
+
+test.each([
+  ['/search?q=a', '/api/views/search?q=a', { results: [{ project_id: 'alpha', memory: summary('found') }] }],
+  ['/p/alpha/memories', '/api/views/projects/alpha/memories', { memories: [summary('found')], superseded_by: {} }],
+])('%s の表は、狭い幅で表の中だけを横にscrollする', async (path, api, body) => {
+  respond({ '/api/auth/me': me, [api]: body });
+  open(path);
+  const table = (await screen.findByRole('link', { name: 'found' })).closest('table')!;
+  expect(table.parentElement!.className).toBe('table-scroll');
 });
