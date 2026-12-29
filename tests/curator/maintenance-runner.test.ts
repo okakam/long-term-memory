@@ -98,6 +98,17 @@ test('形式・引用・hashが合わない提案だけを捨て、同じproject
   expect(failures).toEqual([]);
 });
 
+test('止めた操作の提案は、serverへ送らずに捨てる', async () => {
+  const { options, applyCalls, proposal } = fixture([{ project_id: 'alpha', settings_version: 3 }]);
+  options.propose = vi.fn(async () => [
+    { ...proposal, action: { type: 'patch', memory_id: 'memory-1', patch: { body: 'This memory' } }, reason_code: 'confirmed', confidence: 1 },
+    { ...proposal, action: { type: 'archive', memory_id: 'memory-1', archive_reason: 'completed' }, reason_code: 'completed', confidence: 1 },
+    { ...proposal, action: { type: 'archive', memory_id: 'memory-1', archive_reason: 'expired' }, reason_code: 'expired', confidence: 1 },
+  ]);
+  await expect(runMaintenance(options)).resolves.toMatchObject({ applied: 0, rejected: 3, failed: 0 });
+  expect(applyCalls).toEqual([]);
+});
+
 test('失敗したprojectと段階と理由codeをlogへ出す', async () => {
   const { options, failures } = fixture([
     { project_id: 'failed-project', settings_version: 3 },
@@ -178,9 +189,11 @@ test('Claudeへsnapshotを標準入力で渡し、source URLを除き、結果�
     expect(stdin).not.toContain('private.example.test');
     expect(stdin).toContain('expected_hashes must contain exactly the memories the action changes');
     expect(stdin).not.toContain('Put any other memory you rely on only in evidence');
-    for (const rule of ['archive superseded:', 'archive completed:', 'archive session_aged:', 'archive expired:', 'patch:', 'merge:', 'review:', 'prune_links:']) {
+    for (const rule of ['archive superseded:', 'archive session_aged:', 'review:', 'prune_links:']) {
       expect(stdin).toContain(`\n- ${rule}`);
     }
+    for (const rule of ['archive completed:', 'archive expired:', 'patch:', 'merge:']) expect(stdin).not.toContain(`\n- ${rule}`);
+    for (const stopped of ['"patch"', '"merge"', '"completed"', '"expired"', '"exact_duplicate"']) expect(stdin).not.toContain(stopped);
     for (const field of ['operation_id', 'expected_hashes', 'reason_code', 'prune_links']) expect(stdin).toContain(`"${field}"`);
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -249,7 +262,7 @@ test('置き換え先の記憶をsnapshotから求めてClaudeへ渡す', async 
   }
 });
 
-test('置き換えによるアーカイブを先に、古い記憶から順に反映する', async () => {
+test('アーカイブを理由によらず先に、古い記憶から順に反映する', async () => {
   const { options, applyCalls, proposal, fetcher } = fixture([{ project_id: 'alpha', settings_version: 3 }]);
   const item = (id: string, created_at: string) => ({
     memory: { ...memory, id, name: id, created_at }, content_hash: 'a'.repeat(64), due: true, missing_links: [],
@@ -263,7 +276,12 @@ test('置き換えによるアーカイブを先に、古い記憶から順に�
     action: { type: 'archive', memory_id: id, archive_reason: 'superseded' }, reason_code: 'superseded',
     evidence: [id, replacement].map((memory_id) => ({ memory_id, content_hash: 'a'.repeat(64), start: 0, end: 4 })),
   });
-  options.propose = vi.fn(async () => [proposal, archive('middle', 'latest'), archive('old', 'middle')]);
+  const aged: MaintenanceProposal = {
+    operation_id: 'archive-old', settings_version: 3, expected_hashes: { old: 'a'.repeat(64) },
+    action: { type: 'archive', memory_id: 'old', archive_reason: 'session_aged' }, reason_code: 'session_aged',
+    evidence: [{ memory_id: 'old', content_hash: 'a'.repeat(64), start: 0, end: 4 }],
+  };
+  options.propose = vi.fn(async () => [proposal, archive('middle', 'latest'), aged]);
   await expect(runMaintenance(options)).resolves.toMatchObject({ applied: 3, rejected: 0 });
   expect(applyCalls.map((call) => (call as { proposal: MaintenanceProposal }).proposal.operation_id))
     .toEqual(['archive-old', 'archive-middle', 'review-memory-1']);
