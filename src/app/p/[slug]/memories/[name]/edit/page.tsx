@@ -1,6 +1,4 @@
-import Link from 'next/link';
-
-import MemoryEditor from '@/components/MemoryEditor';
+import { MemoryEditView } from '@/components/views/MemoryEditView';
 import { authorizeWebProject } from '@/lib/web/access';
 import { getMemoryService } from '@/lib/memory/singleton';
 import { isReservedProjectId, isValidSlug } from '@/lib/slug';
@@ -18,5 +16,5 @@ export default async function EditMemoryPage({ params }: { params: Params }) {
   await authorizeWebProject(slug);
   if (slug === '__shared__') return <main><p>shared scope is read-only</p></main>;
   const memory = await getMemoryService().get(slug, name);
-  return <main><p><Link href={'/p/' + encodeURIComponent(slug) + '/memories/' + encodeURIComponent(name)}>{name}</Link> / edit</p><h1>Edit memory</h1><MemoryEditor memory={memory} projectId={slug} /></main>;
+  return <MemoryEditView slug={slug} name={name} memory={memory} />;
 }

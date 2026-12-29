@@ -6,6 +6,16 @@ import type { MeResponse } from '@/lib/http/view-types';
 import { ApiError, apiGet } from './api';
 import { ErrorPage } from './pages/ErrorPage';
 import {
+  DashboardPage,
+  dashboardLoader,
+  MemoryEditPage,
+  memoryEditLoader,
+  ProjectManagementPage,
+  projectManagementLoader,
+  TokenSettingsPage,
+  tokenSettingsLoader,
+} from './pages/manage-pages';
+import {
   GraphPage,
   graphLoader,
   MemoriesPage,
@@ -51,6 +61,10 @@ export const routes: RouteObject[] = [
               { path: '/p/:slug/graph', loader: graphLoader, element: <GraphPage /> },
               { path: '/p/:slug/memories', loader: memoriesLoader, element: <MemoriesPage /> },
               { path: '/p/:slug/memories/:name', loader: memoryLoader, element: <MemoryDetailPage /> },
+              { path: '/p/:slug/memories/:name/edit', loader: memoryEditLoader, element: <MemoryEditPage /> },
+              { path: '/projects', loader: projectManagementLoader, element: <ProjectManagementPage /> },
+              { path: '/dashboard', loader: dashboardLoader, element: <DashboardPage /> },
+              { path: '/settings/tokens', loader: tokenSettingsLoader, element: <TokenSettingsPage /> },
               // loaderが必ず失敗するので`element`は描画されない。ないとReact Routerが警告する。
               { path: '*', loader: () => { throw new ApiError(404); }, element: <></> },
             ],

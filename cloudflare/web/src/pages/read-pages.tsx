@@ -17,15 +17,15 @@ import { apiGet } from '../api';
 // slugかnameが不正なら、loaderは読み取りAPIを呼ばずに`null`を返す。
 
 /** Next.jsのpageと同じ表示。 */
-function InvalidSlug() {
+export function InvalidSlug() {
   return <main><p>Invalid project slug.</p></main>;
 }
 
-function projectSlug(value: string | undefined): string | null {
+export function projectSlug(value: string | undefined): string | null {
   return isValidSlug(value) || isReservedProjectId(value) ? value : null;
 }
 
-function projectPath(slug: string): string {
+export function projectPath(slug: string): string {
   return '/api/views/projects/' + encodeURIComponent(slug);
 }
 
