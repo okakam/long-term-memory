@@ -255,7 +255,7 @@ Phase 5のDNS切替は、新しい`workers.dev` URLの案内に読み替える�
   - **Cron**(5.9): `17 3 * * *`(UTC)に1日1回動かす。D1の期限切れ行(`telemetry_events`、OAuthのtransaction・code・access token・refresh token・rate limit、`web_sessions`)を表ごとに1文で削除し、1表の失敗で他の表を止めない。R2の孤立objectは、D1の`projects`にあるprojectと`__shared__`のprefixだけを対象にし、作成から24時間以上経った`.md`のうちDOの`referencedContentKeys`に含まれないものを、1回1,000件まで削除する。DOを呼べなかったprojectは丸ごと飛ばし、未初期化のDOは例外にして空扱いしない。
   - **web sessionとemail衝突**(R7): ログイン時に`users`のemailが別のuidに登録済み(`UserEmailConflictError`)なら、Firebaseで本人確認は済んでいるのでログインは成功させ、`users`の更新だけを飛ばしてwarningを出す(logにemailを出さない)。古い行が残る間は、emailでのmember追加が古いuidを指す。古い行は運用で消す。
   - **ローカルsmoke**: `cloudflare/scripts/dev-bootstrap.mjs`は裏口のrouteを作らず、ローカルD1へsmoke用userとweb session(hashだけ)を入れ、そのcookieと`Origin`で実際のweb API(`POST /api/projects`、`PATCH /api/projects/smoke/maintenance`、`POST /api/auth/tokens`)を呼んでPATを作る。最後にsessionを失効させる。`scripts/cloud-run-smoke.ts`は変えずに`wrangler dev`へ向けて通した(`docs/cloudflare-poc-results.md` 8章)。
-- Phase 3(2026-12-29、計画`docs/superpowers/plans/2026-12-29-cloudflare-spa.md`)で次を決めた。結果は`docs/cloudflare-poc-results.md` 9章。実在するFirebaseアカウントでのログイン確認は未実施である。
+- Phase 3(2026-12-29、計画`docs/superpowers/plans/2026-12-29-cloudflare-spa.md`)で次を決めた。結果は`docs/cloudflare-poc-results.md` 9章。実在するFirebaseアカウントでのGoogleログインは確認済みで、Email/Passwordのログインは未確認である。
   - **読み取りAPI**: Workerだけが持つ。handlerは`src/lib/http/view-handlers.ts`、応答型は`src/lib/http/view-types.ts`、配線は`cloudflare/src/routes/views.ts`に置く。認証は`ltm_session` cookieだけで、応答は`cache-control: no-store`。project単位の読み取りはrequestごとに`assertProjectAccess`を通し、memberでないprojectと存在しないprojectは同じ403を返す。本文を返すのは記憶の詳細だけである。
     - `GET /api/auth/me`(本人のUIDと、`__shared__`の管理を表示してよいか)
     - `GET /api/views/projects`(読めるprojectの一覧)

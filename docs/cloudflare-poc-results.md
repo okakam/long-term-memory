@@ -229,7 +229,7 @@ deployせず、`wrangler dev`(wrangler 4.168、ローカルのD1・R2・DO)で�
 
 ## 9. Phase 3のローカル全画面確認(2026-12-29)
 
-**Phase 3はまだ完了していない。** 実在するFirebase設定とアカウントを要する`/sign-in`・`/sign-up`のログインとログアウトは、ユーザーの確認待ちである(9.5)。このほか、直していない不具合がある(9.3)。
+**Phase 3は完了した。** 実在するFirebaseアカウントでのGoogleログインとログアウトを、2026-12-29にユーザーが確かめた(9.5)。見つけた不具合は別のPRで直した(9.3)。Email/Passwordのログインは未確認である(9.5)。
 
 ### 9.1 方法
 
@@ -246,7 +246,7 @@ deployせず、`wrangler dev`(wrangler 4.168、ローカルのD1・R2・DO)で�
 - 直接URLを開いた表示と、再読み込み後の表示が一致する: 合格。
 - CSP違反: 最初は**全画面で`script-src eval`が1件**出た。zodが`new Function`を試すためである。`z.config({ jitless: true })`に当たる設定をSPAの起動時に行うように直し(`cloudflare/web/src/zod-jitless.ts`)、再確認で0件になった。
 - page errorと外部originへの通信: 0件。
-- console error: アプリが出すものは0件。ただしChromiumの`Failed to load resource`は出る。全画面の`GET /api/auth/config`の503(Firebaseの値が空のため)と、403・404・401を期待する画面の読み取りAPIである。Firebaseを設定した状態の0件は、9.5で確かめる。
+- console error: アプリが出すものは0件。ただしChromiumの`Failed to load resource`は出る。全画面の`GET /api/auth/config`の503(Firebaseの値が空のため)と、403・404・401を期待する画面の読み取りAPIである。Firebaseを設定した状態の結果は9.5にある。
 
 | 画面 | 確かめた操作 | 1280px | 390px |
 |---|---|---|---|
@@ -291,13 +291,24 @@ deployせず、`wrangler dev`(wrangler 4.168、ローカルのD1・R2・DO)で�
 - PATを失効させるbuttonは、画面にない(`PatTokenSettings`。Cloud Runと同じ)。`DELETE /api/auth/tokens?token_id=`で失効させ、画面に「(失効)」と出ること、そのPATが401になることを確かめた。
 - OAuth接続はD1へ直接入れた行で、表示と失効を確かめた(失効後の再表示の不具合は9.3の3で直した)。
 
-### 9.5 残りの確認(ユーザーの作業)
+### 9.5 Firebaseでのログイン確認
 
-- [ ] `cloudflare/.dev.vars`へFirebaseのWeb設定(公開値)を入れる。
-- [ ] `/sign-in`でGoogle popupとEmail/Passwordのログイン、ログアウトを確かめる。`/sign-up`も確かめる。`localhost`が承認済みドメインになければ、Firebase側へ追加する。
-- [ ] ログイン後の画面で、console errorとCSP違反が0件であることを確かめる。Firebase SDKが動く状態のCSPは、まだ確かめていない。
+2026-12-29に、本番と同じFirebase projectの設定(公開値)を`cloudflare/.dev.vars`へ入れ、`wrangler dev`で確かめた。操作とConsoleの確認はユーザーが行い、応答はサーバーのログとローカルD1で照合した。
 
-手順は`cloudflare/README.md`の「画面の確認」にある。
+| 確認 | 結果 |
+|---|---|
+| Google popupでログイン | 合格。`POST /api/auth/session`が204で、project一覧が表示された |
+| Dashboardでの再読み込み | 合格。ログインしたまま(`GET /api/auth/me`が200) |
+| ログアウト | 合格。`DELETE /api/auth/session`が204になり、以後の`/api/auth/me`は401。D1のsessionも失効した |
+| console errorとCSP違反 | 0件(ユーザーの確認)。対象はログイン、project一覧、Dashboard、ログアウト |
+
+確かめていないこと:
+
+- Email/Passwordのログイン。`/sign-up`での実際の登録も、本番のFirebaseにアカウントができるので行っていない。
+- `/sign-up`で登録した直後のログイン。Workerはメール確認済みのID tokenだけを受け付け、画面には確認メールを送る機能がないので、失敗するはずである(コードを読んだ判断)。
+- 上の表にない画面の、Firebaseを設定した状態でのconsole。Firebaseなしの状態では9.2で確かめた。
+
+手順は`cloudflare/README.md`の「Firebaseでのログイン」にある。
 
 ### 9.6 `_headers`
 

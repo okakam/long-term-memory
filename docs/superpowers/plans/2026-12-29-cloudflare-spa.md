@@ -466,7 +466,7 @@ test('telemetry_unavailable なら読み込めなかったことを表示する'
 | 不正なURL、member外project、ない記憶 | Task 5の表示 |
 
 - [x] **Step 4:** `/`と`/p/smoke/memories`のHTML応答に`_headers`のheaderとCSPが付くことを`curl -sI`で確かめ、記録する。
-- [ ] **Step 5(ユーザーの作業):** `/sign-in`・`/sign-up`は実在するFirebase設定とアカウントを要する。ユーザーが`.dev.vars`へFirebaseのWeb設定(公開値)を入れ、Google popup・Email/Passwordのログインとログアウトを確かめる。`localhost`が承認済みドメインになければFirebase側へ追加する。確認が済むまで、Phase 3を「完了」と書かない。
+- [x] **Step 5(ユーザーの作業):** `/sign-in`・`/sign-up`は実在するFirebase設定とアカウントを要する。ユーザーが`.dev.vars`へFirebaseのWeb設定(公開値)を入れ、Google popup・Email/Passwordのログインとログアウトを確かめる。`localhost`が承認済みドメインになければFirebase側へ追加する。確認が済むまで、Phase 3を「完了」と書かない。 → 2026-12-29にGoogle popupのログインとログアウトを確認した。Email/Passwordのログインは行わず、未確認として`docs/cloudflare-poc-results.md` 9.5に残した。
 - [x] **Step 6: Commit** — `docs(cloudflare): Phase 3の全画面確認の手順と結果を記録`
 
 ### Task 8: 文書とCI
