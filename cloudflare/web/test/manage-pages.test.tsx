@@ -341,6 +341,18 @@ test('/settings/tokens はPATとOAuth接続の一覧を表示する', async () =
   });
 });
 
+// 画面より前からあるGET API(`/api/auth/tokens`など)は`cache-control`を返さないので、送る側でcacheを使わせない。
+test('loaderの読み取りはbrowserのcacheを使わない', async () => {
+  const fetchMock = respond({ '/api/auth/me': me, '/api/auth/tokens': [], '/api/auth/oauth-grants': [] });
+  open('/settings/tokens');
+  await screen.findByRole('heading', { name: 'MCP トークン' });
+  expect(fetchMock.mock.calls.map(([path, init]) => [path, init?.cache]).sort()).toEqual([
+    ['/api/auth/me', 'no-store'],
+    ['/api/auth/oauth-grants', 'no-store'],
+    ['/api/auth/tokens', 'no-store'],
+  ]);
+});
+
 test('発行したPATの平文は画面にだけ出し、URL・log・storageに残さない', async () => {
   const plaintext = 'dummy-plaintext-value';
   const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map((method) => vi.spyOn(console, method));

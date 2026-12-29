@@ -3,11 +3,13 @@ import { createExecutionContext, runInDurableObject, waitOnExecutionContext } fr
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { createPat } from '@/lib/auth/pat-core';
+import type { DashboardDeps } from '@/lib/http/view-handlers';
 import type { DashboardViewResponse } from '@/lib/http/view-types';
 import { SHARED_PROJECT_ID } from '@/lib/slug';
-import type { DashboardScope } from '@/lib/telemetry/dashboard';
+import type { AuthorizedDashboardScope } from '@/lib/telemetry/dashboard';
 import type { ToolCallEvent } from '@/lib/telemetry/store-core';
 
+import type { DashboardAggregator } from '../src/dashboard-aggregator';
 import type { Env } from '../src/env';
 import { createApp } from '../src/index';
 import { D1AuthStore } from '../src/storage/d1-auth-store';
@@ -69,12 +71,12 @@ async function record(projectId: string, fields: Partial<ToolCallEvent> = {}): P
 
 /** 集計DOへの呼び出しを`[DOの名前, scope]`、Workerが直接読むSQLを`statements`へ記録するenv。`fail`があればDOの代わりに投げる。 */
 function recordingEnv(fail?: Error) {
-  const loads: Array<[string | undefined, DashboardScope]> = [];
+  const loads: Array<[string | undefined, AuthorizedDashboardScope]> = [];
   const statements: string[] = [];
   const DASHBOARD = {
     idFromName: (name: string) => env.DASHBOARD.idFromName(name),
     get: (id: DurableObjectId) => ({
-      load: async (scope: DashboardScope) => {
+      load: async (scope: AuthorizedDashboardScope) => {
         loads.push([id.name, scope]);
         if (fail) throw fail;
         return env.DASHBOARD.get(id).load(scope);
@@ -85,6 +87,26 @@ function recordingEnv(fail?: Error) {
     prepare: (statement: string) => { statements.push(statement); return env.DB.prepare(statement); },
   } as unknown as D1Database;
   return { bindings: { ...env, DASHBOARD, DB }, loads, statements };
+}
+
+/**
+ * `pnpm --dir cloudflare typecheck`だけで検査し、実行しない。
+ * `projectIds`のないscopeは全利用者のeventを集計するので、WorkerとDOの境界では省略を型で拒否する。
+ */
+export function scopeTypeChecks(deps: DashboardDeps, aggregator: DashboardAggregator): void {
+  const complete = { days: 7, projectIds: ['mine'], userId: 'user-1' };
+  void deps.dashboard('user-1', complete);
+  void aggregator.load(complete);
+  // @ts-expect-error projectIdsの省略
+  void deps.dashboard('user-1', { days: 7, userId: 'user-1' });
+  // @ts-expect-error userIdの省略
+  void deps.dashboard('user-1', { days: 7, projectIds: ['mine'] });
+  // @ts-expect-error projectIdsの省略
+  void aggregator.load({ days: 7, userId: 'user-1' });
+  // @ts-expect-error userIdの省略
+  void aggregator.load({ days: 7, projectIds: ['mine'] });
+  // @ts-expect-error undefinedの明示も省略と同じ
+  void aggregator.load({ days: 7, projectIds: undefined, userId: 'user-1' });
 }
 
 describe('認証と認可', () => {

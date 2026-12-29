@@ -265,7 +265,7 @@ Phase 5のDNS切替は、新しい`workers.dev` URLの案内に読み替える�
     - `GET /api/views/projects/:id/graph`(knowledge graph)
     - `GET /api/views/search?q=`(読める全projectの検索)
     - `GET /api/views/dashboard?days=&project=`(利用状況の集計)
-  - **Dashboardの集計はDurable Object**(`DashboardAggregator`、利用者ごとに1つ): 数千行の集計はWorkerの10 msに収まらない。実装前の試作で、集計(JSON parseを除く)はNode.jsの中央値で1,000行3.1 ms、5,000行12.5 ms、20,000行54.8 ms、D1応答相当のJSON parseは5,000行で6.3 msだった。DOはD1の`telemetry_events`を読むだけで何も保存しない。認可はWorkerのhandlerが済ませ、DOは受け取った`scope`を信頼するので、呼び出し側は必ず`projectIds`と`userId`を渡す(省略すると全件を数える)。
+  - **Dashboardの集計はDurable Object**(`DashboardAggregator`、利用者ごとに1つ): 数千行の集計はWorkerの10 msに収まらない。実装前の試作で、集計(JSON parseを除く)はNode.jsの中央値で1,000行3.1 ms、5,000行12.5 ms、20,000行54.8 ms、D1応答相当のJSON parseは5,000行で6.3 msだった。DOはD1の`telemetry_events`を読むだけで何も保存しない。認可はWorkerのhandlerが済ませ、DOは受け取った`scope`を信頼するので、`projectIds`と`userId`は`AuthorizedDashboardScope`型で必須にする(`loadDashboard`は省略すると全件を数えるため、省略を型検査で拒否する)。
   - **画面JSXの共有**: 画面のJSXは`src/components/views/`へ切り出し、Next.jsのpageと`cloudflare/web/`のSPAが同じcomponentを使う。データの取得はpageとSPAのloaderが行う。共有componentが使う`next/link`と`next/navigation`は、Viteのaliasとtsconfigの`paths`で`cloudflare/web/src/shims/`(React Router)へ差し替える。Phase 6でNext.jsを削除するときに、componentのimportを`react-router`へ置き換えてshimを消す。
   - **bundleは分割しない**: 1ファイルなら、deploy後に古い画面が消えたchunkを読みに行かない。実装後のJSは878.66 kB(gzip 270.23 kB、`vite build`の表示)である(計画時の試作は703 KBと見積もっていた)。
   - **buildとCSP**: `build:web`は`NODE_ENV=production`に固定する(開発コンテナは`development`を設定しており、そのままではViteが開発用のReactを出力する)。zodの`new Function`の試行がCSP違反になるので、`cloudflare/web/src/zod-jitless.ts`を`main.tsx`の最初のimportにする。

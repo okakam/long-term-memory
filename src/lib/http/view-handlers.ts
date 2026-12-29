@@ -3,7 +3,7 @@ import type { KgGraphData } from '@/lib/graph/builder';
 import type { MemoryServicePort, ProjectSummary } from '@/lib/memory/port';
 import { MEMORY_TYPES, type MemorySummary, type MemoryType } from '@/lib/memory/types';
 import { assertMemoryName, SHARED_PROJECT_ID } from '@/lib/slug';
-import { parseDays, type DashboardData, type DashboardScope } from '@/lib/telemetry/dashboard';
+import { parseDays, type AuthorizedDashboardScope, type DashboardData } from '@/lib/telemetry/dashboard';
 
 import type { HttpDeps, WebPrincipal } from './deps';
 import type {
@@ -28,7 +28,7 @@ const SEARCH_LIMIT = 50;
 
 /** 読み取りAPIの依存。`dashboard`は認可済みの`scope`を、利用者ごとの集計先で集計する。 */
 export interface DashboardDeps extends HttpDeps {
-  dashboard(userId: string, scope: DashboardScope): Promise<DashboardData>;
+  dashboard(userId: string, scope: AuthorizedDashboardScope): Promise<DashboardData>;
 }
 
 // 権限やsessionは変わるので、エラーを含む全応答をcacheさせない。

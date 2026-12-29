@@ -16,7 +16,8 @@ export class ApiError extends Error {
  * それ以外の失敗と通信断は、ログインし直しても直らないので例外にして`ErrorPage`で再試行させる。
  */
 export async function apiGet<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(path, { signal });
+  // `cache-control`を返さないGET API(tokenの情報、projectの一覧など)もあるので、送る側でcacheを使わせない。
+  const response = await fetch(path, { signal, cache: 'no-store' });
   if (response.status === 401) throw redirect('/sign-in');
   if (!response.ok) throw new ApiError(response.status);
   return await response.json() as T;

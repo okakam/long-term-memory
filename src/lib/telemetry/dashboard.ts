@@ -35,6 +35,9 @@ export interface DashboardScope {
   selectedProject?: string;
 }
 
+/** 認証のある環境で使う集計の範囲。省略すると全利用者のeventを数える項目を、型で必須にする。 */
+export type AuthorizedDashboardScope = DashboardScope & Required<Pick<DashboardScope, 'projectIds' | 'userId'>>;
+
 export interface DashboardData {
   days: number;
   window_start: string;
