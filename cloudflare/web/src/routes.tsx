@@ -1,14 +1,29 @@
-import { Outlet, type RouteObject } from 'react-router';
+import { Outlet, ScrollRestoration, type RouteObject } from 'react-router';
 
 import { Header } from '@/components/Header';
 import type { MeResponse } from '@/lib/http/view-types';
 
 import { ApiError, apiGet } from './api';
 import { ErrorPage } from './pages/ErrorPage';
+import {
+  GraphPage,
+  graphLoader,
+  MemoriesPage,
+  memoriesLoader,
+  MemoryDetailPage,
+  memoryLoader,
+  ProjectPage,
+  projectLoader,
+  ProjectsPage,
+  projectsLoader,
+  SearchPage,
+  searchLoader,
+} from './pages/read-pages';
 import { SignPage } from './pages/SignPage';
 
 function AppShell() {
-  return <><Header /><Outlet /></>;
+  // Next.jsと同じく、画面を移ったら先頭から表示する。data modeではscriptを描画しないので、CSPに影響しない。
+  return <><Header /><Outlet /><ScrollRestoration /></>;
 }
 
 /** SPAの全route。ログインが要る画面は、sessionを確かめる`id: 'session'`のlayoutの`children`へ置く。 */
@@ -26,7 +41,20 @@ export const routes: RouteObject[] = [
         // 最初の読み込みが終わるまでの表示。Headerは先に出す。
         hydrateFallbackElement: <main aria-busy="true" />,
         children: [
-          { path: '*', loader: () => { throw new ApiError(404); }, errorElement: <ErrorPage /> },
+          {
+            // 各画面の失敗を、ここでまとめて表示する。
+            errorElement: <ErrorPage />,
+            children: [
+              { path: '/', loader: projectsLoader, element: <ProjectsPage /> },
+              { path: '/search', loader: searchLoader, element: <SearchPage /> },
+              { path: '/p/:slug', loader: projectLoader, element: <ProjectPage /> },
+              { path: '/p/:slug/graph', loader: graphLoader, element: <GraphPage /> },
+              { path: '/p/:slug/memories', loader: memoriesLoader, element: <MemoriesPage /> },
+              { path: '/p/:slug/memories/:name', loader: memoryLoader, element: <MemoryDetailPage /> },
+              // loaderが必ず失敗するので`element`は描画されない。ないとReact Routerが警告する。
+              { path: '*', loader: () => { throw new ApiError(404); }, element: <></> },
+            ],
+          },
         ],
       },
     ],

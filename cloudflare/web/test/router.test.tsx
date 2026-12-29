@@ -1,9 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createMemoryRouter } from 'react-router';
-import { RouterProvider } from 'react-router/dom';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-
-import type { MeResponse } from '@/lib/http/view-types';
 
 const firebase = vi.hoisted(() => ({
   establishSession: vi.fn(async () => undefined),
@@ -15,26 +11,7 @@ const firebase = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/auth/firebase-client', () => firebase);
 
-import { routes } from '../src/routes';
-
-type Reply = number | 'network-error' | object;
-
-const me: MeResponse = { user_id: 'user-1', can_manage_shared: false };
-
-/** pathごとの応答を決める。数値は本文が`{}`のstatus、objectは200のJSON。決めていないpathは通信エラーにする。 */
-function respond(replies: Record<string, Reply>) {
-  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
-    const reply = replies[path] ?? 'network-error';
-    if (reply === 'network-error') throw new TypeError('Failed to fetch');
-    return typeof reply === 'number' ? Response.json({}, { status: reply }) : Response.json(reply);
-  }));
-}
-
-function open(path: string) {
-  const router = createMemoryRouter(routes, { initialEntries: [path] });
-  render(<RouterProvider router={router} />);
-  return router;
-}
+import { me, open, respond } from './helpers';
 
 async function signInWithPasswordForm() {
   fireEvent.change(await screen.findByLabelText('メールアドレス'), { target: { value: 'user@example.test' } });

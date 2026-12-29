@@ -31,5 +31,5 @@ export default defineConfig({
   // `cloudflare/dist`はWorkerの出力なので分ける。bundleは分割しない(deploy後に古い画面が消えたchunkを読みに行かない)。
   build: { outDir: resolve(webRoot, '../dist-web'), emptyOutDir: true, chunkSizeWarningLimit: 1500 },
   server: { fs: { allow: [repoRoot] } },
-  test: { environment: 'happy-dom', include: ['test/**/*.test.{ts,tsx}'] },
+  test: { environment: 'happy-dom', include: ['test/**/*.test.{ts,tsx}'], setupFiles: ['test/setup.ts'] },
 });
