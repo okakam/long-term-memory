@@ -72,5 +72,35 @@ Cloud Runと同じ`scripts/cloud-run-smoke.ts`を、変更せずに`wrangler dev
 
    `Cloud Run smoke: PASS`が出れば合格である。
 
+## 画面の確認
+
+SPAを`wrangler dev`で確かめる。結果は`docs/cloudflare-poc-results.md`の9章にある。
+
+### Firebaseを使わない確認
+
+1. `pnpm --dir cloudflare dev`を起動する(起動の前に`pnpm build:web`が走る)。
+2. web sessionを作る。`--web-session`はproject `smoke`を用意したあと、PATを作らずに、8時間有効の`ltm_session`の値だけを標準出力へ出し、失効させない。ローカルD1にだけ書く。
+
+   ```sh
+   SESSION=$(node cloudflare/scripts/dev-bootstrap.mjs --web-session)
+   ```
+
+3. browserで`http://localhost:8787/sign-in`を開き、DevToolsのConsoleで次を実行してから、`http://localhost:8787/`を開く(値は`echo "$SESSION"`で確かめる)。Chromiumは`http://localhost`で`Secure` cookieを受け付ける。
+
+   ```js
+   document.cookie = 'ltm_session=<値>; Path=/; Secure'
+   ```
+
+- Firebaseの値が空なので、`GET /api/auth/config`は503になり、Headerには「ログイン」「登録」が出る。ログアウトは確かめられない。
+- 使い終わった値は共有しない。早く無効にするには、そのcookieで`DELETE /api/auth/session`を呼ぶ。
+
+### Firebaseでのログイン
+
+1. `.dev.vars`の`FIREBASE_PROJECT_ID`・`FIREBASE_API_KEY`・`FIREBASE_AUTH_DOMAIN`・`FIREBASE_APP_ID`に、FirebaseのWeb設定(公開値)を入れる。
+2. Firebaseの承認済みドメインに`localhost`がなければ追加する。
+3. `wrangler dev`を起動し直し、`/sign-in`でGoogle popupとEmail/Passwordのログイン、ログアウト、`/sign-up`を確かめる。
+
+## stateとCron
+
 - ローカルのstate(D1・R2・DO)は`cloudflare/.wrangler/state`にある。最初からやり直すときは、`wrangler dev`を止めてからこのdirectoryを消す。
 - Cron(`scheduled`)はローカルでは自動で動かない。試すときは`curl "http://localhost:8787/cdn-cgi/local/scheduled"`で呼ぶ。

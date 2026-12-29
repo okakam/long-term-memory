@@ -226,3 +226,94 @@ deployせず、`wrangler dev`(wrangler 4.168、ローカルのD1・R2・DO)で�
 | 上限(非圧縮64MiB)に対する比率 | 約2.2% | 約3.2% |
 
 判定: **合格**。旧Free上限(圧縮後3MB)で見ても約13%である。
+
+## 9. Phase 3のローカル全画面確認(2026-12-29)
+
+**Phase 3はまだ完了していない。** 実在するFirebase設定とアカウントを要する`/sign-in`・`/sign-up`のログインとログアウトは、ユーザーの確認待ちである(9.5)。このほか、直していない不具合がある(9.3)。
+
+### 9.1 方法
+
+- deployせず、`wrangler dev`(wrangler 4.168、ローカルのD1・R2・DO)を、空のstate(`--persist-to`)で起動した。Firebaseの値は空のままにした。
+- browserはPlaywright 1.56.1のheadless Chromium 141で、1280pxと390pxの幅を使った。`dev-bootstrap.mjs --web-session`の値を`ltm_session` cookie(`Secure`・`HttpOnly`)として入れた。Chromiumは`http://localhost`へも`Secure` cookieを送るので、Workerのcookie設定は変えていない。
+- データはMCPの`remember_project_fact`・`remember_feedback`で入れた4件(link・entities・triples・`supersedes`を持つ)を基本にし、削除・復元の確認用の記憶を足した。member外のprojectとOAuth接続は、ローカルD1へ直接入れた(OAuthはローカルでは無効である)。
+- `dev-bootstrap.mjs`は、引数なしのPATで`scripts/cloud-run-smoke.ts`が`PASS`し、`--web-session`の値をcookieにした`GET /api/auth/me`が200になった。
+- この環境には日本語fontがなく、screenshotの日本語は表示できない。文言はDOMの文字列で確かめた。日本語の見た目は未確認である。
+
+### 9.2 画面ごとの結果
+
+次の条件は、表の全画面を両方の幅で開いて確かめた。
+
+- 直接URLを開いた表示と、再読み込み後の表示が一致する: 合格。
+- CSP違反: 最初は**全画面で`script-src eval`が1件**出た。zodが`new Function`を試すためである。`z.config({ jitless: true })`に当たる設定をSPAの起動時に行うように直し(`cloudflare/web/src/zod-jitless.ts`)、再確認で0件になった。
+- page errorと外部originへの通信: 0件。
+- console error: アプリが出すものは0件。ただしChromiumの`Failed to load resource`は出る。全画面の`GET /api/auth/config`の503(Firebaseの値が空のため)と、403・404・401を期待する画面の読み取りAPIである。Firebaseを設定した状態の0件は、9.5で確かめる。
+
+| 画面 | 確かめた操作 | 1280px | 390px |
+|---|---|---|---|
+| `/` | projectへ移動、戻る・進む | 合格 | 合格 |
+| `/search` | 日本語で検索し、詳細へ移動 | 合格 | 合格(結果の表が12pxはみ出す) |
+| `/p/smoke` | 種別link | 合格 | 合格 |
+| `/p/smoke/memories` | type・tagの絞り込み、削除 | 合格 | 操作は合格。表がはみ出す |
+| `/p/smoke/memories/:name` | Markdown、置き換え先、link、本文中のHTMLを実行しない | 合格 | 操作は合格。長いcode blockではみ出す |
+| `/p/smoke/memories/:name/edit` | 保存、保存失敗の表示、Cancel、削除、別の記憶への切り替え | 操作は合格。**表示崩れ**(9.3) | 操作は合格。長いcode blockではみ出す |
+| `/p/smoke/graph` | 表示切替、tag、focus | 合格 | 合格 |
+| 同上 | ダブルクリックで詳細へ移動 | **不合格**(9.3) | **不合格**(9.3) |
+| `/projects` | project作成・選択、member表示・追加・role変更・削除、棚卸し設定の保存、履歴と復元 | 合格 | 合格 |
+| `/dashboard` | 7・30・90日、project絞り込み | 合格 | 合格 |
+| `/settings/tokens` | PATの作成、失効、OAuth接続の表示と失効 | 条件つき合格(9.4) | 条件つき合格(9.4) |
+| 不正なURL、不正なslug、member外・存在しないproject、ない記憶 | Task 5の表示(member外と存在しないprojectは同じ文言) | 合格 | 合格 |
+| 未ログイン、使用中のsession失効 | `/sign-in`へ移る。`/sign-in`・`/sign-up`のformを表示する | 合格 | 合格(失効は1280pxだけ) |
+| 読み取りの500・通信断 | ログインへ移らず、再試行で回復する | 合格 | 合格 |
+
+- 復元の確認用のarchiveは、ローカルのMCPの`maintenance_apply`(`supersedes`指定による置き換え)で作った。
+- 一覧・検索・編集の横はみ出しは、Next.jsと共有するCSS(`src/app/globals.css`)とcomponentによる。Cloud Runでも同じはずだが、Next.jsを起動しての比較はしていない。画面デザインの変更はPhase 3の対象外なので、直していない。
+
+### 9.3 直していない不具合
+
+いずれもNext.jsと共有するcomponent・CSSにある。直すとCloud Run版の挙動も変わるので、扱いはユーザーの判断を待つ。
+
+1. **knowledge graphのダブルクリックで詳細へ移動しない。** `src/components/KgGraph.tsx`はnodeのdragを無効にしているので、nodeに`nopan` classが付かない。React Flowのダブルクリックzoomがeventを止め、拡大されるだけになる。
+   - 再現: `/p/smoke/graph`で記憶のnodeをダブルクリックする。URLは変わらず、graphが2倍に拡大する。nodeの`↗`からは移動できる。
+   - 修正候補: `ReactFlow`に`zoomOnDoubleClick={false}`を付ける。一時的に付けて試すと、1280pxでは詳細へ移動した。
+   - 390pxではそれだけでは直らない。1回目のクリックで「Clear focus」buttonが出てtoolbarが折り返し、graphが50px下がるので、2回目がnodeを外れる。
+2. **編集画面の表示崩れ。** 本文に長い1行のcode blockがあると、1280pxでも入力欄の列が約80pxまで縮み、previewが右へはみ出す(`.editor-grid`の列が中身の最小幅より縮まない)。
+3. **失効したOAuth接続が、再読み込みすると有効に見える。** 一覧APIは`revoked_at`の入った接続も返し、`OAuthGrantSettings`はそれを区別しない。SQLite・D1・Firestoreのstoreがどれも同じなので、Cloud Runでも同じはずである(未確認)。D1では失効済みになっていた。
+4. graphの左下の凡例が、zoom操作buttonの一番下(全体表示)に重なる。
+
+### 9.4 `/settings/tokens`の条件
+
+- PATを失効させるbuttonは、画面にない(`PatTokenSettings`。Cloud Runと同じ)。`DELETE /api/auth/tokens?token_id=`で失効させ、画面に「(失効)」と出ること、そのPATが401になることを確かめた。
+- OAuth接続はD1へ直接入れた行で、表示と失効を確かめた(失効後の再表示は9.3の3)。
+
+### 9.5 残りの確認(ユーザーの作業)
+
+- [ ] `cloudflare/.dev.vars`へFirebaseのWeb設定(公開値)を入れる。
+- [ ] `/sign-in`でGoogle popupとEmail/Passwordのログイン、ログアウトを確かめる。`/sign-up`も確かめる。`localhost`が承認済みドメインになければ、Firebase側へ追加する。
+- [ ] ログイン後の画面で、console errorとCSP違反が0件であることを確かめる。Firebase SDKが動く状態のCSPは、まだ確かめていない。
+
+手順は`cloudflare/README.md`の「画面の確認」にある。
+
+### 9.6 `_headers`
+
+`curl -sI`で、`/`と`/p/smoke/memories`のHTML応答(どちらも200)に次が付くことを確かめた。
+
+- `Strict-Transport-Security: max-age=63072000; includeSubDomains; preload`
+- `X-Content-Type-Options: nosniff`
+- `Referrer-Policy: strict-origin-when-cross-origin`
+- `X-Frame-Options: DENY`
+- `Content-Security-Policy`(`cloudflare/web/public/_headers`の値と同じ)
+
+`/assets/*`のJSには、これらに加えて`Cache-Control: public, max-age=31536000, immutable`が付く。HTMLは`public, max-age=0, must-revalidate`である。
+
+### 9.7 読み取りAPIの応答時間(ローカル)
+
+`wrangler dev`で測ったwall時間で、本番の値ではない。CPU時間は分けて測っていない。同じrequestを21回送り、初回と、残り20回の中央値・最大を示す。
+
+| API | データ | 初回 | 中央値 | 最大 |
+|---|---|---|---|---|
+| `GET /api/views/projects/:id/memories` | 記憶2,500件(応答は約46万文字) | 1,515 ms | 1,382 ms | 1,441 ms |
+| `GET /api/views/dashboard`(30日) | 呼び出し5,038件 | 85 ms | 70 ms | 81 ms |
+| `GET /api/views/dashboard?days=7` | 呼び出し3,167件 | 52 ms | 52 ms | 68 ms |
+
+- 一覧は、時間のほぼすべてがDOの呼び出しだった。1 requestでDO SQLiteの文を約4,200回実行している(記憶ごとの追加の問い合わせ)。DOにはWorkerの10 msの制限はないが、Phase 4でDOのCPU時間と読み取り行数を確かめ、必要ならまとめて読む。
+- bundleは878.66 kB(gzip 270.23 kB、`vite build`の表示)である。
