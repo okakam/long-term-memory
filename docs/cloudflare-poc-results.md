@@ -279,6 +279,7 @@ deployせず、`wrangler dev`(wrangler 4.168、ローカルのD1・R2・DO)で�
 2. **編集画面の表示崩れ。** 本文に長い1行のcode blockがあると、1280pxでも入力欄の列が約80pxまで縮み、previewが右へはみ出す(`.editor-grid`の列が中身の最小幅より縮まない)。
 3. **失効したOAuth接続が、再読み込みすると有効に見える。** 一覧APIは`revoked_at`の入った接続も返し、`OAuthGrantSettings`はそれを区別しない。SQLite・D1・Firestoreのstoreがどれも同じなので、Cloud Runでも同じはずである(未確認)。D1では失効済みになっていた。
 4. graphの左下の凡例が、zoom操作buttonの一番下(全体表示)に重なる。
+5. 390pxの幅で横にはみ出す。`/search`は結果の表、記憶一覧は表、記憶の詳細と編集は長いcode blockが原因である(9.2)。
 
 ### 9.4 `/settings/tokens`の条件
 

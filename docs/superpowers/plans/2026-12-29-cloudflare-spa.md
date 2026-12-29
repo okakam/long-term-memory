@@ -74,7 +74,7 @@ Cloud Runの画面は件数や検索結果の表示のために全記憶の本�
   - `listProjects(options?: { only?: readonly string[] }): Awaitable<ProjectSummary[]>`。`only`があれば、そのIDだけを返す。省略時の結果は変えない。
 - `methods.ts`: 3つの新しいmethodを`PROJECT_ARG`(`args[0]`)と`PORT_METHOD_ACCESS`(`'read'`)へ加える。
 
-- [ ] **Step 1: 失敗するtestを書く**
+- [x] **Step 1: 失敗するtestを書く**
 
 契約test(ルートとworkerdの両方で動く)に加える。serviceと書き込みの用意は、このファイルの既存testと同じ方法を使う。
 
@@ -108,21 +108,21 @@ test('readKgGraph・countByType・searchSummaries は __shared__ でも grantsSh
 });
 ```
 
-- [ ] **Step 2: 失敗を確認する**
+- [x] **Step 2: 失敗を確認する**
 
 Run: `pnpm exec vitest run tests/lib/memory/view-reads.test.ts`と`pnpm --dir cloudflare exec vitest run test/memory-router.test.ts test/cloud-memory-service.test.ts`
 Expected: FAIL(`searchSummaries is not a function`等)
 
-- [ ] **Step 3: 実装する**
+- [x] **Step 3: 実装する**
 
 `CloudMemoryService.searchSummaries`は、`fulltextRows`の結果を`hydrateSearchRows`と同じ`rerank`・`limit`にかけ、`hydrate`の代わりに`summary`を使う。並び替え部分は両者で共有する。`countByType`は`GROUP BY type`の1文。local `MemoryService`は既存の`searchFulltext`・SQLから組み立てる。routerの`listProjects({ only })`はD1の全件一覧を読まず、`only`の各IDを`withProject`へ渡す。
 
-- [ ] **Step 4: 通ることを確認する**
+- [x] **Step 4: 通ることを確認する**
 
 Run: Step 2のコマンド、`pnpm exec tsc --noEmit`、`pnpm --dir cloudflare typecheck`、`pnpm exec vitest run tests/lib/workers-safe.test.ts`
 Expected: PASS
 
-- [ ] **Step 5: Commit** — `feat(cloudflare): 本文を読まない一覧methodを記憶serviceへ追加`
+- [x] **Step 5: Commit** — `feat(cloudflare): 本文を読まない一覧methodを記憶serviceへ追加`
 
 ### Task 2: 読み取りAPI(project・記憶・検索・graph・本人)
 
@@ -158,7 +158,7 @@ export interface SearchViewResponse { results: Array<{ project_id: string; memor
 
 エラーは本文`text/plain`で、401 `authentication required`、403 `project access denied`、404 `memory not found`、400(slug不正)、その他500 `request failed`。500の原因は`error.name`だけをlogへ出す。
 
-- [ ] **Step 1: 失敗するtestを書く**
+- [x] **Step 1: 失敗するtestを書く**
 
 ```ts
 test.each(['/api/auth/me', '/api/views/projects', '/api/views/projects/p', '/api/views/projects/p/memories',
@@ -207,10 +207,10 @@ test('応答はcacheさせない', async () => {
 });
 ```
 
-- [ ] **Step 2:** `pnpm --dir cloudflare exec vitest run test/view-routes.test.ts`で、404によるFAILを確認する。
-- [ ] **Step 3:** 上の表のとおりhandlerと`viewRoutes(deps: (c: WorkerContext) => HttpDeps): Hono<{ Bindings: Env }>`を実装し、`index.ts`へ加える。DO RPCを越えたエラーは`memory-handlers.ts`と同じく`name`でも判定する。
-- [ ] **Step 4:** Step 2のコマンド、`pnpm --dir cloudflare typecheck`、`pnpm exec vitest run tests/lib/workers-safe.test.ts`がPASSすることを確認する。
-- [ ] **Step 5: Commit** — `feat(cloudflare): Web UI用の読み取りAPIを追加`
+- [x] **Step 2:** `pnpm --dir cloudflare exec vitest run test/view-routes.test.ts`で、404によるFAILを確認する。
+- [x] **Step 3:** 上の表のとおりhandlerと`viewRoutes(deps: (c: WorkerContext) => HttpDeps): Hono<{ Bindings: Env }>`を実装し、`index.ts`へ加える。DO RPCを越えたエラーは`memory-handlers.ts`と同じく`name`でも判定する。
+- [x] **Step 4:** Step 2のコマンド、`pnpm --dir cloudflare typecheck`、`pnpm exec vitest run tests/lib/workers-safe.test.ts`がPASSすることを確認する。
+- [x] **Step 5: Commit** — `feat(cloudflare): Web UI用の読み取りAPIを追加`
 
 ### Task 3: Dashboard集計とそのDO
 
@@ -250,7 +250,7 @@ export class DashboardAggregator extends DurableObject<Env> { load(scope: Dashbo
 - DOは`env.DASHBOARD.idFromName(userId)`で選び、`D1TelemetryStore`から読むだけで、何も保存しない。`wrangler.jsonc`へbinding `DASHBOARD`とmigration `{ "tag": "v2", "new_sqlite_classes": ["DashboardAggregator"] }`を**追加**する(`v1`は変えない)。
 - `workerHttpDeps`の戻り値は`DashboardDeps & { authStore: D1AuthStore }`にする。認可(project絞り込みの`assertProjectAccess`と、絞り込みなしの`projectIds`=本人のproject + `__shared__`)はhandlerが済ませ、DOは受け取ったscopeを信頼する。
 
-- [ ] **Step 1: 失敗するtestを書く**
+- [x] **Step 1: 失敗するtestを書く**
 
 ```ts
 // tests/lib/telemetry/dashboard.test.ts
@@ -277,10 +277,10 @@ test('project指定なしなら accessible_projects にroleを付けて返す');
 test('telemetry_eventsが読めなくても200で telemetry_unavailable: true');  // tableをDROPして確かめる
 ```
 
-- [ ] **Step 2:** `pnpm exec vitest run tests/lib/telemetry/dashboard.test.ts`と`pnpm --dir cloudflare exec vitest run test/dashboard-view.test.ts`でFAILを確認する。
-- [ ] **Step 3:** `dashboard/page.tsx`の集計部分を`loadDashboard`へ移し、pageもそれを呼ぶ。`load`が失敗したときのlogは現行の文言のままにする。続けてDO・handler・配線を実装する。
-- [ ] **Step 4:** Step 2のコマンド、`pnpm exec vitest run tests/app/dashboard.test.ts tests/lib/workers-safe.test.ts`、両方の型検査がPASSすることを確認する。
-- [ ] **Step 5: Commit** — `feat(cloudflare): Dashboardの集計をDurable Objectで行う`
+- [x] **Step 2:** `pnpm exec vitest run tests/lib/telemetry/dashboard.test.ts`と`pnpm --dir cloudflare exec vitest run test/dashboard-view.test.ts`でFAILを確認する。
+- [x] **Step 3:** `dashboard/page.tsx`の集計部分を`loadDashboard`へ移し、pageもそれを呼ぶ。`load`が失敗したときのlogは現行の文言のままにする。続けてDO・handler・配線を実装する。
+- [x] **Step 4:** Step 2のコマンド、`pnpm exec vitest run tests/app/dashboard.test.ts tests/lib/workers-safe.test.ts`、両方の型検査がPASSすることを確認する。
+- [x] **Step 5: Commit** — `feat(cloudflare): Dashboardの集計をDurable Objectで行う`
 
 ### Task 4: SPAの土台(build、router、ログイン、header)
 
@@ -304,13 +304,13 @@ test('telemetry_eventsが読めなくても200で telemetry_unavailable: true');
   - `"build": "pnpm build:web && wrangler deploy --dry-run --outdir dist"`
   - `"dev": "pnpm build:web && wrangler dev"`、`"dev:web": "vite build -c web/vite.config.ts --watch"`
 
-- [ ] **Step 1: 依存と設定を加える**
+- [x] **Step 1: 依存と設定を加える**
 
 `pnpm --dir cloudflare add -E react@19.3.0 react-dom@19.3.0`、`pnpm --dir cloudflare add react-router@^8.5.5`、`pnpm --dir cloudflare add -D vite@^8.4.4 @vitejs/plugin-react@^6.4.0 @types/react@^19 @types/react-dom@^19 happy-dom@^21 @testing-library/react@^16.3.3`。
 
 `vite.config.ts`で決めておく値: `root`は`cloudflare/web`、`build.outDir`は`cloudflare/dist-web`(`emptyOutDir: true`)、`chunkSizeWarningLimit: 1500`、`server.fs.allow`はリポジトリroot、aliasは`@`→`src`・`next/link`・`next/navigation`→shims、`dedupe: ['react', 'react-dom']`、`define`で`process.env.NEXT_PUBLIC_FIREBASE_{API_KEY,AUTH_DOMAIN,PROJECT_ID,APP_ID}`→`'undefined'`、testは`environment: 'happy-dom'`。`tsconfig.json`は`../tsconfig.json`を継承し、`lib`にDOM、`jsx: react-jsx`、aliasと同じ`paths`を持つ。`main.tsx`は`src/app/globals.css`を読む。`index.html`は`lang="ja"`、titleは`long-term-memory`、inline scriptなし。
 
-- [ ] **Step 2: 失敗するtestを書く**
+- [x] **Step 2: 失敗するtestを書く**
 
 `router.test.tsx`は`createMemoryRouter(routes, { initialEntries })`をrenderし、`fetch`を差し替える。`@/lib/auth/firebase-client`は`vi.mock`する。
 
@@ -344,10 +344,10 @@ test('未定義のURLは「見つかりませんでした。」とHeaderを表�
 `versions.test.ts`: ルートと`cloudflare/`の`package.json`で`react`・`react-dom`が同じ文字列である。
 `routing.test.ts`へ加える: `/p/x/memories`のHTMLが`/assets/`のscriptを参照し、その`/assets/*.js`が200で`text/javascript`を返す。`/api/views/unknown`はJSONの404のまま。
 
-- [ ] **Step 3:** `pnpm --dir cloudflare exec vitest run -c web/vite.config.ts`でFAILを確認する。
-- [ ] **Step 4:** 上のInterfacesのとおり実装する。`SignPage({ mode })`は`<main className="auth-shell">`に`FirebaseAuthForm`を置き、`continuation`は`oauthAuthorizationContinuation(searchParams.get('oauth_transaction'))`とする。`index.ts`の`notFound`の挙動は変えない。
-- [ ] **Step 5:** `pnpm --dir cloudflare test`、`pnpm --dir cloudflare typecheck`、`pnpm --dir cloudflare build`、`pnpm lint`がPASSし、`grep -c 'process\.env' cloudflare/dist-web/assets/*.js`が`0`であることを確認する。
-- [ ] **Step 6: Commit** — `feat(cloudflare): Vite + React SPAの土台とログインを追加`
+- [x] **Step 3:** `pnpm --dir cloudflare exec vitest run -c web/vite.config.ts`でFAILを確認する。
+- [x] **Step 4:** 上のInterfacesのとおり実装する。`SignPage({ mode })`は`<main className="auth-shell">`に`FirebaseAuthForm`を置き、`continuation`は`oauthAuthorizationContinuation(searchParams.get('oauth_transaction'))`とする。`index.ts`の`notFound`の挙動は変えない。
+- [x] **Step 5:** `pnpm --dir cloudflare test`、`pnpm --dir cloudflare typecheck`、`pnpm --dir cloudflare build`、`pnpm lint`がPASSし、`grep -c 'process\.env' cloudflare/dist-web/assets/*.js`が`0`であることを確認する。
+- [x] **Step 6: Commit** — `feat(cloudflare): Vite + React SPAの土台とログインを追加`
 
 ### Task 5: 読むだけの画面(一覧・検索・project・記憶・graph)
 
@@ -368,7 +368,7 @@ test('未定義のURLは「見つかりませんでした。」とHeaderを表�
 - `<form method="get">`はそのまま使う。SPAでもページを読み込み直し、Static Assetsのfallbackを経て同じURLが開く。
 - slug・nameの検査はloaderの先頭で行い、不正なら通信せずに現行と同じ`Invalid project slug.`を表示する。
 
-- [ ] **Step 1: 失敗するtestを書く**
+- [x] **Step 1: 失敗するtestを書く**
 
 ```tsx
 test('/ はproject一覧を表示する', ...);                       // 名前のリンク先 /p/alpha、件数、sharedの印、未更新は「—」
@@ -390,10 +390,10 @@ test('別の記憶へのリンクを押すと、新しい記憶の内容に替�
 
 `...`のtestも、コメントの値をそのままassertionにする。
 
-- [ ] **Step 2:** `pnpm --dir cloudflare exec vitest run -c web/vite.config.ts`でFAILを確認する。
-- [ ] **Step 3:** JSXを`views/`へ移してNext.jsのpageから使い、`pnpm exec vitest run tests/app/pages.test.ts`がPASSすることを確かめる。そのあとSPAのloaderとrouteを書く。loaderは`request.signal`を`apiGet`へ渡す。`GraphView`には`key={slug}`を付ける。
-- [ ] **Step 4:** Step 2のコマンド、`pnpm test`、`pnpm exec tsc --noEmit`、`pnpm lint`、`pnpm --dir cloudflare typecheck`がPASSすることを確認する。
-- [ ] **Step 5: Commit** — `feat(cloudflare): 一覧・検索・記憶・graphの画面をSPAで表示`
+- [x] **Step 2:** `pnpm --dir cloudflare exec vitest run -c web/vite.config.ts`でFAILを確認する。
+- [x] **Step 3:** JSXを`views/`へ移してNext.jsのpageから使い、`pnpm exec vitest run tests/app/pages.test.ts`がPASSすることを確かめる。そのあとSPAのloaderとrouteを書く。loaderは`request.signal`を`apiGet`へ渡す。`GraphView`には`key={slug}`を付ける。
+- [x] **Step 4:** Step 2のコマンド、`pnpm test`、`pnpm exec tsc --noEmit`、`pnpm lint`、`pnpm --dir cloudflare typecheck`がPASSすることを確認する。
+- [x] **Step 5: Commit** — `feat(cloudflare): 一覧・検索・記憶・graphの画面をSPAで表示`
 
 ### Task 6: 操作する画面(編集・project管理・設定・Dashboard)
 
@@ -412,7 +412,7 @@ test('別の記憶へのリンクを押すと、新しい記憶の内容に替�
 - componentは初期値をstateへ写すので、SPAでは対象が変わったら作り直す: `MemoryEditView`は`key={slug + '/' + name}`、`ProjectManagementView`は`key={selectedProjectId ?? ''}`。
 - `/projects?project=`がmemberでないprojectなら、現行と同じく403の画面にする(`GET /api/projects`の一覧にあるかで判定)。`/p/__shared__/memories/:name/edit`は通信せず`shared scope is read-only`を表示する。
 
-- [ ] **Step 1: 失敗するtestを書く**
+- [x] **Step 1: 失敗するtestを書く**
 
 ```tsx
 test('編集画面を別の記憶へ切り替えると、入力値も保存先も新しい記憶になる', async () => {
@@ -434,10 +434,10 @@ test('/dashboard?days=7&project=alpha は条件をAPIへ渡し、期間リンク
 test('telemetry_unavailable なら読み込めなかったことを表示する', ...); // '利用履歴を読み込めませんでした。'を含む
 ```
 
-- [ ] **Step 2:** `pnpm --dir cloudflare exec vitest run -c web/vite.config.ts`でFAILを確認する。
-- [ ] **Step 3:** JSXを移し、Next.js側のtestを通してからSPAのloaderとrouteを書く。
-- [ ] **Step 4:** Task 5のStep 4と同じ検査がPASSすることを確認する。
-- [ ] **Step 5: Commit** — `feat(cloudflare): 編集・project管理・設定・Dashboardの画面をSPAで表示`
+- [x] **Step 2:** `pnpm --dir cloudflare exec vitest run -c web/vite.config.ts`でFAILを確認する。
+- [x] **Step 3:** JSXを移し、Next.js側のtestを通してからSPAのloaderとrouteを書く。
+- [x] **Step 4:** Task 5のStep 4と同じ検査がPASSすることを確認する。
+- [x] **Step 5: Commit** — `feat(cloudflare): 編集・project管理・設定・Dashboardの画面をSPAで表示`
 
 ### Task 7: ローカルでの全画面確認
 
@@ -447,9 +447,9 @@ test('telemetry_unavailable なら読み込めなかったことを表示する'
 **Interfaces:**
 - Produces: `node cloudflare/scripts/dev-bootstrap.mjs --web-session`。project `smoke`の用意までは同じで、PATは作らず、有効期限8時間の`ltm_session`の値だけを標準出力へ出し、失効させない。引数なしの動作と出力は変えない。ローカルD1(`--local`)だけに書く。
 
-- [ ] **Step 1:** `--web-session`を実装する。引数なしと`--web-session`を1回ずつ実行し、前者のPATで`scripts/cloud-run-smoke.ts`がPASSすること、後者の値をcookieにした`GET /api/auth/me`が200になることを確かめる。
-- [ ] **Step 2:** `pnpm --dir cloudflare dev`を起動し、`/api/mcp`の`remember_project_fact`・`remember_feedback`で、link・entities・triples・`supersedes`を持つ記憶を4件入れる。
-- [ ] **Step 3:** 実browser(Playwrightのchromium)へcookieを入れ、次の全画面を1280px幅と390px幅で開く。各画面で、表示内容、console error 0件、CSP違反0件、直接URLを開いたときの表示(再読み込み)を確かめ、合否を結果文書へ書く。
+- [x] **Step 1:** `--web-session`を実装する。引数なしと`--web-session`を1回ずつ実行し、前者のPATで`scripts/cloud-run-smoke.ts`がPASSすること、後者の値をcookieにした`GET /api/auth/me`が200になることを確かめる。
+- [x] **Step 2:** `pnpm --dir cloudflare dev`を起動し、`/api/mcp`の`remember_project_fact`・`remember_feedback`で、link・entities・triples・`supersedes`を持つ記憶を4件入れる。
+- [x] **Step 3:** 実browser(Playwrightのchromium)へcookieを入れ、次の全画面を1280px幅と390px幅で開く。各画面で、表示内容、console error 0件、CSP違反0件、直接URLを開いたときの表示(再読み込み)を確かめ、合否を結果文書へ書く。
 
 | 画面 | 操作 |
 |---|---|
@@ -465,18 +465,18 @@ test('telemetry_unavailable なら読み込めなかったことを表示する'
 | `/settings/tokens` | PATの作成と失効、OAuth接続の表示 |
 | 不正なURL、member外project、ない記憶 | Task 5の表示 |
 
-- [ ] **Step 4:** `/`と`/p/smoke/memories`のHTML応答に`_headers`のheaderとCSPが付くことを`curl -sI`で確かめ、記録する。
+- [x] **Step 4:** `/`と`/p/smoke/memories`のHTML応答に`_headers`のheaderとCSPが付くことを`curl -sI`で確かめ、記録する。
 - [ ] **Step 5(ユーザーの作業):** `/sign-in`・`/sign-up`は実在するFirebase設定とアカウントを要する。ユーザーが`.dev.vars`へFirebaseのWeb設定(公開値)を入れ、Google popup・Email/Passwordのログインとログアウトを確かめる。`localhost`が承認済みドメインになければFirebase側へ追加する。確認が済むまで、Phase 3を「完了」と書かない。
-- [ ] **Step 6: Commit** — `docs(cloudflare): Phase 3の全画面確認の手順と結果を記録`
+- [x] **Step 6: Commit** — `docs(cloudflare): Phase 3の全画面確認の手順と結果を記録`
 
 ### Task 8: 文書とCI
 
 **Files:**
 - Modify: `AGENTS.md`、`cloudflare/README.md`、`docs/superpowers/specs/2026-11-28-cloudflare-migration-design.md`、`docs/superpowers/plans/2026-11-28-cloudflare-migration.md`、`.github/workflows/test.yml`(必要な変更は下記)
 
-- [ ] **Step 1: 設計書9章**へPhase 3の決定を書く。読み取りAPIの一覧、`DashboardAggregator`を置いた理由と計測値、画面JSXの共有とshim(Phase 6でreact-routerのimportへ置き換えて消す)、bundleを分割しない理由。CF-11を解消済みにする。
-- [ ] **Step 2: 設計書9章の挙動差**へ追加する。Workerの`/`は記憶が0件のprojectも表示する。project画面の件数は500件で頭打ちにならない。種別指定なしの一覧は、種別ごとに500件ではなく合計2,500件まで。未ログイン時の移動先は`?redirect=`のない`/sign-in`。
-- [ ] **Step 3: CI**は`cloudflare` jobの既存の3コマンドがSPAのbuild・test・型検査を含む(Task 4のscript)。`cloudflare/dist-web`がないcheckoutで`pnpm --dir cloudflare test`が通ることを、`rm -rf cloudflare/dist-web`のあとに実行して確かめる。通れば`test.yml`は変えない。
-- [ ] **Step 4:** `AGENTS.md`にSPAの場所、`src/components/views/`の役割、`next/*`のshim、`_headers`の一致test、`dist`と`dist-web`の違いを書く。READMEのコマンド表と構成を更新する。ロードマップのPhase 3は、Task 7のStep 5が済んでいれば「完了」、済んでいなければ「実装済み・ログイン確認待ち」とする。
-- [ ] **Step 5: 最終検査** — `pnpm lint`、`pnpm exec tsc --noEmit`、`pnpm test`、`NODE_ENV=production pnpm build`、`pnpm --dir cloudflare test`、`pnpm --dir cloudflare typecheck`、`pnpm --dir cloudflare build`、`git diff --check`がすべて成功する。
-- [ ] **Step 6: Commit** — `docs: Cloudflare移行Phase 3の決定と手順を記録`
+- [x] **Step 1: 設計書9章**へPhase 3の決定を書く。読み取りAPIの一覧、`DashboardAggregator`を置いた理由と計測値、画面JSXの共有とshim(Phase 6でreact-routerのimportへ置き換えて消す)、bundleを分割しない理由。CF-11を解消済みにする。
+- [x] **Step 2: 設計書9章の挙動差**へ追加する。Workerの`/`は記憶が0件のprojectも表示する。project画面の件数は500件で頭打ちにならない。種別指定なしの一覧は、種別ごとに500件ではなく合計2,500件まで。未ログイン時の移動先は`?redirect=`のない`/sign-in`。
+- [x] **Step 3: CI**は`cloudflare` jobの既存の3コマンドがSPAのbuild・test・型検査を含む(Task 4のscript)。`cloudflare/dist-web`がないcheckoutで`pnpm --dir cloudflare test`が通ることを、`rm -rf cloudflare/dist-web`のあとに実行して確かめる。通れば`test.yml`は変えない。
+- [x] **Step 4:** `AGENTS.md`にSPAの場所、`src/components/views/`の役割、`next/*`のshim、`_headers`の一致test、`dist`と`dist-web`の違いを書く。READMEのコマンド表と構成を更新する。ロードマップのPhase 3は、Task 7のStep 5が済んでいれば「完了」、済んでいなければ「実装済み・ログイン確認待ち」とする。
+- [x] **Step 5: 最終検査** — `pnpm lint`、`pnpm exec tsc --noEmit`、`pnpm test`、`NODE_ENV=production pnpm build`、`pnpm --dir cloudflare test`、`pnpm --dir cloudflare typecheck`、`pnpm --dir cloudflare build`、`git diff --check`がすべて成功する。
+- [x] **Step 6: Commit** — `docs: Cloudflare移行Phase 3の決定と手順を記録`

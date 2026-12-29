@@ -5,7 +5,7 @@
 // 使い方(cloudflare/で`pnpm dev`を起動した状態で):
 //   PAT=$(node cloudflare/scripts/dev-bootstrap.mjs)
 //   SESSION=$(node cloudflare/scripts/dev-bootstrap.mjs --web-session)
-// 標準出力にはPATだけを出し、進行状況は標準エラーへ出す。PAT・session IDはファイルへ書かない。
+// 標準出力にはPAT(`--web-session`ではsessionの値)だけを出し、進行状況は標準エラーへ出す。PAT・session IDはファイルへ書かない。
 // `--web-session`はWeb UIの画面確認用で、PATを作らず、8時間有効の`ltm_session` cookieの値だけを出して失効させない。
 //
 // 環境変数(すべて省略可):

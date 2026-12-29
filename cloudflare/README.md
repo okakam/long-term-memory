@@ -6,6 +6,10 @@ Cloud Run版を置き換えるWorker(Hono、Durable Objects、D1、R2)。移行�
 
 - `src/index.ts`: Honoのrouting。security header・same-origin guardのmiddlewareと、`src/routes/*`の配線だけを持つ。
 - `src/routes/*`: route定義。handlerの本体はルートの`src/lib/http/*`をCloud Runと共有し、ここではWorker用の`HttpDeps`(`src/deps.ts`)を渡すだけにする。
+- `src/routes/views.ts`: SPA用の読み取りAPI(`/api/auth/me`、`/api/views/*`)の配線。handlerは`src/lib/http/view-handlers.ts`。
+- `src/dashboard-aggregator.ts`: `DashboardAggregator` DO。D1の利用履歴を読んでDashboardを集計する。認可はWorkerのhandlerが済ませる。
+- `web/`: Vite + React SPA。`src/routes.tsx`(route)、`src/pages/`(loaderと画面)、`src/shims/`(共有componentの`next/link`・`next/navigation`の代わり)、`public/_headers`(Static Assetsの応答のheader。`test/headers.test.ts`がWorkerとの一致を検査する)、`test/`。画面のJSXはルートの`src/components/`にあり、Next.jsと共有する。
+- `dist/`はWorkerのbuild出力(`build`)、`dist-web/`はSPAのbuild出力(`build:web`、`wrangler.jsonc`のassets directory)。どちらもcommitしない。
 - `src/memory/router.ts`: `DoMemoryRouter`。MCP toolsからの呼び出しを、project IDごとの`ProjectStore` DO(`src/project-store.ts`)へ転送する。
 - `src/storage/*`: D1(認証・OAuth・web session・users・telemetry)、DO SQLite、R2の実装。
 - `src/auth/*`: Firebase ID tokenの検証、web session(`ltm_session` cookie)、cookieを認証に使わないpath(`/api/mcp`)の判定。
@@ -20,10 +24,20 @@ Cloud Run版を置き換えるWorker(Hono、Durable Objects、D1、R2)。移行�
 | コマンド | 内容 |
 |---|---|
 | `pnpm --dir cloudflare install --frozen-lockfile` | 依存関係を入れる |
-| `pnpm --dir cloudflare test` | workerdでtestを実行する(Node専用依存のないルートのtestも含む) |
-| `pnpm --dir cloudflare typecheck` | 型検査 |
-| `pnpm --dir cloudflare build` | `wrangler deploy --dry-run --outdir dist`(deployしない)。`node cloudflare/scripts/measure-bundle.mjs`でsizeを測る |
-| `pnpm --dir cloudflare dev` | `wrangler dev`(`http://localhost:8787`、ローカルのD1・R2・DO) |
+| `pnpm --dir cloudflare test` | SPAをbuildしてから、workerdのtest(Node専用依存のないルートのtestも含む)とSPAのtest(happy-dom)を実行する |
+| `pnpm --dir cloudflare typecheck` | WorkerとSPAの型検査 |
+| `pnpm --dir cloudflare build:web` | SPAを`dist-web/`へbuildする(`NODE_ENV=production`に固定) |
+| `pnpm --dir cloudflare dev:web` | SPAの変更を監視してbuildし直す(`vite build --watch`) |
+| `pnpm --dir cloudflare build` | SPAをbuildしてから`wrangler deploy --dry-run --outdir dist`(deployしない)。`node cloudflare/scripts/measure-bundle.mjs`でsizeを測る |
+| `pnpm --dir cloudflare dev` | SPAをbuildしてから`wrangler dev`(`http://localhost:8787`、ローカルのD1・R2・DO) |
+
+testを個別に実行するときは、先にSPAをbuildする(Workerのtestも`dist-web/`を要する)。
+
+```sh
+pnpm --dir cloudflare build:web
+pnpm --dir cloudflare exec vitest run test/view-routes.test.ts
+pnpm --dir cloudflare exec vitest run -c web/vite.config.ts test/router.test.tsx
+```
 
 ## ローカル設定(`.dev.vars`)
 
@@ -92,7 +106,11 @@ SPAを`wrangler dev`で確かめる。結果は`docs/cloudflare-poc-results.md`�
    ```
 
 - Firebaseの値が空なので、`GET /api/auth/config`は503になり、Headerには「ログイン」「登録」が出る。ログアウトは確かめられない。
-- 使い終わった値は共有しない。早く無効にするには、そのcookieで`DELETE /api/auth/session`を呼ぶ。
+- 使い終わった値は共有しない。早く無効にするには、そのcookieを持つbrowserのDevToolsのConsoleで次を実行する。
+
+  ```js
+  fetch('/api/auth/session', { method: 'DELETE' })
+  ```
 
 ### Firebaseでのログイン
 
