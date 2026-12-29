@@ -282,6 +282,7 @@ deployせず、`wrangler dev`(wrangler 4.168、ローカルのD1・R2・DO)で�
 | 4. graphの凡例がzoom操作buttonに重なる | どちらも左下にある | 凡例を右下へ移す |
 | 5. 390pxで横にはみ出す | 表と、詳細画面の`pre`にscrollの指定がない | 記憶一覧と検索結果の表を`.table-scroll`で囲み、`pre`は中だけをscrollする。長いURLなどは`main`の`overflow-wrap`で折り返す |
 
+- 5のうち検索結果の表は、このときのデータでは修正前もはみ出さなかった。9.2の12pxは再現していないので、修正は表を囲むことのtestだけで確かめた。
 - 3はcomponentのtestで確かめた。ブラウザでの失効後の再読み込みは、修正後には確かめていない。
 - graphの背景のダブルクリックでは拡大しなくなった。拡大はwheel・pinch・zoom buttonで行う。
 
