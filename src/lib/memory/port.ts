@@ -1,5 +1,6 @@
 import type { CurationStore } from '@/lib/curation/store';
 import type { CurationMemoryCursor, CurationSourcePage, CurationWindow } from '@/lib/curation/types';
+import type { KgGraphData } from '@/lib/graph/builder';
 import type {
   MaintenanceMemoryPage,
   MaintenanceMemoryRecord,
@@ -8,7 +9,14 @@ import type {
   MutationRequest,
   MutationResult,
 } from '@/lib/maintenance/store';
-import type { Memory, MemorySearchResult, MemorySummary, SaveInput, UpdateInput } from '@/lib/memory/types';
+import type {
+  Memory,
+  MemorySearchResult,
+  MemorySummary,
+  MemoryType,
+  SaveInput,
+  UpdateInput,
+} from '@/lib/memory/types';
 
 /** 同期の`MemoryService`と非同期の`CloudMemoryService`の両方が満たせるよう、呼び出し側は常に`await`する。 */
 type Awaitable<T> = T | Promise<T>;
@@ -24,7 +32,7 @@ export type ProjectSummary = { id: string; count: number; updated_at: string | n
 
 /**
  * Workers-safe: MCP tools・`MaintenanceServiceCore`・`CurationService`・shared復元・
- * maintenance系route handlerが使う記憶serviceのmethodだけを列挙する。
+ * maintenance系route handler・画面の読み取りが使う記憶serviceのmethodだけを列挙する。
  * 引数型は`CloudMemoryService`の現行signatureを写す。`MemoryService`(local)と
  * `CloudMemoryService`は構造的にこれを満たし、Workerでは`DoMemoryRouter`が実装する。
  */
@@ -43,8 +51,14 @@ export interface MemoryServicePort {
   searchByTagSummaries(projectId: string, tags: string[], match?: 'any' | 'all'): Awaitable<MemorySummary[]>;
   findRelated(projectId: string, idOrName: string, depth?: number): Awaitable<{ nodes: Memory[]; truncated: boolean }>;
   supersededByMap(projectId: string): Awaitable<Map<string, string>>;
-  listProjects(): Awaitable<ProjectSummary[]>;
+  /** `only`があれば、そのIDのprojectだけを返す。 */
+  listProjects(options?: { only?: readonly string[] }): Awaitable<ProjectSummary[]>;
   reindex(projectId?: string): Awaitable<void>;
+
+  // 画面の読み取り。件数や一覧の表示で本文(WorkerではR2)を読まないように、indexだけで返す。
+  searchSummaries(projectId: string, query: string, options?: { limit?: number }): Awaitable<MemorySummary[]>;
+  countByType(projectId: string): Awaitable<Record<MemoryType, number>>;
+  readKgGraph(projectId: string): Awaitable<KgGraphData>;
 
   // maintenance・curation・shared復元・maintenance履歴
   applyMutationAsync(request: MutationRequest): Promise<MutationResult>;
