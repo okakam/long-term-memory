@@ -1,6 +1,6 @@
-import Link from 'next/link';
-
+import { SearchView } from '@/components/views/SearchView';
 import { getMemoryService } from '@/lib/memory/singleton';
+import { bodyChars } from '@/lib/memory/types';
 import { visibleWebProjects } from '@/lib/web/access';
 
 export const runtime = 'nodejs';
@@ -20,30 +20,8 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
   const projects = (await service.listProjects()).filter((project) => !allowed || allowed.has(project.id));
   const results = query
     ? (await Promise.all(projects.map(async (project) => (await service.searchFulltext(project.id, query, { limit: 50 }))
-      .map((memory) => ({ project, memory }))))) .flat()
+      .map((memory) => ({ project_id: project.id, memory: { ...memory, body_chars: bodyChars(memory.body) } }))))) .flat()
     : [];
 
-  return (
-    <main>
-      <h1>Search memories</h1>
-      <form method="get" action="/search" className="actions">
-        <label htmlFor="q">Query</label>
-        <input id="q" name="q" defaultValue={query} placeholder="topic" />
-        <button type="submit">Search</button>
-      </form>
-      {!query ? <p>Enter a query to search every accessible project.</p> : results.length === 0 ? <p>No memories found.</p> : (
-        <table>
-          <thead><tr><th>Project</th><th>Name</th><th>Type</th><th>Description</th></tr></thead>
-          <tbody>{results.map(({ project, memory }) => (
-            <tr key={project.id + ':' + memory.id}>
-              <td>{project.id}</td>
-              <td><Link href={'/p/' + encodeURIComponent(project.id) + '/memories/' + encodeURIComponent(memory.name)}>{memory.name}</Link></td>
-              <td><span className={'type-badge type-' + memory.type}>{memory.type}</span></td>
-              <td>{memory.description}</td>
-            </tr>
-          ))}</tbody>
-        </table>
-      )}
-    </main>
-  );
+  return <SearchView query={query} results={results} />;
 }

@@ -78,6 +78,9 @@ export class DoMemoryRouter implements MemoryServicePort {
   searchAssociative(...args: Parameters<Port['searchAssociative']>) { return this.forward('searchAssociative', args); }
   searchByTagSummaries(...args: Parameters<Port['searchByTagSummaries']>) { return this.forward('searchByTagSummaries', args); }
   findRelated(...args: Parameters<Port['findRelated']>) { return this.forward('findRelated', args); }
+  searchSummaries(...args: Parameters<Port['searchSummaries']>) { return this.forward('searchSummaries', args); }
+  countByType(...args: Parameters<Port['countByType']>) { return this.forward('countByType', args); }
+  readKgGraph(...args: Parameters<Port['readKgGraph']>) { return this.forward('readKgGraph', args); }
   supersededByMap(...args: Parameters<Port['supersededByMap']>) { return this.forward('supersededByMap', args); }
   applyMutationAsync(...args: Parameters<Port['applyMutationAsync']>) { return this.forward('applyMutationAsync', args); }
   listMaintenanceMemories(...args: Parameters<Port['listMaintenanceMemories']>) { return this.forward('listMaintenanceMemories', args); }
@@ -98,9 +101,14 @@ export class DoMemoryRouter implements MemoryServicePort {
     }
   }
 
-  /** D1の`projects`と各DOの`stats`から組み立て、`__shared__`を`shared: true`で加える。 */
-  async listProjects(): Promise<ProjectSummary[]> {
-    const ids = [...(await this.listD1Projects()).map((project) => project.project_id), SHARED_PROJECT_ID];
+  /**
+   * D1の`projects`と各DOの`stats`から組み立て、`__shared__`を`shared: true`で加える。
+   * `only`があれば、D1の一覧を読まずにそのIDだけを組み立てる(D1にないIDは他のmethodと同じく拒否する)。
+   */
+  async listProjects(options: { only?: readonly string[] } = {}): Promise<ProjectSummary[]> {
+    const ids = options.only
+      ? [...new Set(options.only)]
+      : [...(await this.listD1Projects()).map((project) => project.project_id), SHARED_PROJECT_ID];
     const summaries = await Promise.all(ids.map(async (id) => {
       const stats = await this.withProject(id, (stub, projectId) => stub.stats(projectId));
       return { id, count: stats.count, updated_at: stats.updated_at, shared: id === SHARED_PROJECT_ID };

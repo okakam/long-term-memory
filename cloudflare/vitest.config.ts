@@ -34,6 +34,7 @@ const sharedRootTests = [
   'tests/lib/telemetry/query.test.ts',
   'tests/lib/telemetry/window.test.ts',
   'tests/lib/telemetry/store-core.test.ts',
+  'tests/lib/telemetry/dashboard.test.ts',
   'tests/lib/auth/auth-error.test.ts',
   'tests/lib/auth/email-domain.test.ts',
   'tests/lib/auth/access-core.test.ts',

@@ -563,5 +563,71 @@ export function defineCloudMemoryServiceContract(name: string, env: CloudMemoryS
 
     await expect(metadata.isTombstoned('demo', oldKey)).resolves.toBe(false);
     }));
+
+    test('searchSummaries は searchFulltext と同じ順で、本文を含めずに返す', () => env.run(async (deps) => {
+    const markdown = new FakeMarkdownStore();
+    const metadata = new FirestoreMetadataStore(deps.newGateway());
+    await metadata.createProject('demo', 'owner');
+    const service = new CloudMemoryService(Promise.resolve(await deps.newIndex()), markdown, metadata, new KeyedMutex(), 'projects');
+    // old-designはSQLの関連度では先頭になるが、置き換え済みなのでrerankで後ろへ下がる。
+    await service.save('demo', { name: 'old-design', description: 'architecture architecture', type: 'reference', body: 'architecture' });
+    await service.save('demo', {
+      name: 'current-design', description: 'architecture decisions of the current service', type: 'reference',
+      body: 'Current decisions.', supersedes: ['old-design'],
+    });
+    await service.save('demo', { name: 'body-only', description: 'unrelated', type: 'reference', body: 'Notes about the architecture.' });
+
+    const full = await service.searchFulltext('demo', 'architecture', { limit: 50 });
+    const limited = await service.searchFulltext('demo', 'architecture', { limit: 2 });
+    const unranked = await service.searchFulltextIds('demo', 'architecture', { limit: 50 });
+    // 本文のobjectを消しても返せる(本文を読まない)。
+    markdown.objects.clear();
+    const summaries = await service.searchSummaries('demo', 'architecture', { limit: 50 });
+
+    expect(full).toHaveLength(3);
+    expect(summaries.map((item) => item.name)).toEqual(full.map((item) => item.name));
+    expect(summaries.map((item) => item.id)).not.toEqual(unranked.map((item) => item.id));
+    for (const item of summaries) expect(item).not.toHaveProperty('body');
+    expect((await service.searchSummaries('demo', 'architecture', { limit: 2 })).map((item) => item.name))
+      .toEqual(limited.map((item) => item.name));
+    }));
+
+    test('countByType は active の記憶だけを数え、0件の種別も返す', () => env.run(async (deps) => {
+    const markdown = new FakeMarkdownStore();
+    const metadata = new FirestoreMetadataStore(deps.newGateway());
+    await metadata.createProject('demo', 'owner');
+    await metadata.createProject('other', 'owner');
+    const service = new CloudMemoryService(Promise.resolve(await deps.newIndex()), markdown, metadata, new KeyedMutex(), 'projects');
+    await service.save('demo', { name: 'active-fact', description: 'active', type: 'project', body: 'Active fact.' });
+    const archived = await service.save('demo', { name: 'finished-fact', description: 'finished', type: 'project', body: 'Finished fact.' });
+    await service.save('demo', { name: 'working-rule', description: 'rule', type: 'feedback', body: 'Working rule.' });
+    await service.save('other', { name: 'other-fact', description: 'other', type: 'user', body: 'Other fact.' });
+    const settings = await service.maintenanceStore.saveSettings('demo', { ...DEFAULT_MAINTENANCE_SETTINGS, enabled: true }, 0);
+    const current = (await service.getMaintenanceMemory('demo', archived.id))!;
+    const result = await service.applyMutationAsync({
+      operation_id: 'count-archive', project_id: 'demo', expected_hashes: { [archived.id]: current.content_hash },
+      expected_settings_version: settings.version,
+      action: { type: 'archive', memory_id: archived.id, archive_reason: 'completed' },
+      reason_code: 'completed', now: '2026-10-12T00:00:00.000Z',
+    });
+    expect(result.outcome).toBe('applied');
+    markdown.objects.clear();
+
+    expect(await service.countByType('demo')).toEqual({ user: 0, feedback: 1, project: 1, reference: 0, session: 0 });
+    }));
+
+    test('listProjects は only があればそのIDだけを返し、省略時は全projectを返す', () => env.run(async (deps) => {
+    const metadata = new FirestoreMetadataStore(deps.newGateway());
+    await metadata.createProject('demo', 'owner');
+    await metadata.createProject('other', 'owner');
+    const service = new CloudMemoryService(Promise.resolve(await deps.newIndex()), new FakeMarkdownStore(), metadata, new KeyedMutex(), 'projects');
+    await service.save('demo', { name: 'demo-fact', description: 'demo', type: 'project', body: 'Demo fact.' });
+    await service.save('other', { name: 'other-fact', description: 'other', type: 'project', body: 'Other fact.' });
+
+    expect((await service.listProjects()).map((item) => item.id).sort()).toEqual(['demo', 'other']);
+    expect(await service.listProjects({ only: ['demo', 'missing'] }))
+      .toEqual([{ id: 'demo', count: 1, updated_at: expect.any(String), shared: false }]);
+    expect(await service.listProjects({ only: [] })).toEqual([]);
+    }));
   });
 }

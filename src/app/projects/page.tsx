@@ -1,4 +1,5 @@
-import { ProjectManagementPanel, type AccessibleProject } from '@/components/project-management/ProjectManagementPanel';
+import type { AccessibleProject } from '@/components/project-management/ProjectManagementPanel';
+import { ProjectManagementView } from '@/components/views/ProjectManagementView';
 import { assertProjectAccess } from '@/lib/auth/access';
 import { authRequired } from '@/lib/auth/config';
 import { getAuthStore } from '@/lib/auth/store';
@@ -24,20 +25,11 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Sea
   }
 
   return (
-    <main className="dashboard-shell">
-      <header className="dashboard-heading">
-        <div>
-          <p className="eyebrow">PROJECTS</p>
-          <h1>プロジェクト管理</h1>
-          <p className="muted">プロジェクトの作成、メンバー、自動棚卸しを管理します。</p>
-        </div>
-      </header>
-      <ProjectManagementPanel
-        initialProjects={accessibleProjects}
-        currentUserId={principal.userId}
-        selectedProjectId={requestedProject}
-        canManageShared={Boolean(process.env.LTM_CURATOR_USER_ID && principal.userId === process.env.LTM_CURATOR_USER_ID)}
-      />
-    </main>
+    <ProjectManagementView
+      projects={accessibleProjects}
+      currentUserId={principal.userId}
+      selectedProjectId={requestedProject}
+      canManageShared={Boolean(process.env.LTM_CURATOR_USER_ID && principal.userId === process.env.LTM_CURATOR_USER_ID)}
+    />
   );
 }

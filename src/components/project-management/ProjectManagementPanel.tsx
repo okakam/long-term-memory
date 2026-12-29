@@ -3,14 +3,13 @@
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useEffect, useState } from 'react';
 
+import type { AccessibleProject } from '@/lib/http/view-types';
+
 import { MemberList, type ProjectMember, type ProjectRole } from './MemberList';
 import { MaintenancePanel } from './MaintenancePanel';
 import { SharedCurationHistory } from './SharedCurationHistory';
 
-export type AccessibleProject = {
-  project_id: string;
-  role: ProjectRole;
-};
+export type { AccessibleProject };
 
 type ProjectManagementPanelProps = {
   initialProjects: AccessibleProject[];

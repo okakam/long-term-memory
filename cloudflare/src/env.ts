@@ -1,8 +1,11 @@
+import type { DashboardAggregator } from './dashboard-aggregator';
 import type { ProjectStore } from './project-store';
 
 export interface Env {
   ASSETS: Fetcher;
   PROJECT_STORE: DurableObjectNamespace<ProjectStore>;
+  /** Dashboardの集計(利用者ごとに1つ)。 */
+  DASHBOARD: DurableObjectNamespace<DashboardAggregator>;
   MARKDOWN: R2Bucket;
   DB: D1Database;
   // vars(wrangler.jsoncの`vars`)。`nodejs_compat`(compatibility_date 2025-04-01以降)では`process.env`にも入り、
