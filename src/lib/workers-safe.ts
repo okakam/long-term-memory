@@ -34,6 +34,7 @@ export const WORKERS_SAFE_MODULES = [
   'src/lib/http/project-handlers.ts',
   'src/lib/http/maintenance-handlers.ts',
   'src/lib/http/memory-handlers.ts',
+  'src/lib/http/view-handlers.ts',
   'src/lib/curation/restore.ts',
   'src/lib/oauth/authorization-page.ts',
   'src/lib/security/content-security-policy.ts',
