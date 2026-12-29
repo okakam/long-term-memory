@@ -6,6 +6,7 @@
 /functions/.firebase/
 /cloudflare/node_modules/
 /cloudflare/dist/
+/cloudflare/dist-web/
 /cloudflare/.wrangler/
 /cloudflare/.dev.vars
 

@@ -4,7 +4,9 @@
 //
 // 使い方(cloudflare/で`pnpm dev`を起動した状態で):
 //   PAT=$(node cloudflare/scripts/dev-bootstrap.mjs)
-// 標準出力にはPATだけを出し、進行状況は標準エラーへ出す。PAT・session IDはファイルへ書かない。
+//   SESSION=$(node cloudflare/scripts/dev-bootstrap.mjs --web-session)
+// 標準出力にはPAT(`--web-session`ではsessionの値)だけを出し、進行状況は標準エラーへ出す。PAT・session IDはファイルへ書かない。
+// `--web-session`はWeb UIの画面確認用で、PATを作らず、8時間有効の`ltm_session` cookieの値だけを出して失効させない。
 //
 // 環境変数(すべて省略可):
 //   LTM_DEV_URL            wrangler devのURL(既定 http://localhost:8787)
@@ -19,6 +21,7 @@ const packageDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const baseUrl = (process.env.LTM_DEV_URL ?? 'http://localhost:8787').replace(/\/+$/, '');
 const projectId = process.env.LTM_SMOKE_PROJECT_ID ?? 'smoke';
 const persistTo = process.env.LTM_DEV_PERSIST_TO;
+const webSession = process.argv.includes('--web-session');
 // wrangler.jsoncのd1_databases[0].database_name。
 const database = 'ltm-core';
 // smoke専用のローカルuser。Firebaseには存在しないので、Web UIからはログインできない。
@@ -90,8 +93,9 @@ async function main() {
   wrangler(['d1', 'migrations', 'apply', database, '--local']);
 
   const now = new Date();
-  // bootstrapの間だけ使う短いsession(最後に失効させる)。
-  const expiresAt = new Date(now.getTime() + 10 * 60 * 1000).toISOString();
+  // 既定はbootstrapの間だけ使う短いsession(最後に失効させる)。`--web-session`はbrowserで使うので8時間にする。
+  const lifetimeMs = webSession ? 8 * 60 * 60 * 1000 : 10 * 60 * 1000;
+  const expiresAt = new Date(now.getTime() + lifetimeMs).toISOString();
   const session = newSession();
   // 値は固定の識別子・ISO時刻・hexだけなので、SQLへそのまま埋め込める。
   const sql = [
@@ -103,6 +107,8 @@ async function main() {
   wrangler(['d1', 'execute', database, '--local', '--command', sql]);
 
   const cookie = session.id;
+  // `--web-session`でsessionを出力できたときだけtrue(失効させない)。途中で失敗したsessionは失効させる。
+  let keepSession = false;
   try {
     expectStatus(`POST /api/projects (${projectId})`, await api('POST', '/api/projects', { cookie, body: { project_id: projectId } }), [201, 409]);
 
@@ -118,6 +124,12 @@ async function main() {
       }), [200]);
     }
 
+    if (webSession) {
+      process.stdout.write(`${cookie}\n`);
+      keepSession = true;
+      return;
+    }
+
     const created = await api('POST', '/api/auth/tokens', { cookie, body: { label: `local smoke ${now.toISOString()}` } });
     expectStatus('POST /api/auth/tokens', created, [201]);
     const { token } = JSON.parse(created.text);
@@ -126,12 +138,14 @@ async function main() {
   } finally {
     // bootstrapのsessionは使い終わったら失効させる(cookieは返していないが、D1の行も無効にする)。
     // 失効の失敗は警告だけにする。元の例外を隠さず、PATを出力したあとのexit codeも変えない
-    // (sessionは10分で期限が切れる)。
-    try {
-      expectStatus('DELETE /api/auth/session', await api('DELETE', '/api/auth/session', { cookie }), [204]);
-    } catch (cleanupError) {
-      log(`warning: failed to revoke the bootstrap session (it expires in 10 minutes): ${
-        cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`);
+    // (sessionは10分、`--web-session`では8時間で期限が切れる)。
+    if (!keepSession) {
+      try {
+        expectStatus('DELETE /api/auth/session', await api('DELETE', '/api/auth/session', { cookie }), [204]);
+      } catch (cleanupError) {
+        log(`warning: failed to revoke the bootstrap session (it expires in ${webSession ? '8 hours' : '10 minutes'}): ${
+          cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`);
+      }
     }
   }
 }

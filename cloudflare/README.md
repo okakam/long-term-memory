@@ -6,6 +6,10 @@ Cloud Run版を置き換えるWorker(Hono、Durable Objects、D1、R2)。移行�
 
 - `src/index.ts`: Honoのrouting。security header・same-origin guardのmiddlewareと、`src/routes/*`の配線だけを持つ。
 - `src/routes/*`: route定義。handlerの本体はルートの`src/lib/http/*`をCloud Runと共有し、ここではWorker用の`HttpDeps`(`src/deps.ts`)を渡すだけにする。
+- `src/routes/views.ts`: SPA用の読み取りAPI(`/api/auth/me`、`/api/views/*`)の配線。handlerは`src/lib/http/view-handlers.ts`。
+- `src/dashboard-aggregator.ts`: `DashboardAggregator` DO。D1の利用履歴を読んでDashboardを集計する。認可はWorkerのhandlerが済ませる。
+- `web/`: Vite + React SPA。`src/routes.tsx`(route)、`src/pages/`(loaderと画面)、`src/shims/`(共有componentの`next/link`・`next/navigation`の代わり)、`public/_headers`(Static Assetsの応答のheader。`test/headers.test.ts`がWorkerとの一致を検査する)、`test/`。画面のJSXはルートの`src/components/`にあり、Next.jsと共有する。
+- `dist/`はWorkerのbuild出力(`build`)、`dist-web/`はSPAのbuild出力(`build:web`、`wrangler.jsonc`のassets directory)。どちらもcommitしない。
 - `src/memory/router.ts`: `DoMemoryRouter`。MCP toolsからの呼び出しを、project IDごとの`ProjectStore` DO(`src/project-store.ts`)へ転送する。
 - `src/storage/*`: D1(認証・OAuth・web session・users・telemetry)、DO SQLite、R2の実装。
 - `src/auth/*`: Firebase ID tokenの検証、web session(`ltm_session` cookie)、cookieを認証に使わないpath(`/api/mcp`)の判定。
@@ -20,10 +24,20 @@ Cloud Run版を置き換えるWorker(Hono、Durable Objects、D1、R2)。移行�
 | コマンド | 内容 |
 |---|---|
 | `pnpm --dir cloudflare install --frozen-lockfile` | 依存関係を入れる |
-| `pnpm --dir cloudflare test` | workerdでtestを実行する(Node専用依存のないルートのtestも含む) |
-| `pnpm --dir cloudflare typecheck` | 型検査 |
-| `pnpm --dir cloudflare build` | `wrangler deploy --dry-run --outdir dist`(deployしない)。`node cloudflare/scripts/measure-bundle.mjs`でsizeを測る |
-| `pnpm --dir cloudflare dev` | `wrangler dev`(`http://localhost:8787`、ローカルのD1・R2・DO) |
+| `pnpm --dir cloudflare test` | SPAをbuildしてから、workerdのtest(Node専用依存のないルートのtestも含む)とSPAのtest(happy-dom)を実行する |
+| `pnpm --dir cloudflare typecheck` | WorkerとSPAの型検査 |
+| `pnpm --dir cloudflare build:web` | SPAを`dist-web/`へbuildする(`NODE_ENV=production`に固定) |
+| `pnpm --dir cloudflare dev:web` | SPAの変更を監視してbuildし直す(`vite build --watch`)。`build:web`と違い`NODE_ENV`を固定しないので、shellの値がそのまま効く |
+| `pnpm --dir cloudflare build` | SPAをbuildしてから`wrangler deploy --dry-run --outdir dist`(deployしない)。`node cloudflare/scripts/measure-bundle.mjs`でsizeを測る |
+| `pnpm --dir cloudflare dev` | SPAをbuildしてから`wrangler dev`(`http://localhost:8787`、ローカルのD1・R2・DO) |
+
+testを個別に実行するときは、先にSPAをbuildする(Workerのtestも`dist-web/`を要する)。
+
+```sh
+pnpm --dir cloudflare build:web
+pnpm --dir cloudflare exec vitest run test/view-routes.test.ts
+pnpm --dir cloudflare exec vitest run -c web/vite.config.ts test/router.test.tsx
+```
 
 ## ローカル設定(`.dev.vars`)
 
@@ -71,6 +85,40 @@ Cloud Runと同じ`scripts/cloud-run-smoke.ts`を、変更せずに`wrangler dev
    ```
 
    `Cloud Run smoke: PASS`が出れば合格である。
+
+## 画面の確認
+
+SPAを`wrangler dev`で確かめる。結果は`docs/cloudflare-poc-results.md`の9章にある。
+
+### Firebaseを使わない確認
+
+1. `pnpm --dir cloudflare dev`を起動する(起動の前に`pnpm build:web`が走る)。
+2. web sessionを作る。`--web-session`はproject `smoke`を用意したあと、PATを作らずに、8時間有効の`ltm_session`の値だけを標準出力へ出し、失効させない。ローカルD1にだけ書く。
+
+   ```sh
+   SESSION=$(node cloudflare/scripts/dev-bootstrap.mjs --web-session)
+   ```
+
+3. browserで`http://localhost:8787/sign-in`を開き、DevToolsのConsoleで次を実行してから、`http://localhost:8787/`を開く(値は`echo "$SESSION"`で確かめる)。Chromiumは`http://localhost`で`Secure` cookieを受け付ける。
+
+   ```js
+   document.cookie = 'ltm_session=<値>; Path=/; Secure'
+   ```
+
+- Firebaseの値が空なので、`GET /api/auth/config`は503になり、Headerには「ログイン」「登録」が出る。ログアウトは確かめられない。
+- 使い終わった値は共有しない。早く無効にするには、そのcookieを持つbrowserのDevToolsのConsoleで次を実行する。
+
+  ```js
+  fetch('/api/auth/session', { method: 'DELETE' })
+  ```
+
+### Firebaseでのログイン
+
+1. `.dev.vars`の`FIREBASE_PROJECT_ID`・`FIREBASE_API_KEY`・`FIREBASE_AUTH_DOMAIN`・`FIREBASE_APP_ID`に、FirebaseのWeb設定(公開値)を入れる。
+2. Firebaseの承認済みドメインに`localhost`がなければ追加する。
+3. `wrangler dev`を起動し直し、`/sign-in`でGoogle popupとEmail/Passwordのログイン、ログアウト、`/sign-up`を確かめる。
+
+## stateとCron
 
 - ローカルのstate(D1・R2・DO)は`cloudflare/.wrangler/state`にある。最初からやり直すときは、`wrangler dev`を止めてからこのdirectoryを消す。
 - Cron(`scheduled`)はローカルでは自動で動かない。試すときは`curl "http://localhost:8787/cdn-cgi/local/scheduled"`で呼ぶ。

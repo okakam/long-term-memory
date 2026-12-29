@@ -28,7 +28,7 @@ function applySecurityHeaders(headers: Headers, keepHandlerCsp: boolean): void {
  * CSPは既定の`form-action 'self'`で上書きする。例外は`/oauth/authorize`の同意画面だけで、handlerが
  * transactionから再検証したloopback callbackのoriginを`form-action`へ加えたCSPを残す
  * (Cloud Runの`/((?!oauth/authorize$).*)`と同じ除外。同意画面以外の`/oauth/authorize`の応答は既定のCSPになる)。
- * Run-worker-firstでないStatic Assets(SPA)の応答にはWorkerを通らないので付かない(Phase 3で`_headers`を置く)。
+ * Run-worker-firstでないStatic Assets(SPA)の応答にはWorkerを通らないので付かない(`web/public/_headers`で同じ値を付ける)。
  */
 export const securityHeaders: MiddlewareHandler = async (c, next) => {
   await next();

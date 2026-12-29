@@ -12,6 +12,7 @@ import { withProjectLock } from '@/lib/lock/project-lock';
 import { rankMemoriesByPpr } from '@/lib/graph/assoc';
 import { rerank } from '@/lib/memory/rerank';
 import {
+  MEMORY_TYPES,
   MemoryConflictError,
   MemoryNotFoundError,
   MemorySchema,
@@ -19,6 +20,7 @@ import {
   type Memory,
   type MemorySearchResult,
   type MemorySummary,
+  type MemoryType,
   type SaveInput,
   type UpdateInput,
 } from '@/lib/memory/types';
@@ -536,10 +538,23 @@ export class MemoryService implements MaintenanceMemorySource {
     }
   }
 
-  listProjects(): Array<{ id: string; count: number; updated_at: string | null; shared: boolean }> {
-    return this.db.prepare(`SELECT project_id AS id, COUNT(*) AS count, MAX(updated_at) AS updated_at
-      FROM memories GROUP BY project_id ORDER BY updated_at DESC, id ASC`).all()
-      .map((row) => { const item = row as { id: string; count: number; updated_at: string | null }; return { ...item, shared: item.id === SHARED_PROJECT_ID }; });
+  listProjects(options: { only?: readonly string[] } = {}): Array<{ id: string; count: number; updated_at: string | null; shared: boolean }> {
+    const rows = this.db.prepare(`SELECT project_id AS id, COUNT(*) AS count, MAX(updated_at) AS updated_at
+      FROM memories GROUP BY project_id ORDER BY updated_at DESC, id ASC`)
+      .all() as Array<{ id: string; count: number; updated_at: string | null }>;
+    return rows
+      .filter((row) => !options.only || options.only.includes(row.id))
+      .map((row) => ({ ...row, shared: row.id === SHARED_PROJECT_ID }));
+  }
+
+  /** 種別ごとのactiveな記憶の件数。0件の種別も返す。 */
+  countByType(projectId: string): Record<MemoryType, number> {
+    const project = this.requireProject(projectId);
+    const rows = this.db.prepare(`SELECT type, COUNT(*) AS count FROM memories
+      WHERE project_id = ? AND status = 'active' GROUP BY type`).all(project) as Array<{ type: MemoryType; count: number }>;
+    const counts = Object.fromEntries(MEMORY_TYPES.map((type) => [type, 0])) as Record<MemoryType, number>;
+    for (const row of rows) counts[row.type] = row.count;
+    return counts;
   }
 
   private filteredMemoryRows(projectId: string, options: SearchOptions = {}): MemoryRow[] {
@@ -593,10 +608,15 @@ export class MemoryService implements MaintenanceMemorySource {
     return rows.map((row, index) => ({ ...row, relevance: rows.length - index }));
   }
 
-  private hydrateSearchRows(projectId: string, rows: SearchRow[], limit?: number): MemorySearchResult[] {
+  /** 置き換え済みと更新の新しさで並べ直し、`limit`件に絞る。 */
+  private rankSearchRows(projectId: string, rows: SearchRow[], limit?: number): SearchRow[] {
     const superseded = this.supersededByMap(projectId);
     const ranked = rerank(rows.map((row) => ({ ...row, superseded: superseded.has(row.name) })));
-    return ranked.slice(0, limit === undefined ? ranked.length : limit)
+    return ranked.slice(0, limit === undefined ? ranked.length : limit);
+  }
+
+  private hydrateSearchRows(projectId: string, rows: SearchRow[], limit?: number): MemorySearchResult[] {
+    return this.rankSearchRows(projectId, rows, limit)
       .map((row) => Object.assign(this.hydrate(row), { relevance: row.relevance }));
   }
 
@@ -604,6 +624,14 @@ export class MemoryService implements MaintenanceMemorySource {
     const project = this.requireProject(projectId);
     const rows = this.fulltextRows(project, query, options);
     return this.hydrateSearchRows(project, rows, options.limit === undefined ? undefined : safeLimit(options.limit, 20));
+  }
+
+  /** `searchFulltext`と同じ順の一覧を、本文を読まずに返す。 */
+  searchSummaries(projectId: string, query: string, options: { limit?: number } = {}): MemorySummary[] {
+    const project = this.requireProject(projectId);
+    const rows = this.fulltextRows(project, query, options);
+    const limit = options.limit === undefined ? undefined : safeLimit(options.limit, 20);
+    return this.summaries(this.rankSearchRows(project, rows, limit));
   }
 
   searchFulltextIds(projectId: string, query: string, options: SearchOptions = {}): Array<{ id: string; relevance: number }> {

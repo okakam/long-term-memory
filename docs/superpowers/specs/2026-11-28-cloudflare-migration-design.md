@@ -255,6 +255,21 @@ Phase 5のDNS切替は、新しい`workers.dev` URLの案内に読み替える�
   - **Cron**(5.9): `17 3 * * *`(UTC)に1日1回動かす。D1の期限切れ行(`telemetry_events`、OAuthのtransaction・code・access token・refresh token・rate limit、`web_sessions`)を表ごとに1文で削除し、1表の失敗で他の表を止めない。R2の孤立objectは、D1の`projects`にあるprojectと`__shared__`のprefixだけを対象にし、作成から24時間以上経った`.md`のうちDOの`referencedContentKeys`に含まれないものを、1回1,000件まで削除する。DOを呼べなかったprojectは丸ごと飛ばし、未初期化のDOは例外にして空扱いしない。
   - **web sessionとemail衝突**(R7): ログイン時に`users`のemailが別のuidに登録済み(`UserEmailConflictError`)なら、Firebaseで本人確認は済んでいるのでログインは成功させ、`users`の更新だけを飛ばしてwarningを出す(logにemailを出さない)。古い行が残る間は、emailでのmember追加が古いuidを指す。古い行は運用で消す。
   - **ローカルsmoke**: `cloudflare/scripts/dev-bootstrap.mjs`は裏口のrouteを作らず、ローカルD1へsmoke用userとweb session(hashだけ)を入れ、そのcookieと`Origin`で実際のweb API(`POST /api/projects`、`PATCH /api/projects/smoke/maintenance`、`POST /api/auth/tokens`)を呼んでPATを作る。最後にsessionを失効させる。`scripts/cloud-run-smoke.ts`は変えずに`wrangler dev`へ向けて通した(`docs/cloudflare-poc-results.md` 8章)。
+- Phase 3(2026-12-29、計画`docs/superpowers/plans/2026-12-29-cloudflare-spa.md`)で次を決めた。結果は`docs/cloudflare-poc-results.md` 9章。実在するFirebaseアカウントでのログイン確認は未実施である。
+  - **読み取りAPI**: Workerだけが持つ。handlerは`src/lib/http/view-handlers.ts`、応答型は`src/lib/http/view-types.ts`、配線は`cloudflare/src/routes/views.ts`に置く。認証は`ltm_session` cookieだけで、応答は`cache-control: no-store`。project単位の読み取りはrequestごとに`assertProjectAccess`を通し、memberでないprojectと存在しないprojectは同じ403を返す。本文を返すのは記憶の詳細だけである。
+    - `GET /api/auth/me`(本人のUIDと、`__shared__`の管理を表示してよいか)
+    - `GET /api/views/projects`(読めるprojectの一覧)
+    - `GET /api/views/projects/:id`(種別ごとの件数)
+    - `GET /api/views/projects/:id/memories?type=&tag=`(一覧)
+    - `GET /api/views/projects/:id/memories/:name`(本文を含む詳細)
+    - `GET /api/views/projects/:id/graph`(knowledge graph)
+    - `GET /api/views/search?q=`(読める全projectの検索)
+    - `GET /api/views/dashboard?days=&project=`(利用状況の集計)
+  - **Dashboardの集計はDurable Object**(`DashboardAggregator`、利用者ごとに1つ): 数千行の集計はWorkerの10 msに収まらない。実装前の試作で、集計(JSON parseを除く)はNode.jsの中央値で1,000行3.1 ms、5,000行12.5 ms、20,000行54.8 ms、D1応答相当のJSON parseは5,000行で6.3 msだった。DOはD1の`telemetry_events`を読むだけで何も保存しない。認可はWorkerのhandlerが済ませ、DOは受け取った`scope`を信頼するので、`projectIds`と`userId`は`AuthorizedDashboardScope`型で必須にする(`loadDashboard`は省略すると全件を数えるため、省略を型検査で拒否する)。
+  - **画面JSXの共有**: 画面のJSXは`src/components/views/`へ切り出し、Next.jsのpageと`cloudflare/web/`のSPAが同じcomponentを使う。データの取得はpageとSPAのloaderが行う。共有componentが使う`next/link`と`next/navigation`は、Viteのaliasとtsconfigの`paths`で`cloudflare/web/src/shims/`(React Router)へ差し替える。Phase 6でNext.jsを削除するときに、componentのimportを`react-router`へ置き換えてshimを消す。
+  - **bundleは分割しない**: 1ファイルなら、deploy後に古い画面が消えたchunkを読みに行かない。実装後のJSは878.66 kB(gzip 270.23 kB、`vite build`の表示)である(計画時の試作は703 KBと見積もっていた)。
+  - **buildとCSP**: `build:web`は`NODE_ENV=production`に固定する(開発コンテナは`development`を設定しており、そのままではViteが開発用のReactを出力する)。zodの`new Function`の試行がCSP違反になるので、`cloudflare/web/src/zod-jitless.ts`を`main.tsx`の最初のimportにする。
+  - **CF-11は解消した**: Static Assetsの応答には`cloudflare/web/public/_headers`でWorkerと同じsecurity headerとCSPを付ける。値の一致は`cloudflare/web/test/headers.test.ts`が検査し、`wrangler dev`のHTMLとJSの応答に付くことを確かめた。
 
 ### Cloud RunとWorkerの挙動差(Phase 2)
 
@@ -269,7 +284,7 @@ Cloud Runの挙動は変えていない。Workerだけが次のように振る�
   - 同意のPOST(`/oauth/authorize`)にもsame-origin guardをかける。Cloud RunはCSRF token(double-submit cookie)と`SameSite=Lax`だけで守る。
   - rate limitの接続元IPは`CF-Connecting-IP`(なければ1つの鍵`unknown`)を使い、`X-Forwarded-For`は使わない。Cloud Runは`X-Forwarded-For`の先頭を使う。
   - HSTSを常に付ける。Cloud Runは`NODE_ENV=production`のときだけ付ける。
-  - 共通security header・CSPは、Workerを通る応答だけに付く。`run_worker_first`でないStatic Assets(SPAの画面)には付かない(CF-11)。
+  - 共通security header・CSPは、Workerを通る応答だけに付く。`run_worker_first`でないStatic Assets(SPAの画面)には、Phase 3で追加した`_headers`が同じ値を付ける(CF-11、解消済み)。
   - 定義していないmethod(例: `GET /oauth/token`、`PUT /api/mcp`)はJSONの404にする。Next.jsは405を返す。
   - transaction・CSRF cookieには常に`Secure`を付ける。
 - project・member・棚卸し・記憶編集のAPI(Task 7)
@@ -298,12 +313,31 @@ Cloud Runの挙動は変えていない。Workerだけが次のように振る�
   - Workersの`fetch`はgzip・brを自動で解凍する前提で、サイズ上限は解凍後に読んだbyte数で数える。deflateの自動解凍はtestで確かめていない。
   - Cronは期限切れのOAuth refresh tokenの行も削除する。そのため、rotation済みrefresh tokenの再利用検出(family失効)は期限(30日)までで終わり、それ以降の提示は単なる不正tokenとして扱われる。Cloud RunはOAuth tokenを削除しない。
 
+### Cloud RunとWorkerの挙動差(Phase 3の画面)
+
+- Workerの`/`は、本人がmemberのprojectと`__shared__`を、記憶が0件でも表示する。Cloud Runは記憶のあるprojectだけを表示する。
+- project画面(`/p/:slug`)の種別ごとの件数は、500件で頭打ちにならない。Cloud Runは種別ごとに500件まで数える。
+- 種別もtagも指定しない記憶一覧は、合計2,500件までを返す。Cloud Runは種別ごとに500件までである。
+- 未ログイン時の移動先は、`?redirect=`のない`/sign-in`である。
+- 手で入力した`/dashboard?days=`(値が空)は、SPAでは30日、Cloud Runでは1日になる。
+- 既知の制限(Cloud Runと同じ): sessionの確認自体が失敗すると(D1の障害など)、APIは401を返し、SPAは`/sign-in`へ移る。
+
+Next.jsと共有するcomponent・CSSの不具合(両方で起きうる)は、`docs/cloudflare-poc-results.md` 9.3節に記録した。扱いはユーザーの判断を待つ。
+
+### 後続Phaseへの持ち越し(Phase 3で判明)
+
+- 記憶2,500件の一覧のCPU時間(Phase 4): WorkerとDOの両方を実測する。DOは記憶ごとの追加の問い合わせでSQLiteの文を約4,200回実行し、ローカルのwall時間は約1.4秒だった(`docs/cloudflare-poc-results.md` 9.7節)。必要ならまとめて読む。
+- `/graph`とtagで絞り込んだ一覧には、行数の上限がない(Phase 4)。
+- Dashboard(Phase 4): DOのCPU時間とD1の読み取り行数を実測する。
+- 検索は、読めるprojectごとにDOを呼ぶので、project数に比例して呼び出しが増える(Phase 4)。
+- 存在しない`/assets/*.js`は、SPAのHTMLを200で返し、`_headers`の1年の`immutable`も付く(`wrangler dev`で確認)。最初のdeployの前に扱いを決める。
+
 ### 後続Phaseへの持ち越し(Phase 2で判明)
 
 - CF-8(Phase 4): Firebaseの公開鍵(JWKS)のcacheに使うCache APIは、`workers.dev`では効かない可能性がある。isolate内メモリのcacheは効く。stagingで確かめる。
 - CF-9・CF-13(Phase 4): subrequest数。`maintenance_list_projects`はDO呼び出しが2N+1(Nはproject数)、Cronはprojectごとに約3回(R2 list・DO・delete)になる。Free planの50/invocationに数えると、Cronでは名前順で後ろのprojectが毎回飛ばされうる。stagingで実測し、必要なら開始位置を回す。
 - CF-10(Phase 4): `MCP_OAUTH_ENABLED`は既定`0`である。deploy時に`1`とし、portなしのHTTPSの`MCP_PUBLIC_URL`を設定する。
-- CF-11(Phase 3): Static AssetsのSPAの応答にsecurity header・CSPを付けるため、`_headers`(又は同等)を用意する。
+- CF-11(Phase 3、解消済み): Static AssetsのSPAの応答には、`cloudflare/web/public/_headers`でsecurity header・CSPを付ける。
 - CF-12(Phase 5): データ取り込みの順序。R2へ本文をuploadしてからDOへmetadataを取り込むまでに24時間を超えると、D1に登録済み・DO初期化済みのprojectでは本文が孤立objectとしてCronに消される。取り込み中はCronを止めるか、D1とDOを先に揃えてからR2を入れる。また、Cronの`referencedContentKeys`呼び出しは、一度も使われていないprojectのDOにも空のstorageを作る。
 - T7-M4(Phase 4のdeploy gate): 上記のとおり`AUTH_REQUIRED`が`1`でないWorkerは、`/api/mcp`(`MCP_OAUTH_ENABLED=0`のとき)と`PUT`・`DELETE /api/memories/:id`(OAuthの設定によらない)を認証なしで開く。誤った値で本番・stagingへdeployしないよう、`AUTH_REQUIRED !== '1'`のときはloopbackのhost(`localhost`・`127.0.0.1`)以外へのrequestをWorkerが処理前に拒否するか、deploy CIで`wrangler.jsonc`とEnvironmentの`AUTH_REQUIRED`が`1`であることを検査する。どちらかが入るまで公開環境へdeployしない。
 - 既存の不具合(USER-NOTE-1、Cloud Runにもある): `last_checked_at`のないURL出典を持つ記憶を、bodyを変えずに書き直す(`update_memory`、棚卸しのarchive等)とYAMLExceptionになっていた。`parseMemoryString`が未確認の出典に`last_checked_at: undefined`を付けていたのが原因で、keyを付けないように直した(`bugfix/url-source-yaml-undefined`)。

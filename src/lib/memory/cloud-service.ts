@@ -5,6 +5,7 @@ import { computeHash } from '@/lib/markdown/hash';
 import { parseMemoryString, serializeMemory, sourcesFromBody } from '@/lib/markdown/frontmatter';
 import { rankMemoriesByRemotePpr } from '@/lib/graph/remote-assoc';
 import {
+  MEMORY_TYPES,
   MemoryConflictError,
   MemoryNotFoundError,
   MemorySchema,
@@ -12,6 +13,7 @@ import {
   type Memory,
   type MemorySearchResult,
   type MemorySummary,
+  type MemoryType,
   type SaveInput,
   type UpdateInput,
 } from '@/lib/memory/types';
@@ -776,10 +778,22 @@ export class CloudMemoryService implements MaintenanceMemorySource {
     return updated;
   }
 
-  async listProjects(): Promise<Array<{ id: string; count: number; updated_at: string | null; shared: boolean }>> {
+  async listProjects(options: { only?: readonly string[] } = {}): Promise<Array<{ id: string; count: number; updated_at: string | null; shared: boolean }>> {
     const rows = await (await this.index()).query<{ id: string; count: number; updated_at: string | null }>(`SELECT project_id AS id,
       COUNT(*) AS count, MAX(updated_at) AS updated_at FROM memories GROUP BY project_id ORDER BY updated_at DESC, id ASC`);
-    return rows.map((row) => ({ id: row.id, count: Number(row.count), updated_at: row.updated_at, shared: row.id === SHARED_PROJECT_ID }));
+    return rows
+      .filter((row) => !options.only || options.only.includes(row.id))
+      .map((row) => ({ id: row.id, count: Number(row.count), updated_at: row.updated_at, shared: row.id === SHARED_PROJECT_ID }));
+  }
+
+  /** 種別ごとのactiveな記憶の件数。0件の種別も返す。 */
+  async countByType(projectId: string): Promise<Record<MemoryType, number>> {
+    const project = this.requireProject(projectId);
+    const rows = await (await this.index()).query<{ type: MemoryType; count: number }>(
+      "SELECT type, COUNT(*) AS count FROM memories WHERE project_id = ? AND status = 'active' GROUP BY type", [project]);
+    const counts = Object.fromEntries(MEMORY_TYPES.map((type) => [type, 0])) as Record<MemoryType, number>;
+    for (const row of rows) counts[row.type] = Number(row.count);
+    return counts;
   }
 
   private async filteredMemoryRows(projectId: string, options: RemoteSearchOptions = {}): Promise<MemoryRow[]> {
@@ -842,18 +856,30 @@ export class CloudMemoryService implements MaintenanceMemorySource {
     return new Map(rows.map((row) => [row.dst, row.src]));
   }
 
-  private async hydrateSearchRows(projectId: string, rows: SearchRow[], limit?: number): Promise<MemorySearchResult[]> {
-    const store = await this.index();
-    const superseded = await this.supersededByMapFor(store, projectId);
+  /** 置き換え済みと更新の新しさで並べ直し、`limit`件に絞る。 */
+  private async rankSearchRows(projectId: string, rows: SearchRow[], limit?: number): Promise<SearchRow[]> {
+    const superseded = await this.supersededByMapFor(await this.index(), projectId);
     const ranked = rerank(rows.map((row) => ({ ...row, superseded: superseded.has(row.name), relevance: Number(row.relevance) })));
-    return Promise.all(ranked.slice(0, limit === undefined ? ranked.length : limit).map(async (row) =>
-      Object.assign(await this.hydrate(row), { relevance: Number(row.relevance) })));
+    return ranked.slice(0, limit === undefined ? ranked.length : limit);
+  }
+
+  private async hydrateSearchRows(projectId: string, rows: SearchRow[], limit?: number): Promise<MemorySearchResult[]> {
+    const ranked = await this.rankSearchRows(projectId, rows, limit);
+    return Promise.all(ranked.map(async (row) => Object.assign(await this.hydrate(row), { relevance: Number(row.relevance) })));
   }
 
   async searchFulltext(projectId: string, query: string, options: RemoteSearchOptions = {}): Promise<MemorySearchResult[]> {
     const project = this.requireProject(projectId);
     const rows = await this.fulltextRows(project, query, options);
     return this.hydrateSearchRows(project, rows, options.limit === undefined ? undefined : safeLimit(options.limit, 20));
+  }
+
+  /** `searchFulltext`と同じ順の一覧を、本文を読まずに返す。 */
+  async searchSummaries(projectId: string, query: string, options: { limit?: number } = {}): Promise<MemorySummary[]> {
+    const project = this.requireProject(projectId);
+    const rows = await this.fulltextRows(project, query, options);
+    const ranked = await this.rankSearchRows(project, rows, options.limit === undefined ? undefined : safeLimit(options.limit, 20));
+    return this.summaries(await this.index(), ranked);
   }
 
   async searchFulltextIds(projectId: string, query: string, options: RemoteSearchOptions = {}): Promise<Array<{ id: string; relevance: number }>> {

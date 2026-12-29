@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { runInDurableObject } from 'cloudflare:test';
-import { describe, expect, expectTypeOf, it } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import { AuthorizationError } from '@/lib/auth/access-core';
 import { CurationService } from '@/lib/curation/service';
@@ -215,6 +215,32 @@ describe('DoMemoryRouter', () => {
     expect(projects.find((project) => project.id === SHARED_PROJECT_ID)?.shared).toBe(true);
     // CloudMemoryService.listProjectsと同じく、updated_atの新しい順に並べ、記憶のないprojectは後ろへ置く。
     expect(projects.findIndex((project) => project.id === alpha)).toBeLessThan(projects.findIndex((project) => project.id === beta));
+  });
+
+  it('listProjects({ only }) は指定したprojectのDOだけを呼ぶ', async () => {
+    const names: string[] = [];
+    const { authStore, router } = await setup({ grantsSharedWrite: true }, recordingNamespace(names));
+    const alpha = uniqueId('alpha');
+    const beta = uniqueId('beta');
+    await authStore.createProject(alpha, 'owner-uid');
+    await authStore.createProject(beta, 'owner-uid');
+    const listQuery = vi.spyOn(authStore, 'rawQuery');
+
+    const result = await router.listProjects({ only: [alpha, alpha] });
+
+    expect(result).toEqual([{ id: alpha, count: 0, updated_at: null, shared: false }]);
+    expect(names).toEqual([alpha]);
+    expect(listQuery).not.toHaveBeenCalled();
+  });
+
+  it('readKgGraph・countByType・searchSummaries は __shared__ でも grantsSharedWrite なしで読める', async () => {
+    // DOの状態はtest間で残るため、他のtestが__shared__へ書いた索引を空にしてから読む。
+    await wipeIndex(SHARED_PROJECT_ID);
+    const { router } = await setup({ grantsSharedWrite: false });
+
+    expect((await router.readKgGraph(SHARED_PROJECT_ID)).memories).toEqual([]);
+    expect((await router.countByType(SHARED_PROJECT_ID)).project).toBe(0);
+    expect(await router.searchSummaries(SHARED_PROJECT_ID, 'x', { limit: 5 })).toEqual([]);
   });
 
   it('引数なしのreindexはD1の全projectと__shared__のDOを作り直し、projectをまたいで混ざらない', async () => {
