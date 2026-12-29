@@ -217,7 +217,8 @@ test('/projects でprojectを選ぶとURLが変わり、戻るで前のproject�
   expect((screen.getByLabelText('self@example.com のロール') as HTMLSelectElement).disabled).toBe(true);
   expect(screen.getByLabelText('メールアドレスで追加')).toBeTruthy();
 
-  fireEvent.change(screen.getByLabelText('対象プロジェクト'), { target: { value: 'beta' } });
+  const before = screen.getByLabelText('対象プロジェクト');
+  fireEvent.change(before, { target: { value: 'beta' } });
   await screen.findByText('other@example.com');
   expect(router.state.location.pathname + router.state.location.search).toBe('/projects?project=beta');
   expect(selected()).toBe('beta');
@@ -225,6 +226,8 @@ test('/projects でprojectを選ぶとURLが変わり、戻るで前のproject�
   // betaではmemberなので、管理の操作を出さない。
   expect(screen.queryByLabelText('メールアドレスで追加')).toBeNull();
 
+  // `selectedId`は先に変わるので、betaのmemberが出てもrouteは未反映のことがある。panelの作り直しを待ってから戻る。
+  await waitFor(() => expect(screen.getByLabelText('対象プロジェクト')).not.toBe(before));
   await act(() => router.navigate(-1));
   await screen.findByText('self@example.com');
   expect(router.state.location.pathname + router.state.location.search).toBe('/projects');
