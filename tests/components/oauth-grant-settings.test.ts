@@ -34,3 +34,11 @@ test('失効後一覧からgrantを除去し、APIにはDELETEだけを送る', 
   expect(fetcher).toHaveBeenCalledWith(`/api/auth/oauth-grants?grant_id=${grant.id}`, { method: 'DELETE' });
   expect(removeRevokedGrant([grant], grant.id)).toEqual([]);
 });
+
+test('一覧に含まれる失効済みのgrantは表示しない', () => {
+  const revoked = { ...grant, id: 'grant-2', client_name: 'Revoked Client', revoked_at: '2026-09-22T00:00:00.000Z' };
+  const markup = renderToStaticMarkup(createElement(OAuthGrantSettings, { initialGrants: [grant, revoked] }));
+  expect(markup).toContain('Codex');
+  expect(markup).not.toContain('Revoked Client');
+  expect(renderToStaticMarkup(createElement(OAuthGrantSettings, { initialGrants: [revoked] }))).toContain('OAuth接続はありません。');
+});

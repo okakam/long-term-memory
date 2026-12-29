@@ -266,25 +266,29 @@ deployせず、`wrangler dev`(wrangler 4.168、ローカルのD1・R2・DO)で�
 | 読み取りの500・通信断 | ログインへ移らず、再試行で回復する | 合格 | 合格 |
 
 - 復元の確認用のarchiveは、ローカルのMCPの`maintenance_apply`(`supersedes`指定による置き換え)で作った。
-- 一覧・検索・編集の横はみ出しは、Next.jsと共有するCSS(`src/app/globals.css`)とcomponentによる。Cloud Runでも同じはずだが、Next.jsを起動しての比較はしていない。画面デザインの変更はPhase 3の対象外なので、直していない。
+- 一覧・検索・編集の横はみ出しは、Next.jsと共有するCSS(`src/app/globals.css`)とcomponentによる。Next.jsでも同じだった(9.3)。画面デザインの変更はPhase 3の対象外なので、別のPRで直した(9.3)。
 
-### 9.3 直していない不具合
+### 9.3 見つけた不具合と修正
 
-いずれもNext.jsと共有するcomponent・CSSにある。直すとCloud Run版の挙動も変わるので、扱いはユーザーの判断を待つ。
+どれもNext.jsと共有するcomponent・CSSにあり、Phase 3では直さなかった。ユーザーの判断を受け、2026-12-29に別のbugfix PRで直した。9.2の表は修正前の結果である。
 
-1. **knowledge graphのダブルクリックで詳細へ移動しない。** `src/components/KgGraph.tsx`はnodeのdragを無効にしているので、nodeに`nopan` classが付かない。React Flowのダブルクリックzoomがeventを止め、拡大されるだけになる。
-   - 再現: `/p/smoke/graph`で記憶のnodeをダブルクリックする。URLは変わらず、graphが2倍に拡大する。nodeの`↗`からは移動できる。
-   - 修正候補: `ReactFlow`に`zoomOnDoubleClick={false}`を付ける。一時的に付けて試すと、1280pxでは詳細へ移動した。
-   - 390pxではそれだけでは直らない。1回目のクリックで「Clear focus」buttonが出てtoolbarが折り返し、graphが50px下がるので、2回目がnodeを外れる。
-2. **編集画面の表示崩れ。** 本文に長い1行のcode blockがあると、1280pxでも入力欄の列が約80pxまで縮み、previewが右へはみ出す(`.editor-grid`の列が中身の最小幅より縮まない)。
-3. **失効したOAuth接続が、再読み込みすると有効に見える。** 一覧APIは`revoked_at`の入った接続も返し、`OAuthGrantSettings`はそれを区別しない。SQLite・D1・Firestoreのstoreがどれも同じなので、Cloud Runでも同じはずである(未確認)。D1では失効済みになっていた。
-4. graphの左下の凡例が、zoom操作buttonの一番下(全体表示)に重なる。
-5. 390pxの幅で横にはみ出す。`/search`は結果の表、記憶一覧は表、記憶の詳細と編集は長いcode blockが原因である(9.2)。
+修正の前後に、`next dev`(local mode)と`wrangler dev`の両方を1280px・390pxのChromiumで測った。修正前は1・2・4・5がNext.jsでも再現し、修正後はどれも再現しなかった。
+
+| 不具合 | 原因 | 修正 |
+|---|---|---|
+| 1. graphのダブルクリックで詳細へ移動しない | dragを無効にしたnodeには`nopan` classが付かず、React Flowのダブルクリックzoomがeventを止める。390pxでは、1回目のクリックで現れる「Clear focus」がtoolbarを折り返し、graphが下がって2回目がnodeを外れる | `zoomOnDoubleClick={false}`を付け、「Clear focus」は常に表示してfocusがないとき無効にする |
+| 2. 編集画面の入力欄が約80pxまで縮む | `.editor-grid`の`1fr`の列は、中身の最小幅より縮まない | 列を`minmax(0, 1fr)`にする |
+| 3. 失効したOAuth接続が、再読み込みすると有効に見える | 一覧APIは`revoked_at`の入った接続も返し、画面が区別しない | `OAuthGrantSettings`が失効済みの接続を表示しない(APIの応答は変えない) |
+| 4. graphの凡例がzoom操作buttonに重なる | どちらも左下にある | 凡例を右下へ移す |
+| 5. 390pxで横にはみ出す | 表と、詳細画面の`pre`にscrollの指定がない | 記憶一覧と検索結果の表を`.table-scroll`で囲み、`pre`は中だけをscrollする。長いURLなどは`main`の`overflow-wrap`で折り返す |
+
+- 3はcomponentのtestで確かめた。ブラウザでの失効後の再読み込みは、修正後には確かめていない。
+- graphの背景のダブルクリックでは拡大しなくなった。拡大はwheel・pinch・zoom buttonで行う。
 
 ### 9.4 `/settings/tokens`の条件
 
 - PATを失効させるbuttonは、画面にない(`PatTokenSettings`。Cloud Runと同じ)。`DELETE /api/auth/tokens?token_id=`で失効させ、画面に「(失効)」と出ること、そのPATが401になることを確かめた。
-- OAuth接続はD1へ直接入れた行で、表示と失効を確かめた(失効後の再表示は9.3の3)。
+- OAuth接続はD1へ直接入れた行で、表示と失効を確かめた(失効後の再表示の不具合は9.3の3で直した)。
 
 ### 9.5 残りの確認(ユーザーの作業)
 

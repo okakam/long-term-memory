@@ -29,7 +29,7 @@ export function MemoriesView({ slug, type, tag, memories, supersededBy }: Memori
         <button type="submit">Filter</button>
       </form>
       {memories.length === 0 ? <p>No memories yet.</p> : (
-        <table>
+        <div className="table-scroll"><table>
           <thead><tr><th>Name</th><th>Type</th><th>Description</th><th>Tags</th><th>Updated</th><th>Actions</th></tr></thead>
           <tbody>{memories.map((memory) => {
             // `constructor`も有効な記憶名なので、自身のkeyだけを引く。
@@ -45,7 +45,7 @@ export function MemoriesView({ slug, type, tag, memories, supersededBy }: Memori
               </tr>
             );
           })}</tbody>
-        </table>
+        </table></div>
       )}
     </main>
   );
