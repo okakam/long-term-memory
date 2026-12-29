@@ -49,8 +49,8 @@ test('rejects_forged_quotes_and_untrusted_proposal_fields', async () => {
     const forged = await maintenance.apply('project', {
       operation_id: 'forged-quote', settings_version: settings.version,
       expected_hashes: { [saved.id]: hash },
-      action: { type: 'patch', memory_id: saved.id, patch: { body: 'The release window is Monday.' } },
-      reason_code: 'confirmed',
+      action: { type: 'review', memory_id: saved.id, review_state: 'confirmed' },
+      reason_code: 'confirmed', confidence: 0.99,
       evidence: [{ memory_id: saved.id, content_hash: hash, start: 500, end: 530 }],
     });
     expect(forged.outcome).toBe('conflict');
@@ -64,57 +64,6 @@ test('rejects_forged_quotes_and_untrusted_proposal_fields', async () => {
     expect(injected.outcome).toBe('conflict');
     expect(memories.get('project', saved.id).body).toBe(saved.body);
     expect(await memories.listRevisionsAsync('project', saved.id)).toEqual([]);
-  } finally { db.close(); }
-});
-
-test('rejects_new_facts_even_when_proposal_contains_a_real_quote', async () => {
-  const { storage, db, memories, maintenance } = setup();
-  try {
-    const saved = memories.save('project', {
-      name: 'grounded-note', description: 'a known fact', type: 'project', body: 'The release window is Friday.',
-    });
-    const settings = await enable(memories);
-    const hash = contentHash(storage, saved.name);
-    const result = await maintenance.apply('project', {
-      operation_id: 'add-unsupported-claim', settings_version: settings.version,
-      expected_hashes: { [saved.id]: hash },
-      action: { type: 'patch', memory_id: saved.id, patch: { body: `${saved.body}\nDeploy at 09:00 UTC.` } },
-      reason_code: 'confirmed', confidence: 0.99,
-      evidence: [{ memory_id: saved.id, content_hash: hash, start: 0, end: saved.body.length }],
-    });
-    expect(result.outcome).toBe('conflict');
-    expect(memories.get('project', saved.id).body).toBe(saved.body);
-  } finally { db.close(); }
-});
-
-test('rejects_unrelated_citations_for_an_exact_duplicate_merge', async () => {
-  const { storage, db, memories, maintenance } = setup();
-  try {
-    const body = 'The system stores timestamps in UTC.\nUnrelated note: the launch banner is blue.';
-    const first = memories.save('project', {
-      name: 'timestamp-rule-a', description: 'first copy', type: 'project', body,
-    });
-    const second = memories.save('project', {
-      name: 'timestamp-rule-b', description: 'second copy', type: 'project', body,
-    });
-    const settings = await enable(memories);
-    const firstHash = contentHash(storage, first.name);
-    const secondHash = contentHash(storage, second.name);
-    const unrelatedStart = body.indexOf('Unrelated');
-    const unrelatedEnd = body.length;
-    const result = await maintenance.apply('project', {
-      operation_id: 'unrelated-merge-evidence', settings_version: settings.version,
-      expected_hashes: { [first.id]: firstHash, [second.id]: secondHash },
-      action: { type: 'merge', target_id: first.id, source_id: second.id, patch: { body } },
-      reason_code: 'exact_duplicate',
-      evidence: [
-        { memory_id: first.id, content_hash: firstHash, start: unrelatedStart, end: unrelatedEnd },
-        { memory_id: second.id, content_hash: secondHash, start: unrelatedStart, end: unrelatedEnd },
-      ],
-    });
-    expect(result.outcome).toBe('conflict');
-    expect(memories.get('project', first.id).status).toBe('active');
-    expect(memories.get('project', second.id).status).toBe('active');
   } finally { db.close(); }
 });
 
@@ -142,7 +91,7 @@ test('revalidates_source_citations_and_records_checked_hash', async () => {
     const baseProposal = {
       settings_version: settings.version,
       expected_hashes: { [saved.id]: hash },
-      action: { type: 'patch' as const, memory_id: saved.id, patch: { body: sourceText } },
+      action: { type: 'review' as const, memory_id: saved.id, review_state: 'confirmed' as const },
       reason_code: 'confirmed' as const,
       confidence: 0.99,
       evidence: [{
@@ -173,7 +122,7 @@ test('revalidates_source_citations_and_records_checked_hash', async () => {
     expect(result.outcome).toBe('applied');
     expect(fetchSource).toHaveBeenCalledWith('https://docs.example.test/releases');
     expect(memories.get('project', saved.id)).toMatchObject({
-      body: sourceText,
+      body: saved.body,
       sources: [{ kind: 'url', content_hash: sourceHash, last_checked_at: '2026-10-12T00:00:00.000Z' }],
     });
     const replayed = await maintenance.apply('project', validProposal);

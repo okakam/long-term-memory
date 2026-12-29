@@ -36,87 +36,6 @@ async function enable(memories: MemoryService, projectId = 'project', days = 30)
   }, 0);
 }
 
-test('merges_only_compatible_memories', async () => {
-  vi.useFakeTimers();
-  vi.setSystemTime(new Date('2026-10-01T00:00:00.000Z'));
-  const { storage, db, memories, maintenance } = setup();
-  try {
-    const conflictOld = memories.save('project', {
-      name: 'conflict-old', description: 'UTC timestamp policy', type: 'project',
-      body: 'The application stores timestamps in UTC.',
-    });
-    vi.setSystemTime(new Date('2026-09-30T00:00:00.000Z'));
-    const conflictNew = memories.save('project', {
-      name: 'conflict-new', description: 'local timestamp policy', type: 'project',
-      body: 'The application stores timestamps in local time.',
-    });
-    vi.setSystemTime(new Date('2026-10-01T00:00:00.000Z'));
-    const oldest = memories.save('project', {
-      name: 'oldest-note', description: 'Older description', type: 'project',
-      body: 'We keep system timestamps in UTC.', tags: ['old'], links: ['old-link'],
-      entities: [{ name: 'SystemClock', aliases: ['clock'] }],
-      source_refs: [{ project_id: 'origin-a', memory: 'source-a' }],
-    });
-    vi.setSystemTime(new Date('2026-10-02T00:00:00.000Z'));
-    const duplicate = memories.save('project', {
-      name: 'newer-note', description: 'Newer description', type: 'project',
-      body: 'We   keep system timestamps in UTC.', tags: ['new'], links: ['new-link'],
-      entities: [{ name: 'ClockServer', aliases: ['server'] }],
-      source_refs: [{ project_id: 'origin-b', memory: 'source-b' }],
-    });
-    const settings = await enable(memories);
-    const conflictOldHash = computeHash(readFileSync(storage.memoryFile('project', conflictOld.name), 'utf8'));
-    const conflictNewHash = computeHash(readFileSync(storage.memoryFile('project', conflictNew.name), 'utf8'));
-    const latestSettings = await memories.maintenanceStore.getSettings('project');
-    const conflict = await maintenance.apply('project', {
-      operation_id: 'merge-conflicting-claims', settings_version: latestSettings.version,
-      expected_hashes: { [conflictOld.id]: conflictOldHash, [conflictNew.id]: conflictNewHash },
-      action: { type: 'merge', target_id: conflictOld.id, source_id: conflictNew.id, patch: { body: conflictOld.body } },
-      reason_code: 'semantic_duplicate', confidence: 0.99,
-      evidence: [
-        { memory_id: conflictOld.id, content_hash: conflictOldHash, start: 0, end: conflictOld.body.length },
-        { memory_id: conflictNew.id, content_hash: conflictNewHash, start: 0, end: conflictNew.body.length },
-      ],
-    });
-    expect(conflict.outcome).toBe('conflict');
-    expect(memories.get('project', conflictOld.id).status).toBe('active');
-    const oldestHash = computeHash(readFileSync(storage.memoryFile('project', oldest.name), 'utf8'));
-    const duplicateHash = computeHash(readFileSync(storage.memoryFile('project', duplicate.name), 'utf8'));
-    const result = await maintenance.apply('project', {
-      operation_id: 'merge-duplicates', settings_version: settings.version,
-      expected_hashes: { [oldest.id]: oldestHash, [duplicate.id]: duplicateHash },
-      action: {
-        type: 'merge', target_id: duplicate.id, source_id: oldest.id,
-        patch: { body: oldest.body },
-      },
-      reason_code: 'exact_duplicate',
-      evidence: [
-        { memory_id: oldest.id, content_hash: oldestHash, start: 0, end: oldest.body.length },
-        { memory_id: duplicate.id, content_hash: duplicateHash, start: 0, end: duplicate.body.length },
-      ],
-    });
-    expect(result.outcome).toBe('applied');
-    expect(result.memory_ids).toEqual([oldest.id, duplicate.id]);
-    expect(memories.get('project', oldest.id)).toMatchObject({
-      name: oldest.name,
-      tags: ['old', 'new'],
-      links: ['old-link', 'new-link'],
-      source_refs: [
-        { project_id: 'origin-a', memory: 'source-a' },
-        { project_id: 'origin-b', memory: 'source-b' },
-      ],
-      entities: [
-        { name: 'SystemClock', aliases: ['clock'] },
-        { name: 'ClockServer', aliases: ['server'] },
-      ],
-    });
-    expect(memories.get('project', duplicate.id)).toMatchObject({
-      status: 'archived', archive_reason: `merged:${oldest.id}:exact_duplicate`,
-    });
-
-  } finally { db.close(); }
-});
-
 test('archives_sessions_after_configured_age', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-09-12T00:00:00.000Z'));
@@ -200,7 +119,7 @@ function saveNote(context: Setup, name: string, body: string, options: { superse
 async function applyArchive(
   context: Setup,
   target: SavedMemory,
-  reason: 'superseded' | 'completed',
+  reason: 'superseded' | 'session_aged' | 'completed' | 'expired',
   cited: SavedMemory[],
   overrides: Record<string, unknown> = {},
 ) {
@@ -253,8 +172,7 @@ test('置き換え先が古いhash・アーカイブ済み・互いに置き換�
     const b = saveNote(context, 'note-b', 'Bの内容。', { supersedes: ['note-a'] });
     const old = saveNote(context, 'note-old', '古い内容。');
     const middle = saveNote(context, 'note-middle', '途中の内容。', { supersedes: ['note-old'] });
-    const latest = saveNote(context, 'note-latest', '最新の内容。', { supersedes: ['note-middle'] });
-    await enable(context.memories);
+    const settings = await enable(context.memories);
 
     expect((await applyArchive(context, a, 'superseded', [a, b])).outcome).toBe('conflict');
     expect((await applyArchive(context, old, 'superseded', [old, middle], {
@@ -264,50 +182,130 @@ test('置き換え先が古いhash・アーカイブ済み・互いに置き換�
         { memory_id: middle.id, content_hash: 'f'.repeat(64), start: 0, end: middle.body.length },
       ],
     })).outcome).toBe('conflict');
-    expect((await applyArchive(context, middle, 'superseded', [middle, latest])).outcome).toBe('applied');
+    await context.memories.applyMutationAsync({
+      operation_id: 'archive-middle', project_id: 'project', expected_hashes: { [middle.id]: hashOf(context, middle) },
+      expected_settings_version: settings.version,
+      action: { type: 'archive', memory_id: middle.id, archive_reason: 'superseded' },
+      reason_code: 'superseded', now: '2026-10-12T00:00:00.000Z',
+    });
     expect((await applyArchive(context, old, 'superseded', [old, middle])).outcome).toBe('conflict');
     expect(context.memories.get('project', old.id).status).toBe('active');
   } finally { context.db.close(); }
 });
 
 test('置き換え以外の理由では、変更対象でない記憶の引用を認めない', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-08-01T00:00:00.000Z'));
   const context = setup();
   try {
-    const task = saveNote(context, 'finished-task', '移行作業は完了した。');
-    const other = saveNote(context, 'other-note', '別の作業も完了した。', { supersedes: ['finished-task'] });
+    const aged = saveNote(context, 'aged-session', '古い記録。', { type: 'session' });
+    const other = saveNote(context, 'other-note', '別の記録。', { type: 'session' });
     await enable(context.memories);
-    expect((await applyArchive(context, task, 'completed', [task, other])).outcome).toBe('conflict');
+    expect((await applyArchive(context, aged, 'session_aged', [aged, other], { operation_id: 'with-other' })).outcome).toBe('conflict');
+    expect((await applyArchive(context, aged, 'session_aged', [aged])).outcome).toBe('applied');
   } finally { context.db.close(); }
 });
 
-test('完了を理由にできるのは、完了を明記し残作業のないproject記憶だけ', async () => {
+test('本文の修正・統合・完了・期限切れは、根拠があっても自動では反映しない', async () => {
   const context = setup();
   try {
-    await enable(context.memories);
-    const cases: Array<[string, string, 'project' | 'session' | 'feedback', 'applied' | 'conflict']> = [
-      ['done-ja', '移行作業は2026-10-01に完了した。', 'project', 'applied'],
-      ['done-en', 'The migration was completed on 2026-10-01.', 'project', 'applied'],
-      ['done-session', 'リリースは完了した。', 'session', 'conflict'],
-      ['done-feedback', '確認が完了した。', 'feedback', 'conflict'],
-      ['not-done', '移行作業は未完了。', 'project', 'conflict'],
-      ['not-yet', '移行は完了していない。', 'project', 'conflict'],
-      ['condition', '移行が完了したら旧環境を消す。', 'project', 'conflict'],
-      ['not-done-en', 'The migration is not completed.', 'project', 'conflict'],
-      ['condition-en', 'Remove the old host once the migration is done.', 'project', 'conflict'],
-      ['remaining', '実装は完了した。\n残り: リリースと確認。', 'project', 'conflict'],
-    ];
-    const outcomes: Array<[string, string]> = [];
-    for (const [name, body, type] of cases) {
-      const saved = saveNote(context, name, body, { type });
-      outcomes.push([name, (await applyArchive(context, saved, 'completed', [saved])).outcome]);
+    const done = saveNote(context, 'done', '移行作業は2026-10-01に完了した。');
+    const expired = saveNote(context, 'expired', 'この手順の期限は2026-09-30。');
+    const first = saveNote(context, 'copy-a', '同じ内容。\n2行目。');
+    const second = saveNote(context, 'copy-b', '同じ内容。\n2行目。');
+    const settings = await enable(context.memories);
+    expect((await applyArchive(context, done, 'completed', [done])).outcome).toBe('conflict');
+    expect((await applyArchive(context, expired, 'expired', [expired])).outcome).toBe('conflict');
+    const cite = (memory: SavedMemory) => ({ memory_id: memory.id, content_hash: hashOf(context, memory), start: 0, end: memory.body.length });
+    expect((await context.maintenance.apply('project', {
+      operation_id: 'patch', settings_version: settings.version, expected_hashes: { [first.id]: hashOf(context, first) },
+      action: { type: 'patch', memory_id: first.id, patch: { body: '同じ内容。' } },
+      reason_code: 'confirmed', confidence: 0.99, evidence: [cite(first)],
+    })).outcome).toBe('conflict');
+    expect((await context.maintenance.apply('project', {
+      operation_id: 'merge', settings_version: settings.version,
+      expected_hashes: { [first.id]: hashOf(context, first), [second.id]: hashOf(context, second) },
+      action: { type: 'merge', target_id: first.id, source_id: second.id, patch: { body: first.body } },
+      reason_code: 'exact_duplicate', confidence: 0.99, evidence: [cite(first), cite(second)],
+    })).outcome).toBe('conflict');
+    for (const memory of [done, expired, first, second]) {
+      expect(context.memories.get('project', memory.id)).toMatchObject({ status: 'active', body: memory.body });
     }
-    expect(outcomes).toEqual(cases.map(([name, , , expected]) => [name, expected]));
-    const unsure = saveNote(context, 'unsure', '移行作業は完了した。');
-    expect((await applyArchive(context, unsure, 'completed', [unsure], { confidence: 0.8 })).outcome).toBe('conflict');
   } finally { context.db.close(); }
 });
 
-test('公開URLの出典が置き換えを明記していれば、置き換え先の記憶がなくてもアーカイブする', async () => {
+test('sessionの記録を、session以外の記憶の置き換え先にしない', async () => {
+  const context = setup();
+  try {
+    const rule = saveNote(context, 'rule', 'callbackはhostとpathを一致させる。', { type: 'feedback' });
+    const session = saveNote(context, 'release', 'リリースした。', { type: 'session', supersedes: ['rule'] });
+    const newRule = saveNote(context, 'new-rule', 'callbackはhostとpathを一致させ、port差を許す。', { supersedes: ['rule'] });
+    await enable(context.memories);
+    expect((await applyArchive(context, rule, 'superseded', [rule, session], { operation_id: 'by-session' })).outcome).toBe('conflict');
+    expect((await applyArchive(context, rule, 'superseded', [rule, newRule])).outcome).toBe('applied');
+  } finally { context.db.close(); }
+});
+
+test('置き換えは、confidenceが0.9以上で、対象が置き換え先より後に更新されていないときだけ認める', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-10-01T00:00:00.000Z'));
+  const context = setup();
+  try {
+    const old = saveNote(context, 'steps', '手順v1。');
+    vi.setSystemTime(new Date('2026-10-02T00:00:00.000Z'));
+    const replacement = saveNote(context, 'steps-v2', '手順v2。', { supersedes: ['steps'] });
+    await enable(context.memories);
+    expect((await applyArchive(context, old, 'superseded', [old, replacement], { operation_id: 'unsure', confidence: 0.89 })).outcome).toBe('conflict');
+    expect((await applyArchive(context, old, 'superseded', [old, replacement], { operation_id: 'no-confidence', confidence: undefined })).outcome).toBe('conflict');
+    vi.setSystemTime(new Date('2026-10-03T00:00:00.000Z'));
+    const rewritten = context.memories.update('project', old.id, { body: 'v2は撤回した。現在の手順。' });
+    expect((await applyArchive(context, rewritten, 'superseded', [rewritten, replacement], { operation_id: 'rewritten' })).outcome).toBe('conflict');
+    vi.setSystemTime(new Date('2026-10-04T00:00:00.000Z'));
+    const confirmed = context.memories.update('project', replacement.id, { body: '手順v3。' });
+    expect((await applyArchive(context, rewritten, 'superseded', [rewritten, confirmed])).outcome).toBe('applied');
+  } finally { context.db.close(); }
+});
+
+test('置き換えの連鎖は、まだ有効な古い記憶が残る間は途中の記憶をアーカイブしない', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-08-01T00:00:00.000Z'));
+  const context = setup();
+  try {
+    const old = saveNote(context, 'chain-old', '1段目。', { type: 'session' });
+    const middle = saveNote(context, 'chain-middle', '2段目。', { type: 'session', supersedes: ['chain-old'] });
+    const latest = saveNote(context, 'chain-latest', '3段目。', { type: 'session', supersedes: ['chain-middle'] });
+    await enable(context.memories);
+    expect((await applyArchive(context, middle, 'superseded', [middle, latest], { operation_id: 'middle-first' })).outcome).toBe('conflict');
+    expect((await applyArchive(context, middle, 'session_aged', [middle], { operation_id: 'middle-aged' })).outcome).toBe('conflict');
+    expect((await applyArchive(context, old, 'superseded', [old, middle])).outcome).toBe('applied');
+    expect((await applyArchive(context, middle, 'superseded', [middle, latest])).outcome).toBe('applied');
+  } finally { context.db.close(); }
+});
+
+test('ownerが復元した記憶は、同じ条件でも再びアーカイブしない', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-08-01T00:00:00.000Z'));
+  const context = setup();
+  try {
+    const old = saveNote(context, 'kept', '残したい記録。', { type: 'session' });
+    const replacement = saveNote(context, 'newer', '新しい記録。', { type: 'session', supersedes: ['kept'] });
+    await enable(context.memories);
+    expect((await applyArchive(context, old, 'session_aged', [old])).outcome).toBe('applied');
+    const [revision] = await context.memories.listRevisionsAsync('project', old.id);
+    expect((await context.memories.applyMutationAsync({
+      operation_id: 'owner-restore', project_id: 'project', expected_hashes: { [old.id]: hashOf(context, old) },
+      action: { type: 'restore', memory_id: old.id, revision_id: revision!.id },
+      reason_code: 'restored', now: '2026-10-12T01:00:00.000Z',
+    })).outcome).toBe('applied');
+    expect((await applyArchive(context, old, 'session_aged', [old], { operation_id: 'aged-again' })).outcome).toBe('conflict');
+    vi.setSystemTime(new Date('2026-10-13T00:00:00.000Z'));
+    const touched = context.memories.update('project', replacement.id, { body: '新しい記録。追記。' });
+    expect((await applyArchive(context, old, 'superseded', [old, touched], { operation_id: 'superseded-again' })).outcome).toBe('conflict');
+    expect(context.memories.get('project', old.id).status).toBe('active');
+  } finally { context.db.close(); }
+});
+
+test('出典ページに置き換えの語があっても、置き換え先の記憶がなければアーカイブしない', async () => {
   const context = setup();
   try {
     const text = 'This API is obsolete.';
@@ -322,6 +320,7 @@ test('公開URLの出典が置き換えを明記していれば、置き換え�
     const result = await applyArchive({ ...context, maintenance }, old, 'superseded', [old], {
       evidence: [{ memory_id: old.id, content_hash: hashOf(context, old), start: 0, end: text.length, source_index: 0, source_content_hash: 'c'.repeat(64) }],
     });
-    expect(result.outcome).toBe('applied');
+    expect(result.outcome).toBe('conflict');
+    expect(context.memories.get('project', old.id).status).toBe('active');
   } finally { context.db.close(); }
 });
