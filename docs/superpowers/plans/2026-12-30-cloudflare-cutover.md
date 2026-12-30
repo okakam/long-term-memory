@@ -367,9 +367,9 @@ Expected: すべて成功
 
 **ここでユーザーの許可を得る**: stagingへのdeployと、stagingのD1にある`smoke` projectの行の削除。
 
-- [ ] **Step 1: 合成データを作る**
+- [x] **Step 1: 合成データを作る**
 
-Task 1のtest用の入力を使い、3 projectと共有領域、記憶60件、利用履歴1,500件のbundleを作る。日本語の本文を含め、本番の値は使わない。
+`scripts/cloudflare/migration/synthetic.ts`で、3 projectと共有領域、記憶130件(最大のprojectに70件。本番より軽くしない)、利用履歴1,500件のbundleを2種類作る。2つ目は、中止後の2回目の書き出しに当たる。日本語の本文を含め、本番の値は使わない。
 
 - [ ] **Step 2: stagingをdeployし、取り込んで照合する**
 
