@@ -1,10 +1,10 @@
 # Claude Code / Codex で long-term-memory MCP を使う
 
-この文書は、Cloud Run の `long-term-memory` MCPをClaude CodeまたはCodex CLIから利用するための、クライアント別の追加設定です。一般のClaude Code・Codex CLI利用者はOAuth認証、Claude Code curator・CI・Cloud Run smokeはPATを使います。設定ファイルと自動リマインダーの仕組みはクライアントごとに異なるため、Claude Codeの`settings.json`/`CLAUDE.md`形式と、Codexの`hooks.json`/`AGENTS.md`形式を混同しないでください。
+この文書は、`long-term-memory` MCPをClaude CodeまたはCodex CLIから利用するための、クライアント別の追加設定です。一般のClaude Code・Codex CLI利用者はOAuth認証、Claude Code curator・CI・Cloud Run smokeはPATを使います。設定ファイルと自動リマインダーの仕組みはクライアントごとに異なるため、Claude Codeの`settings.json`/`CLAUDE.md`形式と、Codexの`hooks.json`/`AGENTS.md`形式を混同しないでください。
 
 ## 共通の前提
 
-- MCPサーバー名は `long-term-memory`、エンドポイントは `https://<Cloud RunのベースURL>/api/mcp` です。URLに`project_id` queryは付けません。
+- MCPサーバー名は `long-term-memory`、エンドポイントは `https://<公開URL>/api/mcp` です。URLに`project_id` queryは付けません。
 - 1つのMCP接続を登録し、`list_projects`で利用可能projectを確認します。`list_projects`と`setup_client_environment`だけがproject指定を省略し、他の15 toolsは各callのtop-level `project_id`で対象を指定し、membershipとtool別権限はcallごとに再検証されます。
 - projectの作成とowner/member管理はプロジェクト管理画面(`/projects`)で行います。`__shared__`はread-onlyで、curatorのwriteには許可済みPATとmaintenance tokenが必要です。
 - Claude CodeとCodexの通常利用はDCR/PKCE OAuthで行い、PAT本文を入力・環境変数へ保存しません。ブラウザのFirebaseログインと同意画面を完了すると、各クライアントがaccess/refresh tokenを管理します。OAuth callbackはCodexの`http://127.0.0.1[:port]/<path>`とClaude Codeの`http://localhost[:port]/<path>`、Claudeアプリのカスタムコネクタの`https://claude.ai/api/mcp/auth_callback`だけを受け付けます。

@@ -1,6 +1,6 @@
 # long-term-memory
 
-Markdownを正本にする長期記憶アプリケーションです。Cloud Run上のMCPサーバーをCodexから利用できます。
+Markdownを正本にする長期記憶アプリケーションです。Cloudflare Workers上のMCPサーバーを、Claude Code・Codex・Claudeアプリから利用できます。
 
 ## Codexから接続する
 
