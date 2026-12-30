@@ -122,7 +122,7 @@ export const DcrClientRegistrationSchema = z.object({
 
 /**
  * Workers-safe: identity providerとstoreを呼び出し側が必ず渡す。
- * Cloud Run用の既定値(Firebase session、Firestore/SQLite store)は`service.ts`の`OAuthService`が補う。
+ * Node版の既定store(Firestore/SQLite)は`service.ts`の`OAuthService`が補う。
  */
 export type OAuthServiceCoreOptions = {
   store: OAuthStoreLike | (() => Promise<OAuthStoreLike>);

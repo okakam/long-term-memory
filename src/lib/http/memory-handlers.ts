@@ -9,8 +9,7 @@ import { assertProjectId, SHARED_PROJECT_ID, SlugError } from '@/lib/slug';
 import type { HttpDeps, WebPrincipal } from './deps';
 import { localUserId, requirePrincipal } from './web-auth';
 
-// Workers-safe: `/api/memories/:id?project_id=`(Web UIの記憶編集)のhandler。Cloud Runのroute.tsとWorkerのHono routeが
-// 同じ関数を呼ぶ。status・header・bodyはCloud Runの旧route.tsと同じにする。
+// Workers-safe: `/api/memories/:id?project_id=`(Web UIの記憶編集)のhandler。WorkerのHono routeが呼ぶ。
 // 書き込みはproject member(owner・member)だけに許し、`__shared__`は読み取り専用とする。
 
 const PatchSchema = z.object({
@@ -41,7 +40,7 @@ function routeError(error: unknown): Response {
 }
 
 /**
- * 書き込みの認可。`AUTH_REQUIRED=0`(ローカル開発)ではCloud Runの旧routeと同じくsessionを確かめず、local userとして扱う。
+ * 書き込みの認可。`AUTH_REQUIRED=0`(ローカル開発)ではsessionを確かめず、local userとして扱う。
  */
 async function authorizeMutation(projectId: string, request: Request, deps: HttpDeps): Promise<WebPrincipal> {
   assertSameOrigin(request);

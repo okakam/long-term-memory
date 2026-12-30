@@ -17,7 +17,7 @@ export async function requirePrincipal(request: Request | undefined, deps: Pick<
   return principal;
 }
 
-/** `AUTH_REQUIRED=0`(ローカル開発)で認証の代わりに使うuser。Cloud Runの`requireWebPrincipal`と同じ値。 */
+/** `AUTH_REQUIRED=0`(ローカル開発)で認証の代わりに使うuser。 */
 export function localUserId(): string {
   return process.env.LTM_LOCAL_USER_ID ?? 'local-user';
 }

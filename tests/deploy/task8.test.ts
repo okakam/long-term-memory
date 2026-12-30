@@ -4,8 +4,6 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { assertTools, smoke, waitForHealth } from '../../scripts/cloud-run-smoke';
 import { SETUP_MANIFEST } from '../../src/lib/mcp/setup-manifest.generated';
 
-import nextConfig from '../../next.config';
-
 const root = resolve(import.meta.dirname, '../..');
 
 function read(relativePath: string): string {
@@ -46,41 +44,13 @@ test('環境変数サンプルはCloud Run/Firebase/GCSのキーだけを含み�
   expect(env).not.toMatch(/^(?:AWS_|LTM_S3_).*=[^\s]+/m);
 });
 
-test('Next security headersはFirebase endpointと基本防御を含む', async () => {
-  const headerGroups = await nextConfig.headers?.() ?? [];
-  const headers = new Map(headerGroups.flatMap((group) => group.headers.map((header) => [header.key, header.value])));
-  expect(headers.get('X-Content-Type-Options')).toBe('nosniff');
-  expect(headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
-  const csp = headers.get('Content-Security-Policy') ?? '';
-  expect(csp).toContain('identitytoolkit.googleapis.com');
-  expect(csp).toMatch(/frame-src 'self' https:\/\/\*\.firebaseapp\.com https:\/\/\*\.web\.app https:\/\/accounts\.google\.com/);
-  expect(csp).toContain("frame-ancestors 'none'");
-
-  const commonGroup = headerGroups.find((group) => group.source === '/(.*)');
-  expect(commonGroup).toBeDefined();
-  const commonHeaders = new Map(commonGroup?.headers.map((header) => [header.key, header.value]));
-  expect(commonHeaders.get('X-Content-Type-Options')).toBe('nosniff');
-  expect(commonHeaders.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
-  expect(commonHeaders.get('X-Frame-Options')).toBe('DENY');
-  if (process.env.NODE_ENV === 'production') {
-    expect(commonHeaders.get('Strict-Transport-Security')).toBe('max-age=63072000; includeSubDomains; preload');
-  }
-
-  const cspGroups = headerGroups.filter((group) => group.headers.some((header) => header.key === 'Content-Security-Policy'));
-  expect(cspGroups).toHaveLength(1);
-  expect(cspGroups[0].source).toBe('/((?!oauth/authorize$).*)');
-  expect(cspGroups[0].headers.find((header) => header.key === 'Content-Security-Policy')?.value).toContain("form-action 'self'");
-});
-
 test('Firebase/Firestore設定とCloud Run smokeをリポジトリ内に用意する', () => {
   expect(existsSync(resolve(root, 'firebase.json'))).toBe(true);
   expect(existsSync(resolve(root, 'firestore.rules'))).toBe(true);
   expect(read('firestore.rules')).toContain('allow read, write: if false');
   expect(read('firestore.indexes.json')).toContain('"indexes": []');
-  expect(read('src/app/api/health/route.ts')).toContain("service: 'long-term-memory'");
   expect(read('scripts/cloud-run-smoke.ts')).toContain('tools/list');
   expect(read('scripts/cloud-run-smoke.ts')).toContain('CLOUD_RUN_URL');
-  expect(existsSync(resolve(root, 'src/app/api/auth/config/route.ts'))).toBe(true);
   expect(existsSync(resolve(root, 'docs/eval/cloud-run-smoke.json'))).toBe(true);
 });
 

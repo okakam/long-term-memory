@@ -7,8 +7,7 @@ import { assertMemoryName, assertProjectId, SHARED_PROJECT_ID } from '@/lib/slug
 import type { HttpDeps } from './deps';
 import { requirePrincipal } from './web-auth';
 
-// Workers-safe: `/api/projects`と`/api/projects/:id/members`のhandler。Cloud Runのroute.tsとWorkerのHono routeが
-// 同じ関数を呼ぶ。status・header・bodyはCloud Runの旧route.tsと同じにする。
+// Workers-safe: `/api/projects`と`/api/projects/:id/members`のhandler。WorkerのHono routeが呼ぶ。
 // 認可の正本はUIDのmembership(`authStore`)。emailはmember追加の検索と一覧の表示にだけ使う(`users`)。
 
 const CreateProjectInput = z.object({

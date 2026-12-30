@@ -8,7 +8,6 @@ import {
   verifyFirebaseSessionCookie,
   type FirebaseAdminAuth,
 } from '@/lib/auth/firebase';
-import { getFirebasePrincipal, requireFirebasePrincipal } from '@/lib/auth/session';
 
 const auth = {
   verifyIdToken: vi.fn(async (token: string) => {
@@ -70,18 +69,6 @@ test('許可外メールのFirebase session cookieをprincipalへ変換しない
     status: 403,
     message: 'email domain is not allowed',
   });
-});
-
-test('session cookieを優先しBearerは明示許可時だけ検証する', async () => {
-  setFirebaseAuthForTests(auth);
-  const cookieRequest = new Request('https://example.test/', { headers: { cookie: 'ltm_session=session-cookie' } });
-  await expect(getFirebasePrincipal(cookieRequest)).resolves.toMatchObject({ userId: 'firebase-user' });
-
-  const bearerRequest = new Request('https://example.test/api/health', { headers: { authorization: 'Bearer id-token' } });
-  await expect(getFirebasePrincipal(bearerRequest)).resolves.toBeNull();
-  await expect(getFirebasePrincipal(bearerRequest, { allowBearer: true })).resolves.toMatchObject({ userId: 'firebase-user' });
-
-  await expect(requireFirebasePrincipal(new Request('https://example.test/'))).rejects.toMatchObject({ status: 401 });
 });
 
 test('登録済みの許可emailだけをmember UIDへ解決する', async () => {
