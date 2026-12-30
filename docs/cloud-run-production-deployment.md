@@ -1,5 +1,7 @@
 # Cloud Run本番デプロイ環境
 
+> 2026-12-30に本番をCloudflare Workersへ切り替えた。Cloud Runは外部公開と自動deploy(`CLOUD_RUN_DEPLOY_ENABLED=0`)を止めてあり、この文書はCloud Runへ戻すときだけ使う。本番Workerのdeployは`cloudflare/README.md`を参照する。
+
 ## 目的
 
 PRを`main`へマージした直後にCloud Runへ自動デプロイする。常設のstaging環境は作らず、Cloud Runはscale to zeroで運用する。

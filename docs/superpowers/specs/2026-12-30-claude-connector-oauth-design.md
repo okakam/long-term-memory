@@ -1,7 +1,7 @@
 # Claudeカスタムコネクタ対応(OAuth callback)設計
 
 - 日付: 2026-12-30
-- 状態: 方針承認済み。本番deployは別途許可を得て行う。
+- 状態: 完了(2026-12-30に本番Workerへdeployし、実機で接続を確認)
 
 ## 1. 目的
 
@@ -33,4 +33,5 @@ Cloud RunとWorkerは`src/lib`を共有するため、両方に同じ変更が�
 ## 5. 検証
 
 - 自動test: callbackの完全一致と別表記の拒否、`application_type`の組み合わせ、未知fieldの無視、CSP、loopbackとの相互流用の拒否、workerdでの登録からtoken交換・`/api/mcp`・refreshまで。
-- 実環境(未実施): deploy後に、デスクトップアプリからコネクタを追加し、`list_projects`が成功することを確かめる。Claudeが送る実際のmetadataは公開されていないので、これを確認するまで対応完了としない。登録が400になる場合は、`grant_types`・`scope`・`token_endpoint_auth_method`の違いを疑う。
+- 実環境(2026-12-30): 本番Workerへdeployし、claude.aiから`自動登録（DCR）`で接続した。同意後にMCPの`initialize`が成功し、`list_projects`がproject 5件を返した。Claudeが登録時に送るmetadataは、現在の検証のまま受け付けられた。登録名は`Claude`だった。
+- 未確認: token更新(access tokenは15分で切れる)後の継続利用と、`/settings/tokens`からの失効。

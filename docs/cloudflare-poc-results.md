@@ -452,3 +452,46 @@ CPU時間の最大値は、本文の取り込みが15 ms、本文の一覧が17 
 - 初期化しないで2回目のデータを入れると、手元の`wrangler dev`では本文29件と文書8件が「余分」になり、照合で止まった。初期化は必要である。
 - Workerを削除して再びdeployした直後は、`/api/health`が十数秒のあいだ404と200を行き来した。
 - **原因未確定**: 2回目のdeploy直後、取り込み前に実行した`verify`が`http_500`で1度失敗した(3回の試行がすべて500)。その後の取り込みと`verify`は、すべて一度で成功した。手元の空の環境と、deployから時間がたったstagingの未初期化のDOでは再現しなかった。deploy直後の一時的な状態と推測するが、tailを取っていなかったので確かめられていない。
+
+### 11.3 本番の器(2026-12-30、データなし)
+
+`main`へリリースしたcommitから、本番のWorker・D1・R2を作った。本番データは入れておらず、利用者はCloud Runを使い続けている。
+
+| 確認 | 結果 |
+|---|---|
+| Cloud Runのリリース | `CLOUD_RUN_DEPLOY_ENABLED`が未設定でもdeploy jobが動き、smokeと`/api/health`(200)が成功 |
+| 作成前の確認 | 同じ名前のWorker・D1・R2はなかった |
+| deploy | D1のmigration 2件を適用。直後の`/api/health`は200が2回、404が1回、その後は10回続けて200 |
+| `POST /api/mcp`(tokenなし / 無効なtoken) | 401 / 401 |
+| 画面 / 存在しないasset / 認証なしの`/api/projects` | 200 / 404 / 401 |
+| Authorized domains | 6件を残したまま、本番Workerのhostを追加して7件 |
+| 合成データでの`verify`(読み取りだけ) | 想定どおり差ありで終了。`extra`はすべて0で、`http_500`なし |
+| tail | 17 eventsで`exceededCpu` 0件、CPU時間は最大7 ms |
+| `verify`のあとのD1・R2 | `projects`・`mcp_tokens`・`telemetry_events`が0行、R2のobjectが0件 |
+
+- 11.2節の`http_500`は再現しなかった。原因は未確定のままなので、切替の日も取り込みの前に空の状態で`verify`を実行し、`http_500`が続くなら取り込まない。
+- `LTM_MIGRATION_TOKEN`は設定したままで、取り込みAPIは切替が終わるまでこのtokenで開いている。
+- 切替の前に本番Workerの画面でprojectを作ると、D1の`projects`が0行でなくなり、取り込みが409で止まる。切替が終わるまで本番Workerは使わない。
+
+### 11.4 切替(2026-12-30)
+
+本番をCloud RunからWorkerへ切り替えた。時刻はUTC。
+
+| 時刻 | 作業 | 結果 |
+|---|---|---|
+| 06:22 | 書き込みの停止 | 棚卸しのtimer、Cloud Runの自動deploy、外部公開(ingress)を停止。3つのURLすべてで`/api/health`と`POST /api/mcp`が404 |
+| 06:23 | 書き出し | 2回の`bundle.json`が一致 |
+| 06:24 | 取り込みと照合 | 差は0、やり直しは0回 |
+| 06:25 | 取り込みAPIの停止 | `LTM_MIGRATION_TOKEN`をWorkerとsecrets fileから削除し、`/api/migration/objects`が404 |
+| 06:28 | 画面の確認(ユーザー) | project一覧、記憶の本文、検索、過去の利用履歴、プロジェクト管理を確認 |
+| 06:28 | smoke | `Cloud Run smoke: PASS`(curatorのPATを使用) |
+| 06:29 | curator | 試運転は通常棚卸し・共有集約とも`failed` 0。timerを再開 |
+
+移行した件数は、記憶131、project 6(smoke用を含む)、member 6、tombstone 85、文書414、本文のobject 146(ほかに参照されていないobject 15)、PAT 8、利用履歴1,282である。
+
+読み書きの停止は、06:22の停止から、smokeが通って再登録を始められるようになった06:28までの約6分だった。各PCでは、再登録を終えるまで続く。
+
+- この作業に使ったPCのClaude Codeは、再登録後に`list_projects`・検索・保存・更新が成功した。
+- 切替後に、Claudeのカスタムコネクタへの対応を本番Workerへdeployした。claude.aiからOAuthで接続し、`list_projects`がproject 5件を返した(設計は`docs/superpowers/specs/2026-12-30-claude-connector-oauth-design.md`)。
+- 未確認: ほかのPCとCodexの再登録、新環境での日次の棚卸しとCron(初回は2026-12-31)。
+- 棚卸し用のローカルのコピーは`main`より古いが、棚卸しのscriptに違いはない。
