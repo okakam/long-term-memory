@@ -326,11 +326,11 @@ Next.jsと共有するcomponent・CSSの不具合(両方で起きうる)は、`d
 
 ### 後続Phaseへの持ち越し(Phase 3で判明)
 
-- 記憶2,500件の一覧のCPU時間(Phase 4): WorkerとDOの両方を実測する。DOは記憶ごとの追加の問い合わせでSQLiteの文を約4,200回実行し、ローカルのwall時間は約1.4秒だった(`docs/cloudflare-poc-results.md` 9.7節)。必要ならまとめて読む。
+- 記憶2,500件の一覧のCPU時間(Phase 4): WorkerとDOの両方を実測する。Phase 4のTask 3で、置き換え済みの対応表の結合順の固定と、tags・linksのまとめ読みを行い、ローカルのwall時間は同じデータで約2.2秒から約66 msになった(`docs/cloudflare-poc-results.md` 9.7節)。
 - `/graph`とtagで絞り込んだ一覧には、行数の上限がない(Phase 4)。
 - Dashboard(Phase 4): DOのCPU時間とD1の読み取り行数を実測する。
 - 検索は、読めるprojectごとにDOを呼ぶので、project数に比例して呼び出しが増える(Phase 4)。
-- 存在しない`/assets/*.js`は、SPAのHTMLを200で返し、`_headers`の1年の`immutable`も付く(`wrangler dev`で確認)。最初のdeployの前に扱いを決める。
+- 存在しない`/assets/*`は404(`no-store`)で返す(Phase 4で対応済み)。`/assets/*`だけは`run_worker_first`でWorkerを通し、`cloudflare/src/routes/assets.ts`がSPA fallbackのHTMLを404へ置き換え、実在するfileに1年の`immutable`を付ける。assetの読み込みもWorkerのrequest数に数えられる。
 
 ### 後続Phaseへの持ち越し(Phase 2で判明)
 
@@ -339,7 +339,7 @@ Next.jsと共有するcomponent・CSSの不具合(両方で起きうる)は、`d
 - CF-10(Phase 4): `MCP_OAUTH_ENABLED`は既定`0`である。deploy時に`1`とし、portなしのHTTPSの`MCP_PUBLIC_URL`を設定する。
 - CF-11(Phase 3、解消済み): Static AssetsのSPAの応答には、`cloudflare/web/public/_headers`でsecurity header・CSPを付ける。
 - CF-12(Phase 5): データ取り込みの順序。R2へ本文をuploadしてからDOへmetadataを取り込むまでに24時間を超えると、D1に登録済み・DO初期化済みのprojectでは本文が孤立objectとしてCronに消される。取り込み中はCronを止めるか、D1とDOを先に揃えてからR2を入れる。また、Cronの`referencedContentKeys`呼び出しは、一度も使われていないprojectのDOにも空のstorageを作る。
-- T7-M4(Phase 4のdeploy gate): 上記のとおり`AUTH_REQUIRED`が`1`でないWorkerは、`/api/mcp`(`MCP_OAUTH_ENABLED=0`のとき)と`PUT`・`DELETE /api/memories/:id`(OAuthの設定によらない)を認証なしで開く。誤った値で本番・stagingへdeployしないよう、`AUTH_REQUIRED !== '1'`のときはloopbackのhost(`localhost`・`127.0.0.1`)以外へのrequestをWorkerが処理前に拒否するか、deploy CIで`wrangler.jsonc`とEnvironmentの`AUTH_REQUIRED`が`1`であることを検査する。どちらかが入るまで公開環境へdeployしない。
+- T7-M4(Phase 4で対応済み): 上記のとおり`AUTH_REQUIRED`が`1`でないWorkerは一部のAPIを認証なしで開く。そこで`cloudflare/src/routes/deploy-guard.ts`が、`AUTH_REQUIRED`が`1`でないときは、hostが`localhost`・`127.0.0.1`でないrequestを503(`server_misconfigured`)で止める。`cloudflare/scripts/deploy-config.mjs`も、deploy用の設定の`AUTH_REQUIRED`と`MCP_OAUTH_ENABLED`を必ず`1`にする。
 - 既存の不具合(USER-NOTE-1、Cloud Runにもある): `last_checked_at`のないURL出典を持つ記憶を、bodyを変えずに書き直す(`update_memory`、棚卸しのarchive等)とYAMLExceptionになっていた。`parseMemoryString`が未確認の出典に`last_checked_at: undefined`を付けていたのが原因で、keyを付けないように直した(`bugfix/url-source-yaml-undefined`)。
 
 ### builderに任せること

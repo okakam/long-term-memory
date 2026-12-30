@@ -3,7 +3,9 @@ import { Hono } from 'hono';
 import { handleScheduled } from './cron';
 import { workerHttpDeps, workerMcpDeps, type WorkerDepsOptions } from './deps';
 import type { Env } from './env';
+import { assetRoutes } from './routes/assets';
 import { authRoutes, type WorkerContext } from './routes/auth';
+import { deployGuard } from './routes/deploy-guard';
 import { mcpRoutes } from './routes/mcp';
 import { memoryRoutes } from './routes/memories';
 import { oauthRoutes } from './routes/oauth';
@@ -32,6 +34,8 @@ export function createApp(options: WorkerDepsOptions = {}): Hono<{ Bindings: Env
 
   // 全応答(404・Static Assetsのfallbackを含む)に共通security headerとCSPを付ける。
   app.use('*', securityHeaders);
+  // 認証なしで動く設定のWorkerは、公開hostでは何も処理しない。
+  app.use('*', deployGuard);
   app.use('/api/*', sameOriginGuard);
   app.get('/api/health', (c) => c.json({ ok: true }));
   app.route('/', mcpRoutes((c) => workerMcpDeps(c.env, executionContext(c), options)));
@@ -40,6 +44,7 @@ export function createApp(options: WorkerDepsOptions = {}): Hono<{ Bindings: Env
   app.route('/', memoryRoutes(deps));
   app.route('/', viewRoutes(deps));
   app.route('/', oauthRoutes(deps));
+  app.route('/', assetRoutes());
 
   // run_worker_firstでWorkerへ来た未定義pathは、SPAのindex.htmlではなくJSONの404にする。
   // それ以外のpathはStatic Assets(SPA fallback)へ渡す。

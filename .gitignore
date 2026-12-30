@@ -9,6 +9,8 @@
 /cloudflare/dist-web/
 /cloudflare/.wrangler/
 /cloudflare/.dev.vars
+/cloudflare/.deploy/
+/cloudflare/wrangler.deploy.*.json
 
 # Next.js・TypeScript・テストの生成物
 /.next/

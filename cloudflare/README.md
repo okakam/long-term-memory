@@ -1,11 +1,13 @@
 # cloudflare/(Cloudflare Workers版)
 
-Cloud Run版を置き換えるWorker(Hono、Durable Objects、D1、R2)。移行完了(Phase 5)まではCloud Runが本番であり、このpackageはdeployしない。設計は`docs/superpowers/specs/2026-11-28-cloudflare-migration-design.md`、計画は`docs/superpowers/plans/2026-11-28-cloudflare-migration.md`(ロードマップ)とその分割計画、計測は`docs/cloudflare-poc-results.md`にある。
+Cloud Run版を置き換えるWorker(Hono、Durable Objects、D1、R2)。移行完了(Phase 5)まではCloud Runが本番であり、このpackageは許可を得たstagingだけへdeployする。設計は`docs/superpowers/specs/2026-11-28-cloudflare-migration-design.md`、計画は`docs/superpowers/plans/2026-11-28-cloudflare-migration.md`(ロードマップ)とその分割計画、計測は`docs/cloudflare-poc-results.md`にある。
 
 ## 構成
 
 - `src/index.ts`: Honoのrouting。security header・same-origin guardのmiddlewareと、`src/routes/*`の配線だけを持つ。
 - `src/routes/*`: route定義。handlerの本体はルートの`src/lib/http/*`をCloud Runと共有し、ここではWorker用の`HttpDeps`(`src/deps.ts`)を渡すだけにする。
+- `src/routes/deploy-guard.ts`: `AUTH_REQUIRED`が`1`でないWorkerを、loopback以外のhostでは503で止める。
+- `src/routes/assets.ts`: `/assets/*`の配信。存在しないfileを、SPAのHTMLではなく404で返す。
 - `src/routes/views.ts`: SPA用の読み取りAPI(`/api/auth/me`、`/api/views/*`)の配線。handlerは`src/lib/http/view-handlers.ts`。
 - `src/dashboard-aggregator.ts`: `DashboardAggregator` DO。D1の利用履歴を読んでDashboardを集計する。認可はWorkerのhandlerが済ませる。
 - `web/`: Vite + React SPA。`src/routes.tsx`(route)、`src/pages/`(loaderと画面)、`src/shims/`(共有componentの`next/link`・`next/navigation`の代わり)、`public/_headers`(Static Assetsの応答のheader。`test/headers.test.ts`がWorkerとの一致を検査する)、`test/`。画面のJSXはルートの`src/components/`にあり、Next.jsと共有する。
@@ -117,6 +119,18 @@ SPAを`wrangler dev`で確かめる。結果は`docs/cloudflare-poc-results.md`�
 1. `.dev.vars`の`FIREBASE_PROJECT_ID`・`FIREBASE_API_KEY`・`FIREBASE_AUTH_DOMAIN`・`FIREBASE_APP_ID`に、FirebaseのWeb設定(公開値)を入れる。
 2. Firebaseの承認済みドメインに`localhost`がなければ追加する。
 3. `wrangler dev`を起動し直し、`/sign-in`でGoogle popupとEmail/Passwordのログイン、ログアウト、`/sign-up`を確かめる。本番と同じFirebase projectを使うと、`/sign-up`の登録で実際のアカウントができる。Workerはメール確認済みのアカウントだけを受け付ける。
+
+## stagingへのdeploy
+
+deployは、ユーザーの許可を得てから行う。Worker URL・UID・database IDなどの識別子とsecretは、publicリポジトリへ書かない。
+
+1. D1とR2を作る(初回だけ): `pnpm --dir cloudflare exec wrangler d1 create ltm-core-staging --update-config=false`、`pnpm --dir cloudflare exec wrangler r2 bucket create ltm-markdown-staging --update-config=false`。`--update-config=false`を外すと、実在のIDがcommit対象の`wrangler.jsonc`へ書き込まれうる。
+2. `cloudflare/deploy-settings.example.json`を`cloudflare/.deploy/staging.json`へ複製し、実値を入れる。`publicUrl`は`https://<workerName>.<subdomain>.workers.dev`で、末尾に`/`を付けない。
+3. `cloudflare/.deploy/staging.secrets.json`に、`LTM_MAINTENANCE_TOKEN`と`LTM_AUTO_MAINTENANCE_TOKEN`を持つJSONを置く。staging用に別々の乱数を作り、本番の値を流用しない。
+4. `node cloudflare/scripts/deploy.mjs staging --dry-run`で、設定の生成とbuildを確かめる(Cloudflareへは送らない)。
+5. `pnpm --dir cloudflare deploy:staging`で、D1 migrationの適用とWorkerのdeployを行う。
+
+`.deploy/`と、生成される`wrangler.deploy.staging.json`は`.gitignore`済みである。`AUTH_REQUIRED`と`MCP_OAUTH_ENABLED`は設定項目になく、必ず`1`になる。wranglerはvarsの値を画面に表示するので、出力をissueやPRへ貼らない。
 
 ## stateとCron
 
