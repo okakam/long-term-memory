@@ -41,6 +41,17 @@ function required(value, key) {
 
 /**
  * @param {unknown} value
+ * @param {string} key
+ * @param {string} reserved `wrangler.jsonc`にある名前(本番用)。stagingと取り違えないように拒否する。
+ */
+function resourceName(value, key, reserved) {
+  const name = required(value, key);
+  if (name === reserved) throw new Error(`${key}に、wrangler.jsoncと同じ名前は使えません`);
+  return name;
+}
+
+/**
+ * @param {unknown} value
  * @param {string} workerName
  */
 function publicOrigin(value, workerName) {
@@ -76,8 +87,8 @@ export function renderDeployConfig(base, settings) {
   return {
     ...base,
     name: workerName,
-    d1_databases: [{ ...database, database_name: required(settings.d1DatabaseName, 'd1DatabaseName'), database_id: databaseId }],
-    r2_buckets: [{ ...bucket, bucket_name: required(settings.r2BucketName, 'r2BucketName') }],
+    d1_databases: [{ ...database, database_name: resourceName(settings.d1DatabaseName, 'd1DatabaseName', database.database_name), database_id: databaseId }],
+    r2_buckets: [{ ...bucket, bucket_name: resourceName(settings.r2BucketName, 'r2BucketName', bucket.bucket_name) }],
     vars: {
       ...base.vars,
       // 公開URLでは認証とOAuthを切れないようにし、設定項目にも持たせない。
@@ -92,6 +103,18 @@ export function renderDeployConfig(base, settings) {
       FIREBASE_APP_ID: required(settings.firebase?.appId, 'firebase.appId'),
     },
   };
+}
+
+/**
+ * wranglerは設定に`database_id`があると名前を照合しないので、別アプリのD1のIDを貼るとそこへmigrationが流れる。
+ * @param {Array<{ name: string, uuid: string }>} databases `wrangler d1 list --json`の結果
+ * @param {Pick<DeploySettings, 'd1DatabaseName' | 'd1DatabaseId'>} settings
+ */
+export function assertDatabaseMatches(databases, settings) {
+  const database = databases.find((item) => item.name === settings.d1DatabaseName);
+  if (database?.uuid.toLowerCase() !== settings.d1DatabaseId.toLowerCase()) {
+    throw new Error('d1DatabaseNameとd1DatabaseIdが、同じD1を指していません');
+  }
 }
 
 /** @param {Record<string, unknown>} secrets `.deploy/<env>.secrets.json`の内容。 */

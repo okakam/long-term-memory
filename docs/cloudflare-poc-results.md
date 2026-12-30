@@ -167,10 +167,10 @@ Task 3〜5の単体テスト(`cloudflare/test/`)で確認済み。判定は5章�
 | `list_projects`(PAT) | 4 | 0 | PAT参照・最終利用更新・membership一覧・telemetry 1行 |
 | `maintenance_list_projects` | 2 | 2N+1 | Nはproject数。projectごとに`stats`と`getSettings`、`__shared__`の`stats`が1回 |
 
-- `maintenance_list_projects`は、projectが増えるとDO呼び出しが線形に増える。DO呼び出しがsubrequest上限のどちらに数えられるかは、まだ確かめていない。上限は50/invocationで、Cloudflare内部サービス宛は1,000である。50で見積もると、DO呼び出しだけでproject 25個(2×25+1=51)で上限を超える。現行のproject数(数個)では問題ない。
+- `maintenance_list_projects`は、projectが増えるとDO呼び出しが線形に増える。DO呼び出しがsubrequest上限のどちらに数えられるかは、この時点では確かめていなかった(10.4節で確認)。上限は50/invocationで、Cloudflare内部サービス宛は1,000である。50で見積もると、DO呼び出しだけでproject 25個(2×25+1=51)で上限を超える。現行のproject数(数個)では問題ない。
 - telemetryの書き込み(D1 1文/tool call)は`ctx.waitUntil`で応答の後に行うが、同じinvocationのD1 query数に数える。
 
-### 7.4 判定(ユーザーの判断待ち)
+### 7.4 判定(2026-12-30に解消。10.2節)
 
 初回が10 msを恒常的に超えるため、設計書5.2に従って次の選択肢を記録し、ユーザーの判断を仰ぐ。実装は第一案(WorkerでMCPを処理し、tool定義をisolate単位でcacheする)のまま切り替えていない。
 
@@ -345,3 +345,65 @@ deployせず、`wrangler dev`(wrangler 4.168、ローカルのD1・R2・DO)で�
 | 両方(採用) | 175 ms | 66 ms | 85 ms |
 
 - bundleは878.66 kB(gzip 270.23 kB、`vite build`の表示)である。
+
+## 10. Phase 4のstaging検証(2026-12-30)
+
+実在のCloudflare(Workers Free plan)へdeployしたstagingの結果である。URL・account・projectの実IDは書かない。
+
+### 10.1 smokeと実機のOAuth
+
+- `scripts/cloud-run-smoke.ts`は、変更なしでPASSした。Googleログイン、再読み込み、ログアウトも実際のbrowserで確かめた。Email/Passwordのログインは確かめていない。
+- Claude CodeとCodexの両方で、登録(DCR)・同意画面・loopback callback・tokenの取得と、`list_projects`・`remember_reference`・`search_memories`・`forget_memory`の実行に成功した。
+- Claude Codeでは、access tokenの期限(15分)を過ぎた約19分後の呼び出しで、refreshして続行できた。Codexでは期限切れ後のrefreshを個別には確かめていない。
+- `/settings/tokens`でClaude Codeの接続を失効すると、以後の`/api/mcp`は401、refreshは400になった(失効はtokenの更新から約4分後で、期限切れによる401ではない)。Codexの接続も最後に失効させたが、失効後の拒否は個別には確かめていない。画面を再読み込みしても一覧へ戻らず、Codexの接続は影響を受けなかった。
+
+### 10.2 MCPのCPU時間(USER-DECISION-1)
+
+`wrangler tail --format json`の`cpuTime`を`cloudflare/scripts/tail-summary.mjs`で集計した。tailはeventを間引くので、取得できた件数を併記する。「再deploy → 同じrequestを10回」を種別ごとに3回行った。
+
+| 測定 | HTTP | tailで取得 | CPU時間 | `exceededCpu` |
+|---|---|---|---|---|
+| `initialize` | 30件すべて200 | 18件(8・10・0) | 3〜47 ms | 0 |
+| `tools/list` | 30件すべて200 | 22件(7・10・5) | 3〜48 ms | 0 |
+| `search_memories` | 30件すべて200 | 23件(10・5・8) | 5〜60 ms | 0 |
+| `remember_reference`を4並列で連続299件 | 299件すべて200 | 184件 | 中央値7 ms、最大54 ms | 0 |
+| `link_memories`を4並列で連続 | 記録なし(測定側の制限時間で中断) | 296件 | 中央値4 ms、最大61 ms | 0 |
+
+- **判定: 第一案(WorkerでMCPを処理する)を維持する。** 503(Error 1102)と`exceededCpu`がどちらも0件だったためである。
+- 再deployの直後に取得した63件は、3〜7 msの13件と15〜60 msの50件に分かれた。後者は新しいisolateの初回と見られ、Free planの公称10 msと、7.2節の換算(初回10〜17 ms)を超えた。連続して呼ぶと中央値は4〜7 msに下がり、10 msを超えたのは184件中25件、296件中19件だった。今回は打ち切られなかったが、上限が厳しく適用されると失敗し得る。1102が出たら、7.4節の2(起動時の変換)、3(`McpRouter` DO)の順に検討する。
+
+### 10.3 画面の読み取りAPI
+
+`smoke`に合成した記憶300件(リンク299件)を置き、ログイン済みのbrowserから呼んだ。検索時の対象は、10.4節の空のproject 26個と`__shared__`を含む28個である。
+
+| API | tailで取得 | CPU時間 中央値 / 最大 |
+|---|---|---|
+| 記憶の一覧 | 11件 | 3 ms / 4 ms |
+| graph | 20件 | 3 ms / 7 ms |
+| 検索(28 project) | 20件 | 12 ms / 18 ms |
+| 検索(2 project、10.4節のprojectを消した後) | 19件 | 3 ms / 15 ms |
+| Dashboard(Worker) | 21件 | 1 ms / 16 ms |
+| Dashboard(`DashboardAggregator` DO) | 31件 | 4 ms / 9 ms |
+| graph・検索(`ProjectStore` DOの`invoke`) | 44件 | 2 ms / 5 ms |
+| 記憶の一覧・graph・検索を連続で呼んだとき(同上) | 16件 | 0 ms / 7 ms |
+
+- `ProjectStore`のRPCはtailでは全methodが`invoke`と記録されるため、DOのCPU時間はAPIごとに分けられない。記憶の一覧だけのDOの値はない。一覧の改善前後の比較は9.7節にある(ローカルのwall時間)。
+- どの応答も200で、`exceededCpu`は0件だった。graph・検索・Dashboardは、`fetch`の間に800 msを空けて各20回呼んだ値である(Dashboardは別の呼び出しも含む)。
+- `wrangler d1 insights`では、Dashboardの集計の問い合わせが1回あたり平均719行を読んだ。読み取り行数は、期間内の利用履歴の件数に比例する。ほかの主な問い合わせは1〜2行だった。insightsの実行回数は実際より少なく、標本か遅延がある。
+- 検索は基準(中央値10 ms)を超えた。検索はprojectごとにDOを2回(`stats`と検索)呼ぶので、28 projectでは56回になる。`smoke`と`__shared__`の2 projectだけで測り直すと、中央値3 msに下がった(最大15 msは1回目の呼び出し)。
+- **判定: 検索は変えない**(2026-12-30にユーザーが決定)。2点から直線で見積もると、本番の規模(共有領域を含めて6 project)で4〜5 ms、10 msに届くのは20 project余りである。その規模に近づいたら、検索で`stats`を呼ばずに済ませ、projectごとの呼び出しを1回に減らす。
+
+### 10.4 subrequestの上限(CF-9)
+
+空のprojectを26個足し、`maintenance_list_projects`を10回呼んだ。DOの呼び出しは1回あたり55回(2N+1、N=27)で50を超えるが、10回とも、応答の本文はtool errorではなく正しい一覧で、約0.2秒だった(上限で失敗してもtool errorのHTTP statusは200なので、本文で確かめた)。28 projectの検索も1回にDOを56回呼び、失敗は500になるが、20回とも200だった。DOの呼び出しは50の枠に数えられないと判断する。
+
+### 10.5 Cron(CF-13)
+
+03:17 UTCの定期実行を`wrangler tail`で確かめた。`scheduled: finished`が1件、`outcome`は`ok`、`skipped_projects`は0、CPU時間は15 ms(公称の10 msを超えたが、打ち切られていない)、wall時間は約2.1秒だった。期限切れのOAuthのtransaction・code・access tokenとrate limitの行も削除された。
+
+- 孤立objectの確認は、R2に本文があるprojectだけを対象にする。この回の対象は`smoke`だけで、24時間を過ぎた本文もなかった。このため、多数のprojectを巡回してDOを呼ぶ経路は、実機では通っていない。
+- 10.4節の結果から、DOの呼び出しは50の枠に数えられないと判断し、開始位置を回す処理は作らない。`skipped_projects`が0でない、`outcome`が`ok`でない、又は`scheduled: finished`が出ない実行があれば見直す(CPU時間の超過で打ち切られると、`finished`自体が出ない)。
+
+### 10.6 後片付け
+
+投入した記憶300件、空のproject 26個のD1の行、検証用のPATとOAuth接続を消した。空のprojectのDOには、projectのmetadataだけが残る。PoCのWorker`ltm-poc`は、合成データだけであることと、ほかのWorkerから参照されていないことを確かめて削除した。stagingのWorker・D1・R2は、Phase 5の移行リハーサルに使うので残す。

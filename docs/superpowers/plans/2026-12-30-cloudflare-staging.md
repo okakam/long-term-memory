@@ -298,26 +298,26 @@ git commit -m "feat(cloudflare): stagingのdeploy設定を非公開の値から�
 
 Cloudflare DashboardのR2で申し込み手続きを行う。支払い方法の登録を求められたら、登録するかはユーザーが判断する。登録しない場合はこのtaskで止まり、本文の置き場所を設計から見直す。
 
-- [ ] **Step 2: リソースを作る**
+- [x] **Step 2: リソースを作る**
 
 `wrangler d1 create ltm-core-staging --update-config=false`と`wrangler r2 bucket create ltm-markdown-staging --update-config=false`を実行する(`wrangler.jsonc`へ実在のIDを書き込ませない)。出力のIDは`cloudflare/.deploy/staging.json`だけに書く。maintenance token 2つは`openssl rand -hex 32`で作り、`.deploy/staging.secrets.json`(mode 600)へ直接書く。画面には出さない。
 
-- [ ] **Step 3: deployする**
+- [x] **Step 3: deployする**
 
 Run: `pnpm --dir cloudflare deploy:staging`
 Expected: deploy成功。`/api/health`が200、`/api/views/projects`が401、`/assets/index-missing.js`が404、tokenなしの`POST /api/mcp`が401、`/.well-known/oauth-authorization-server`の`issuer`が`publicUrl`と一致
 
-- [ ] **Step 4: FirebaseのAuthorized domainsへstagingのhostを追加する**
+- [x] **Step 4: FirebaseのAuthorized domainsへstagingのhostを追加する**
 
 本番と共有する設定なので、変更前の一覧を控え、1件の追加だけを行う。追加後の一覧が「変更前+1件」であることを確かめる。
 
-- [ ] **Step 5(ユーザー): browserでログインする**
+- [x] **Step 5(ユーザー): browserでログインする**(2026-12-30に完了。Email/Passwordは未確認)
 
 Googleログイン、再読み込み、ログアウトを確かめる。続けて再ログインし、`/projects`で`smoke`を作って自動棚卸しを有効にし、`/settings/tokens`でPATを発行する。PATはチャットに貼らず、`cloudflare/.deploy/staging.pat`(mode 600)へ保存する。
 
 可能なら、Phase 3で未確認のEmail/Passwordのログインも確かめる。
 
-- [ ] **Step 6: smokeを実行する**
+- [x] **Step 6: smokeを実行する**(2026-12-30にPASS)
 
 `scripts/cloud-run-smoke.ts`を変更せずに、`CLOUD_RUN_URL`・`LTM_MCP_TOKEN`・`LTM_SMOKE_PROJECT_ID=smoke`・`LTM_AUTO_MAINTENANCE_TOKEN`をstagingの値にして実行する。
 Expected: `Cloud Run smoke: PASS`
@@ -326,26 +326,26 @@ Expected: `Cloud Run smoke: PASS`
 
 本番の接続`long-term-memory`を変えないよう、別名`ltm-staging`で登録する。`setup_client_environment`が返す手順は本番のURLを含むので、stagingでは適用しない。
 
-- [ ] **Step 1: 登録する**
+- [x] **Step 1: 登録する**
 
 ```sh
 claude mcp add --transport http ltm-staging "$STAGING_URL/api/mcp"
 codex mcp add ltm-staging --url "$STAGING_URL/api/mcp"
 ```
 
-- [ ] **Step 2(ユーザー): 認証する**
+- [x] **Step 2(ユーザー): 認証する**
 
 Claude Codeは`/mcp`の`Authenticate`、Codexは`codex mcp login ltm-staging`で、同意画面からcallbackまで進む。同意画面でCSP違反が出ないことをDevToolsのConsoleで確かめる。
 
-- [ ] **Step 3: 各clientからtoolを呼ぶ**
+- [x] **Step 3: 各clientからtoolを呼ぶ**(Codexのtoken更新は未確認)
 
 `list_projects`、`remember_reference`、`search_memories`、`forget_memory`を`smoke`に対して実行し、4つとも成功することを確かめる。access tokenの期限(15分)を過ぎてからもう一度`list_projects`を呼び、refreshが働くことを確かめる。
 
-- [ ] **Step 4: 失効を確かめる**
+- [x] **Step 4: 失効を確かめる**(Codexの失効後の拒否は未確認)
 
 `/settings/tokens`でClaude Codeの接続を失効し、次の呼び出しが認証エラーになること、画面を再読み込みしても一覧に戻らないことを確かめる。
 
-- [ ] **Step 5: 登録を外す**
+- [x] **Step 5: 登録を外す**
 
 `claude mcp remove ltm-staging`と`codex mcp remove ltm-staging`を実行し、本番の`long-term-memory`の登録が残っていることを確かめる。
 
@@ -359,11 +359,11 @@ Claude Codeは`/mcp`の`Authenticate`、Codexは`codex mcp login ltm-staging`で
 **Interfaces:**
 - Produces: `summarizeTail(events: object[]): Array<{ target: string; count: number; first: number; p50: number; max: number; exceeded: number }>`。`target`はDOなら`<entrypoint>`、Workerなら`<method> <pathname>`とし、queryを捨て、`/projects/`と`/p/`の直後の値を`:id`に置き換える。`exceeded`は`outcome`が`exceededCpu`の件数。
 
-- [ ] **Step 1: 失敗するtestを書き、実装してcommitする**
+- [x] **Step 1: 失敗するtestを書き、実装してcommitする**
 
 合成したevent(DO、cron、query付きURL、`exceededCpu`)で上の規則を検査する。出力にquery・project名・headerが含まれないことも検査する。
 
-- [ ] **Step 2: MCPの初回CPU時間を測る(USER-DECISION-1)**
+- [x] **Step 2: MCPの初回CPU時間を測る(USER-DECISION-1)**
 
 `initialize`・`tools/list`・`search_memories`のそれぞれについて、「再deploy → 同じrequestを10回」を3回行い、`wrangler tail --format json`の`cpuTime`と`outcome`を集計する。tailはイベントを間引くので、取得できた件数も書く。HTTP側でも503(Error 1102)の件数を数える。
 
@@ -375,19 +375,19 @@ Claude Codeは`/mcp`の`Authenticate`、Codexは`codex mcp login ltm-staging`で
 | 1件以上 | tool定義のJSON Schema変換を起動時へ移して測り直す |
 | 起動時へ移しても1件以上 | 作業を止め、`McpRouter` DOの案をユーザーに諮る |
 
-- [ ] **Step 3: 画面のAPIとDashboardを測る**
+- [x] **Step 3: 画面のAPIとDashboardを測る**
 
 `smoke`へ記憶300件を入れ、記憶一覧・graph・検索・Dashboardを各20回呼ぶ。WorkerとDOの`cpuTime`、D1の読み取り行数(`wrangler d1 insights`)を記録する。Workerのp50が10 msを超えたAPIは、原因と対応案を書いてユーザーに諮る。
 
-- [ ] **Step 4: subrequestの上限を確かめる(CF-9)**
+- [x] **Step 4: subrequestの上限を確かめる(CF-9)**
 
 project`limit-01`〜`limit-26`を作り、`maintenance_list_projects`を呼ぶ(DO呼び出しは2N+1で50を超える)。成功すれば、DO呼び出しは内部サービスの1,000に数えられると判断し、Cronの開始位置を回す処理(CF-13)は作らない。失敗したら、Cronの開始位置を日付で回す修正を別PRで行う。
 
-- [ ] **Step 5: Cronを確かめる(CF-13)**
+- [x] **Step 5: Cronを確かめる(CF-13)**
 
 03:17 UTCの実行をまたいで`wrangler tail`を取り、`scheduled: finished`が1件出ること、`skipped_projects`が0、`outcome`が`ok`であることを確かめる。CPU時間も記録する。
 
-- [ ] **Step 6: 結果を書く**
+- [x] **Step 6: 結果を書く**
 
 `docs/cloudflare-poc-results.md`の10章へ、方法・結果・判断と、Task 3の改善前後の値を書く。識別子は書かない。
 
@@ -396,24 +396,24 @@ project`limit-01`〜`limit-26`を作り、`maintenance_list_projects`を呼ぶ(D
 **Files:**
 - Modify: `AGENTS.md`、`cloudflare/README.md`、設計書(5.2と9章の持ち越し)、ロードマップ(Phase 4の状態)、この計画のcheckbox
 
-- [ ] **Step 1: 文書を更新する**
+- [x] **Step 1: 文書を更新する**
 
 CF-8・CF-9・CF-10・CF-13・T7-M4、`/assets/*`、一覧のCPU時間を解消済みにする。
 
-- [ ] **Step 2: stagingのデータを片付ける**
+- [x] **Step 2: stagingのデータを片付ける**
 
 投入した記憶300件と`limit-*`のprojectを消し、発行したPATを失効させる(画面に失効のボタンがないので、web APIで行う)。stagingのWorker・D1・R2は、Phase 5の移行リハーサルに使うので残す。
 
-- [ ] **Step 3(許可を得てから): PoCのWorker`ltm-poc`を削除する**
+- [x] **Step 3(許可を得てから): PoCのWorker`ltm-poc`を削除する**
 
 合成データしか入っていないこと、別アプリから使われていないことを確かめてから削除する。
 
-- [ ] **Step 4: 識別子が混ざっていないことを確かめ、PRを作る**
+- [x] **Step 4: 識別子が混ざっていないことを確かめ、PRを作る**
 
 `git diff origin/develop`に対し、`.deploy/staging.json`の各値と`workers.dev`の実subdomainを検索し、0件であることを確かめる(値は画面に出さない)。
 
 ## 完了条件
 
 - `scripts/cloud-run-smoke.ts`がstagingでPASSする。
-- Codex・Claude CodeのOAuthが、同意・callback・tool呼び出し・refresh・失効まで実機で確認できている。
+- Codex・Claude CodeのOAuthが、同意・callback・tool呼び出し・refresh・失効まで実機で確認できている。(2026-12-30: Claude Codeは全項目を確認。Codexのrefreshと失効後の拒否は未確認)
 - 5.2の処理の置き場所が、実測に基づいて決まっている。

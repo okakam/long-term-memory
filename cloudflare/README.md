@@ -128,9 +128,13 @@ deployは、ユーザーの許可を得てから行う。Worker URL・UID・data
 2. `cloudflare/deploy-settings.example.json`を`cloudflare/.deploy/staging.json`へ複製し、実値を入れる。`publicUrl`は`https://<workerName>.<subdomain>.workers.dev`で、末尾に`/`を付けない。
 3. `cloudflare/.deploy/staging.secrets.json`に、`LTM_MAINTENANCE_TOKEN`と`LTM_AUTO_MAINTENANCE_TOKEN`を持つJSONを置く。staging用に別々の乱数を作り、本番の値を流用しない。
 4. `node cloudflare/scripts/deploy.mjs staging --dry-run`で、設定の生成とbuildを確かめる(Cloudflareへは送らない)。
-5. `pnpm --dir cloudflare deploy:staging`で、D1 migrationの適用とWorkerのdeployを行う。
+5. `pnpm --dir cloudflare deploy:staging`で、D1 migrationの適用とWorkerのdeployを行う。その前に、D1の名前とIDが同じD1を指すことと、R2 bucketの実在を確かめる。
 
 `.deploy/`と、生成される`wrangler.deploy.staging.json`は`.gitignore`済みである。`AUTH_REQUIRED`と`MCP_OAUTH_ENABLED`は設定項目になく、必ず`1`になる。wranglerはvarsの値を画面に表示するので、出力をissueやPRへ貼らない。
+
+### CPU時間を測る
+
+`cloudflare/`で`pnpm exec wrangler tail <Worker名> --format json > .deploy/tail.json`を動かしながらrequestを送り、止めてから`node scripts/tail-summary.mjs .deploy/tail.json`で集計する。接続に約9秒かかる。tailはeventを間引くので、件数も必ず見る。続けて呼ぶと取得できないことがあるため、requestの間に0.8秒ほど空ける。tailの出力はURLとheaderを含むので、`.deploy/`の外へ置かない。
 
 ## stateとCron
 
