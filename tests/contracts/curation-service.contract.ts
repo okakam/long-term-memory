@@ -1,10 +1,16 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import type { Memory } from '@/lib/memory/types';
-import type { MemoryServiceLike } from '@/lib/memory/singleton';
+import type { CloudMemoryService } from '@/lib/memory/cloud-service';
+import type { MemoryServicePort } from '@/lib/memory/port';
 import { CurationService } from '@/lib/curation/service';
 import type { CurationStore } from '@/lib/curation/store';
-import type { CurationMemoryCursor } from '@/lib/curation/types';
+import type { CurationMemoryCursor, SharedProposal } from '@/lib/curation/types';
+import { applySharedRestore, requestSharedRestore } from '@/lib/curation/restore';
+import { parseCurationWindow } from '@/lib/curation/window';
+
+import type { CloudMemoryServiceContractEnv } from './cloud-memory-service.contract';
+import { hashOf, openMemoryService } from './memory-fixture';
 
 const now = '2026-10-12T00:00:00.000Z';
 
@@ -45,18 +51,45 @@ function setup(curationStore: CurationStore, total: number) {
     })),
     getMaintenanceMemory: vi.fn(async (_projectId: string, memoryId: string) =>
       records.find(({ memory: item }) => item.id === memoryId) ?? null),
-  } as unknown as MemoryServiceLike;
+  } as unknown as MemoryServicePort;
   const service = new CurationService(source, () => now);
   return { service, curationStore, listCurationMemories, records, source };
 }
 
-/** 元は`tests/lib/curation/service.test.ts`。ルート(LocalCurationStore)とworkerd(FirestoreCurationStore + DoDocumentGateway)で実行する。 */
+const memoryId = 'memory-1';
+const hash = 'a'.repeat(64);
+const revision = { id: 'revision-1', memory_id: memoryId, content_key: 'private/key', content_hash: 'b'.repeat(64), created_at: '2026-10-01T00:00:00.000Z', operation_id: 'op-1', reason_code: 'completed' as const };
+
+/** 復元の対象になるarchived記憶を1件持つservice。 */
+function restoreFixture(store: CurationStore) {
+  let currentHash = hash;
+  let revisions = [revision];
+  const service = {
+    curationStore: store,
+    getMaintenanceMemory: vi.fn(async () => ({
+      memory: { id: memoryId, name: 'shared-note', status: 'archived' as const, body: 'private body' },
+      content_hash: currentHash,
+    })),
+    listRevisionsAsync: vi.fn(async () => revisions),
+    applyMutationAsync: vi.fn(async () => ({ operation_id: 'restore-operation', outcome: 'applied' as const, memory_ids: [memoryId], revision_ids: ['new-revision'] })),
+  } as unknown as MemoryServicePort;
+  return {
+    service,
+    setHash(value: string) { currentHash = value; },
+    setRevisions(value: typeof revisions) { revisions = value; },
+  };
+}
+
+/** ルート(FakeFirestore)とworkerd(DoDocumentGateway)の`FirestoreCurationStore`で実行する。 */
 export type CurationStoreRunner = (fn: (store: CurationStore) => Promise<void>) => Promise<void>;
 
 export function defineCurationServiceContract(name: string, run: CurationStoreRunner): void {
   describe(`CurationService契約: ${name}`, () => {
     beforeEach(() => {
-      process.env.LTM_MAINTENANCE_TOKEN = 'test-curation-signing-secret';
+      vi.stubEnv('LTM_MAINTENANCE_TOKEN', 'test-curation-signing-secret');
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
     });
 
     test('shared source snapshot covers all pages and cursor advances only after every outcome', () => run(async (store) => {
@@ -146,6 +179,257 @@ export function defineCurationServiceContract(name: string, run: CurationStoreRu
       expect(page.memories[0].memory.id).toBe('target-0');
       expect(page.next_page).toBeTruthy();
       expect(requestedLimits).toEqual([25, 12, 6, 3, 1]);
+    }));
+
+    test('only curator can create a pending shared restore request', () => run(async (store) => {
+      vi.stubEnv('LTM_CURATOR_USER_ID', 'curator');
+      const { service } = restoreFixture(store);
+      await expect(requestSharedRestore({ userId: 'member' }, {
+        memory_id: memoryId, revision_id: revision.id, expected_hash: hash,
+      }, service)).rejects.toMatchObject({ status: 403 });
+      await expect(requestSharedRestore({ userId: 'curator' }, {
+        memory_id: memoryId, revision_id: revision.id, expected_hash: hash,
+      }, service, '2026-10-12T00:00:00.000Z')).resolves.toMatchObject({
+        memory_id: memoryId, revision_id: revision.id, expected_hash: hash,
+        requested_by: 'curator', state: 'pending', requested_at: '2026-10-12T00:00:00.000Z',
+      });
+      expect(await store.listRestoreRequests()).toHaveLength(1);
+    }));
+
+    test('restore worker rechecks current hash and revision and marks stale requests failed', () => run(async (store) => {
+      const { service, setHash, setRevisions } = restoreFixture(store);
+      const changed = await store.createRestoreRequest({
+        memory_id: memoryId, revision_id: revision.id, expected_hash: hash, requested_by: 'curator', requested_at: '2026-10-12T00:00:00.000Z',
+      });
+      setHash('c'.repeat(64));
+      await expect(applySharedRestore(changed.id, service, '2026-10-12T01:00:00.000Z')).resolves.toMatchObject({
+        state: 'failed', failure_reason: 'memory_changed',
+      });
+
+      const missingRevision = await store.createRestoreRequest({
+        memory_id: memoryId, revision_id: revision.id, expected_hash: 'c'.repeat(64), requested_by: 'curator', requested_at: '2026-10-12T00:00:00.000Z',
+      });
+      setRevisions([]);
+      await expect(applySharedRestore(missingRevision.id, service, '2026-10-12T01:00:00.000Z')).resolves.toMatchObject({
+        state: 'failed', failure_reason: 'revision_missing',
+      });
+      expect(service.applyMutationAsync).not.toHaveBeenCalled();
+    }));
+
+    test('restore request applies once with a stable mutation operation id', () => run(async (store) => {
+      const { service } = restoreFixture(store);
+      const request = await store.createRestoreRequest({
+        memory_id: memoryId, revision_id: revision.id, expected_hash: hash, requested_by: 'curator', requested_at: '2026-10-12T00:00:00.000Z',
+      });
+      await expect(applySharedRestore(request.id, service, '2026-10-12T01:00:00.000Z')).resolves.toMatchObject({ state: 'succeeded' });
+      await expect(applySharedRestore(request.id, service, '2026-10-12T02:00:00.000Z')).resolves.toMatchObject({ state: 'succeeded' });
+      expect(service.applyMutationAsync).toHaveBeenCalledTimes(1);
+      expect(service.applyMutationAsync).toHaveBeenCalledWith(expect.objectContaining({
+        operation_id: `shared-restore-${request.id}`,
+        project_id: '__shared__', expected_hashes: { [memoryId]: hash },
+        action: { type: 'restore', memory_id: memoryId, revision_id: revision.id },
+      }));
+    }));
+
+    test.each(['getMaintenanceMemory', 'listRevisionsAsync', 'applyMutationAsync'] as const)('transient %s errors keep the restore request pending for a later write run', (operation) => run(async (store) => {
+      const { service } = restoreFixture(store);
+      const request = await store.createRestoreRequest({
+        memory_id: memoryId, revision_id: revision.id, expected_hash: hash, requested_by: 'curator', requested_at: '2026-10-12T00:00:00.000Z',
+      });
+      vi.mocked(service[operation]).mockRejectedValueOnce(new Error('temporary storage failure'));
+
+      const pending = await applySharedRestore(request.id, service, '2026-10-12T01:00:00.000Z');
+      expect(pending).toMatchObject({ id: request.id, state: 'pending' });
+      expect(pending).not.toHaveProperty('completed_at');
+      await expect(store.getRestoreRequest(request.id)).resolves.toMatchObject({ state: 'pending' });
+      await expect(applySharedRestore(request.id, service, '2026-10-12T02:00:00.000Z')).resolves.toMatchObject({
+        id: request.id, state: 'succeeded',
+      });
+    }));
+
+    test('incomplete_run_cannot_advance_cursor', () => run(async (store) => {
+      const window = parseCurationWindow({ mode: 'schedule', dry_run: false }, '2026-10-12T00:00:00.000Z');
+      const started = await store.begin('alpha', window, '2026-10-12T00:00:00.000Z');
+      await store.savePage(started.run_id, {
+        page_index: 0,
+        after: null,
+        next_after: null,
+        snapshot_complete: true,
+        items: [{ memory_id: 'memory-1', content_hash: 'a'.repeat(64) }],
+      });
+      await expect(store.complete(started.run_id)).resolves.toMatchObject({ advanced: false });
+      await expect(store.getCursor('alpha')).resolves.toBeNull();
+
+      await store.recordOutcomes(started.run_id, 0, [{ source_memory_id: 'memory-1', outcome: 'skipped', reason_code: 'not_generalizable' }]);
+      await expect(store.complete(started.run_id)).resolves.toMatchObject({ advanced: true });
+      await expect(store.getCursor('alpha')).resolves.toBe('2026-10-12T00:00:00.000Z');
+    }));
+  });
+}
+
+/** 保存した直後の記憶も対象期間に入るよう、時計を1分進める。 */
+function curationFor(service: CloudMemoryService): CurationService {
+  return new CurationService(service, () => new Date(Date.now() + 60_000).toISOString());
+}
+
+async function sharedCount(service: CloudMemoryService): Promise<number> {
+  return (await service.listProjects()).find((project) => project.id === '__shared__')?.count ?? 0;
+}
+
+async function proposalFor(service: CloudMemoryService, memoryName: string, target?: { id: string; hash: string }): Promise<SharedProposal> {
+  const source = await service.get('alpha', memoryName);
+  const sourceHash = await hashOf(service, source, 'alpha');
+  const page = await curationFor(service).sourceSnapshot({ project_id: 'alpha', window: { mode: 'schedule', dry_run: false } });
+  return {
+    operation_id: 'model-generated-id',
+    run_id: page.run_id,
+    page_index: page.page_index,
+    confidence: 0.97,
+    ...(target ? { target_memory_id: target.id, expected_target_hash: target.hash } : {}),
+    source_refs: [{ project_id: 'alpha', memory_id: source.id, memory: source.name, content_hash: sourceHash }],
+    evidence: [{ project_id: 'alpha', memory_id: source.id, content_hash: sourceHash, start: 0, end: source.body.length }],
+    memory: {
+      name: 'workspace-guideline',
+      description: 'A reusable workspace guideline',
+      type: 'reference',
+      body: 'Shared guidance: keep workspace job inputs versioned.',
+      tags: ['workspace'],
+    },
+    reason_code: 'generalizable',
+  };
+}
+
+/** 共有集約の提案を`__shared__`へ反映する条件。ルート(SQLite + FakeFirestore)とworkerd(DO SQLite)で実行する。 */
+export function defineCurationApplyContract(name: string, env: CloudMemoryServiceContractEnv): void {
+  describe(`共有集約の反映の契約: ${name}`, () => {
+    beforeEach(() => {
+      vi.stubEnv('LTM_MAINTENANCE_TOKEN', 'shared-maintenance-secret');
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    test('promotes only the cited active source and preserves source_refs without editing it', () => env.run(async (deps) => {
+      const { service } = await openMemoryService(deps, ['alpha']);
+      const source = await service.save('alpha', {
+        name: 'job-input-guideline', description: 'Reusable guideline', type: 'reference',
+        body: 'Shared guidance: keep workspace job inputs versioned.',
+      });
+      const candidate = await proposalFor(service, source.name);
+      const curation = curationFor(service);
+
+      await expect(curation.applyProposal(candidate)).resolves.toMatchObject({ outcome: 'promoted' });
+      expect(await service.get('alpha', source.id)).toMatchObject({ status: 'active', body: source.body });
+      const shared = await service.get('__shared__', 'workspace-guideline');
+      expect(shared.source_refs).toEqual([{ project_id: 'alpha', memory: source.name }]);
+    }));
+
+    test('rejects archived or changed source after snapshot', () => env.run(async (deps) => {
+      const { service } = await openMemoryService(deps, ['alpha']);
+      const source = await service.save('alpha', {
+        name: 'job-input-guideline', description: 'Reusable guideline', type: 'reference',
+        body: 'Shared guidance: keep workspace job inputs versioned.',
+      });
+      const proposal = await proposalFor(service, source.name);
+      await service.update('alpha', source.name, { body: 'The source changed after the snapshot.' });
+      const curation = curationFor(service);
+      await expect(curation.applyProposal(proposal)).resolves.toMatchObject({ outcome: 'conflict' });
+      expect(await sharedCount(service)).toBe(0);
+    }));
+
+    test('shared cap defers new candidates and never calls permanent delete', () => env.run(async (deps) => {
+      const { service } = await openMemoryService(deps, ['alpha']);
+      for (let index = 0; index < 40; index += 1) {
+        await service.save('__shared__', {
+          name: `shared-memory-${index}`,
+          description: `Shared memory ${index}`,
+          type: 'reference',
+          body: `Reusable shared information ${index}.`,
+        });
+      }
+      const source = await service.save('alpha', {
+        name: 'job-input-guideline', description: 'Reusable guideline', type: 'reference',
+        body: 'Shared guidance: keep workspace job inputs versioned.',
+      });
+      const candidate = await proposalFor(service, source.name);
+      const forget = vi.spyOn(service, 'forget');
+      const curation = curationFor(service);
+
+      await expect(curation.applyProposal(candidate)).resolves.toMatchObject({ outcome: 'deferred' });
+      expect((await service.listMaintenanceMemories('__shared__', undefined, 500)).items).toHaveLength(40);
+      expect(await service.curationStore.listDeferred('alpha')).toHaveLength(1);
+      expect(forget).not.toHaveBeenCalled();
+
+      await service.forget('__shared__', 'shared-memory-0');
+      forget.mockClear();
+      const reconsidered = await proposalFor(service, source.name);
+      await expect(curationFor(service).applyProposal(reconsidered))
+        .resolves.toMatchObject({ outcome: 'promoted' });
+      expect((await service.listMaintenanceMemories('__shared__', undefined, 500)).items).toHaveLength(40);
+      expect(await service.curationStore.listDeferred('alpha')).toHaveLength(0);
+      expect(forget).not.toHaveBeenCalled();
+    }));
+
+    test('candidate secrets and identifiers are skipped before shared storage', () => env.run(async (deps) => {
+      const { service } = await openMemoryService(deps, ['alpha']);
+      const source = await service.save('alpha', {
+        name: 'private-contact', description: 'Contact detail', type: 'reference',
+        body: 'Reach the author at person@example.test for help.',
+      });
+      const candidate = await proposalFor(service, source.name);
+      const curation = curationFor(service);
+      await expect(curation.applyProposal(candidate)).resolves.toMatchObject({ outcome: 'no_op' });
+      expect(await sharedCount(service)).toBe(0);
+    }));
+
+    test('a token at the start of a line is skipped before shared storage', () => env.run(async (deps) => {
+      const { service } = await openMemoryService(deps, ['alpha']);
+      const source = await service.save('alpha', {
+        name: 'token-note', description: 'Token note', type: 'reference',
+        body: `Use this value:\n${['gh', 'p_', 'aB3dE5gH7j'.repeat(4)].join('')}`,
+      });
+      const candidate = await proposalFor(service, source.name);
+      const curation = curationFor(service);
+      await expect(curation.applyProposal(candidate)).resolves.toMatchObject({ outcome: 'no_op' });
+      expect(await sharedCount(service)).toBe(0);
+    }));
+
+    test('source structured fields are checked before shared storage', () => env.run(async (deps) => {
+      const { service } = await openMemoryService(deps, ['alpha']);
+      const source = await service.save('alpha', {
+        name: 'structured-guideline', description: 'Reusable guideline', type: 'reference',
+        body: 'Shared guidance: keep workspace job inputs versioned.',
+        entities: [{ name: 'Maintainer', aliases: ['person@example.test'] }],
+      });
+      const candidate = await proposalFor(service, source.name);
+      const curation = curationFor(service);
+
+      await expect(curation.applyProposal(candidate)).resolves.toMatchObject({ outcome: 'no_op' });
+      expect(await sharedCount(service)).toBe(0);
+    }));
+
+    test('proposal structured fields are checked before shared storage', () => env.run(async (deps) => {
+      const { service } = await openMemoryService(deps, ['alpha']);
+      const source = await service.save('alpha', {
+        name: 'structured-guideline', description: 'Reusable guideline', type: 'reference',
+        body: 'Shared guidance: keep workspace job inputs versioned.',
+      });
+      const candidate = await proposalFor(service, source.name);
+      candidate.memory = {
+        ...candidate.memory,
+        tags: ['workspace', 'access_token=private-value'],
+        links: ['https://example.test/person@example.test'],
+        entities: [
+          { name: 'service', aliases: ['person@example.test'] },
+          { name: 'api_key=private-value', aliases: [] },
+        ],
+        triples: [['service', 'uses', 'api_key=private-value']],
+        supersedes: ['password=private-value'],
+      };
+      const curation = curationFor(service);
+
+      await expect(curation.applyProposal(candidate)).resolves.toMatchObject({ outcome: 'no_op' });
+      expect(await sharedCount(service)).toBe(0);
     }));
   });
 }
