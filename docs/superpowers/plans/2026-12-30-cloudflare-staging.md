@@ -311,13 +311,13 @@ Expected: deploy成功。`/api/health`が200、`/api/views/projects`が401、`/a
 
 本番と共有する設定なので、変更前の一覧を控え、1件の追加だけを行う。追加後の一覧が「変更前+1件」であることを確かめる。
 
-- [ ] **Step 5(ユーザー): browserでログインする**
+- [x] **Step 5(ユーザー): browserでログインする**(2026-12-30に完了。Email/Passwordは未確認)
 
 Googleログイン、再読み込み、ログアウトを確かめる。続けて再ログインし、`/projects`で`smoke`を作って自動棚卸しを有効にし、`/settings/tokens`でPATを発行する。PATはチャットに貼らず、`cloudflare/.deploy/staging.pat`(mode 600)へ保存する。
 
 可能なら、Phase 3で未確認のEmail/Passwordのログインも確かめる。
 
-- [ ] **Step 6: smokeを実行する**
+- [x] **Step 6: smokeを実行する**(2026-12-30にPASS)
 
 `scripts/cloud-run-smoke.ts`を変更せずに、`CLOUD_RUN_URL`・`LTM_MCP_TOKEN`・`LTM_SMOKE_PROJECT_ID=smoke`・`LTM_AUTO_MAINTENANCE_TOKEN`をstagingの値にして実行する。
 Expected: `Cloud Run smoke: PASS`
@@ -326,7 +326,7 @@ Expected: `Cloud Run smoke: PASS`
 
 本番の接続`long-term-memory`を変えないよう、別名`ltm-staging`で登録する。`setup_client_environment`が返す手順は本番のURLを含むので、stagingでは適用しない。
 
-- [ ] **Step 1: 登録する**
+- [x] **Step 1: 登録する**
 
 ```sh
 claude mcp add --transport http ltm-staging "$STAGING_URL/api/mcp"
@@ -359,7 +359,7 @@ Claude Codeは`/mcp`の`Authenticate`、Codexは`codex mcp login ltm-staging`で
 **Interfaces:**
 - Produces: `summarizeTail(events: object[]): Array<{ target: string; count: number; first: number; p50: number; max: number; exceeded: number }>`。`target`はDOなら`<entrypoint>`、Workerなら`<method> <pathname>`とし、queryを捨て、`/projects/`と`/p/`の直後の値を`:id`に置き換える。`exceeded`は`outcome`が`exceededCpu`の件数。
 
-- [ ] **Step 1: 失敗するtestを書き、実装してcommitする**
+- [x] **Step 1: 失敗するtestを書き、実装してcommitする**
 
 合成したevent(DO、cron、query付きURL、`exceededCpu`)で上の規則を検査する。出力にquery・project名・headerが含まれないことも検査する。
 
