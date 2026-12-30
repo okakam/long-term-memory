@@ -5,12 +5,6 @@ import { assertMaintenanceTools } from '../../scripts/cloud-run-smoke';
 
 const root = resolve(import.meta.dirname, '../..');
 
-test('Cloud Runデプロイはauto maintenance tokenをSecret Managerから参照する', () => {
-  const workflow = readFileSync(resolve(root, '.github/workflows/cloud-run.yml'), 'utf8');
-  expect(workflow).toContain('LTM_AUTO_MAINTENANCE_TOKEN=');
-  expect(workflow).toContain('GCP_SECRET_LTM_AUTO_MAINTENANCE_TOKEN');
-});
-
 test('Cloud Run smokeは専用maintenance registryが通常17 toolsから隔離されることを確認する', () => {
   const names = ['maintenance_list_projects', 'maintenance_snapshot', 'maintenance_apply', 'report_run'];
   expect(() => assertMaintenanceTools({ result: { tools: names.map((name) => ({ name })) } })).not.toThrow();

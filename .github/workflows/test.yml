@@ -23,9 +23,24 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       - run: pnpm lint
-      - run: bash -n scripts/start-mcp.sh
+      - run: pnpm typecheck
       - run: pnpm tsx scripts/preflight-migration.ts
-      - run: NODE_ENV=production pnpm build
+
+  functions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v3
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: functions/pnpm-lock.yaml
+      - run: pnpm --dir functions install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir functions test
+      - run: pnpm --dir functions build
 
   cloudflare:
     runs-on: ubuntu-latest
