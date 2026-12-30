@@ -649,9 +649,10 @@ export class MemoryService implements MaintenanceMemorySource {
 
   supersededByMap(projectId: string): Map<string, string> {
     const project = this.requireProject(projectId);
+    // CROSS JOINで結合順を固定する。plannerに任せると、記憶同士を総当たりしてからsupersedesを引く。
     const rows = this.db.prepare(`SELECT s.dst_name AS dst, src.name AS src FROM supersedes s
-      JOIN memories src ON src.id = s.src_id
-      JOIN memories dst_memory ON dst_memory.project_id = src.project_id AND dst_memory.name = s.dst_name
+      CROSS JOIN memories src ON src.id = s.src_id
+      CROSS JOIN memories dst_memory ON dst_memory.project_id = src.project_id AND dst_memory.name = s.dst_name
       WHERE src.project_id = ? AND src.status = 'active' AND dst_memory.status = 'active' AND s.dst_name != src.name
       ORDER BY src.updated_at ASC, src.name ASC`).all(project) as Array<{ dst: string; src: string }>;
     return new Map(rows.map((row) => [row.dst, row.src]));

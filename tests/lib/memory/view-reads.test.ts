@@ -77,6 +77,18 @@ test('一覧はtags・linksを記憶ごとに問い合わせず、保存した�
   expect(service.listSummaries('empty-project')).toEqual([]);
 });
 
+test('置き換え済みの対応表は、記憶同士の総当たりをせずに読む', () => {
+  const { service, db } = openService();
+  service.save('project', { name: 'old-note', description: 'old', type: 'reference', body: 'Old.' });
+  service.save('project', { name: 'new-note', description: 'new', type: 'reference', body: 'New.', supersedes: ['old-note'] });
+  const prepare = vi.spyOn(db, 'prepare');
+  expect(service.supersededByMap('project')).toEqual(new Map([['old-note', 'new-note']]));
+  const [sql] = prepare.mock.calls[0];
+  prepare.mockRestore();
+  const plan = (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all('project') as Array<{ detail: string }>).map((step) => step.detail);
+  expect(plan.filter((detail) => detail.includes('project_id=? AND status=?'))).toEqual([]);
+});
+
 test('countByType は active の記憶だけを数え、0件の種別も返す', async () => {
   const { service, storage } = openService();
   service.save('project', { name: 'active-fact', description: 'active', type: 'project', body: 'Active fact.' });

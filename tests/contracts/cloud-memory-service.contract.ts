@@ -636,6 +636,22 @@ export function defineCloudMemoryServiceContract(name: string, env: CloudMemoryS
     expect(await service.listSummaries('empty-project')).toEqual([]);
     }));
 
+    test('置き換え済みの対応表は、記憶同士の総当たりをせずに読む', () => env.run(async (deps) => {
+      const index = await deps.newIndex();
+      const metadata = new FirestoreMetadataStore(deps.newGateway());
+      await metadata.createProject('demo', 'owner');
+      const service = new CloudMemoryService(Promise.resolve(index), new FakeMarkdownStore(), metadata, new KeyedMutex(), 'projects');
+      await service.save('demo', { name: 'old-note', description: 'old', type: 'reference', body: 'Old.' });
+      await service.save('demo', { name: 'new-note', description: 'new', type: 'reference', body: 'New.', supersedes: ['old-note'] });
+      const query = vi.spyOn(index, 'query');
+      expect(await service.supersededByMap('demo')).toEqual(new Map([['old-note', 'new-note']]));
+      expect(query).toHaveBeenCalledTimes(1);
+      const [sql, params] = query.mock.calls[0];
+      const plan = (await index.query<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, params)).map((step) => step.detail);
+      // project_id・statusだけの索引で引くと、projectの全記憶を2重に回す(記憶2,500件で約625万組)。
+      expect(plan.filter((detail) => detail.includes('project_id=? AND status=?'))).toEqual([]);
+    }));
+
     test('countByType は active の記憶だけを数え、0件の種別も返す', () => env.run(async (deps) => {
     const markdown = new FakeMarkdownStore();
     const metadata = new FirestoreMetadataStore(deps.newGateway());
