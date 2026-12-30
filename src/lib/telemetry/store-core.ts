@@ -1,5 +1,4 @@
 // Workers-safe: telemetryの型、process内のin-memory store、storeを引数に取る記録関数。
-// Cloud Runの既定store(Firestore/in-memoryの選択)は`store.ts`、既定storeへ記録する層は`recorder.ts`。
 
 export type TelemetryKind = 'read' | 'write' | 'meta';
 export type TelemetryEventName = 'tool_call' | 'connect';
@@ -52,7 +51,7 @@ export interface TelemetryStoreLike {
   close(): void | Promise<void>;
 }
 
-/** Dashboardの最長期間(365日)を覆う保存期間。期限切れの行はFirestoreのTTL、WorkerではCronが消す。 */
+/** Dashboardの最長期間(365日)を覆う保存期間。期限切れの行はCronが消す。 */
 export const TELEMETRY_RETENTION_DAYS = 400;
 /** 書き込みの上限時間。これを超えた書き込みは打ち切り、MCP呼び出しを待たせない。 */
 export const TELEMETRY_WRITE_TIMEOUT_MS = 2_000;
@@ -98,7 +97,7 @@ export async function withTelemetryTimeout<T>(promise: Promise<T>, timeoutMs = T
   }
 }
 
-/** Process-local telemetry for local development and tests. Cloud mode uses FirestoreTelemetryStore. */
+/** Process-local telemetry for tests. The Worker uses the D1 store. */
 export class TelemetryStore implements TelemetryStoreLike {
   private readonly events: TelemetryRow[] = [];
   private nextId = 1;
@@ -141,8 +140,7 @@ export type ToolCallRecord = Omit<ToolCallEvent, 'sessionId' | 'errorCode'> & {
 };
 
 /**
- * 書き込みに失敗したstore。停止はstore instanceごとに効く。Cloud Runは既定storeが1つなので、
- * 1回の失敗でprocess内の記録が止まる(従来どおり)。Workerはrequestごとにstoreを作るので、
+ * 書き込みに失敗したstore。停止はstore instanceごとに効く。Workerはrequestごとにstoreを作るので、
  * D1の一時的な障害で止まるのはそのrequestの記録だけになる。
  */
 let brokenStores = new WeakSet<TelemetryStoreLike>();

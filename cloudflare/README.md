@@ -142,6 +142,10 @@ deployは、ユーザーの許可を得てから行う。Worker URL・UID・data
 
 `cloudflare/`で`pnpm exec wrangler tail <Worker名> --format json > .deploy/tail.json`を動かしながらrequestを送り、止めてから`node scripts/tail-summary.mjs .deploy/tail.json`で集計する。接続に約9秒かかる。tailはeventを間引くので、件数も必ず見る。続けて呼ぶと取得できないことがあるため、requestの間に0.8秒ほど空ける。tailの出力はURLとheaderを含むので、`.deploy/`の外へ置かない。
 
+## 本番データの移行(記録)
+
+2026-12-30に、Cloud Run(Firestore・GCS)からWorkerへデータを移し終えた。結果は`docs/cloudflare-poc-results.md` 11章にある。移行のAPIとscriptは役目を終えたので削除した。中身が要るときは、削除したcommit(`edf4698`)の1つ前を見る。
+
 ## emailを別の人へ割り当て直す
 
 Firebaseで同じemailのaccountを作り直すと、uidが変わる。D1の`users`には古いuidの行が残り、emailでのmember追加は古いuidへ権限を付ける。新しい人をmemberへ追加する前に、次の順で古いuidを片付ける。本番のデータを書き換えるので、ユーザーの許可を得て行う。

@@ -1,6 +1,6 @@
 # Claude Code / Codex で long-term-memory MCP を使う
 
-この文書は、`long-term-memory` MCPをClaude CodeまたはCodex CLIから利用するための、クライアント別の追加設定です。一般のClaude Code・Codex CLI利用者はOAuth認証、Claude Code curator・CI・Cloud Run smokeはPATを使います。設定ファイルと自動リマインダーの仕組みはクライアントごとに異なるため、Claude Codeの`settings.json`/`CLAUDE.md`形式と、Codexの`hooks.json`/`AGENTS.md`形式を混同しないでください。
+この文書は、`long-term-memory` MCPをClaude CodeまたはCodex CLIから利用するための、クライアント別の追加設定です。一般のClaude Code・Codex CLI利用者はOAuth認証、Claude Code curator・smokeはPATを使います。設定ファイルと自動リマインダーの仕組みはクライアントごとに異なるため、Claude Codeの`settings.json`/`CLAUDE.md`形式と、Codexの`hooks.json`/`AGENTS.md`形式を混同しないでください。
 
 ## 共通の前提
 
@@ -8,7 +8,7 @@
 - 1つのMCP接続を登録し、`list_projects`で利用可能projectを確認します。`list_projects`と`setup_client_environment`だけがproject指定を省略し、他の15 toolsは各callのtop-level `project_id`で対象を指定し、membershipとtool別権限はcallごとに再検証されます。
 - projectの作成とowner/member管理はプロジェクト管理画面(`/projects`)で行います。`__shared__`はread-onlyで、curatorのwriteには許可済みPATとmaintenance tokenが必要です。
 - Claude CodeとCodexの通常利用はDCR/PKCE OAuthで行い、PAT本文を入力・環境変数へ保存しません。ブラウザのFirebaseログインと同意画面を完了すると、各クライアントがaccess/refresh tokenを管理します。OAuth callbackはCodexの`http://127.0.0.1[:port]/<path>`とClaude Codeの`http://localhost[:port]/<path>`、Claudeアプリのカスタムコネクタの`https://claude.ai/api/mcp/auth_callback`だけを受け付けます。
-- PATは`/settings/tokens`で発行します。本文は発行直後に一度だけ表示され、Claude Code curator・CI・Cloud Run smokeの機械接続だけで使います。チャット、repository、ログへ貼り付けません。
+- PATは`/settings/tokens`で発行します。本文は発行直後に一度だけ表示され、Claude Code curator・smokeの機械接続だけで使います。チャット、repository、ログへ貼り付けません。
 - OAuth接続はClaude Code・Codexとも`/settings/tokens`の`OAuth 接続（Claude Code / Codex）`から失効できます。失効後はOAuth grantのaccess tokenとrefresh tokenが使えなくなります。
 - `docs/mcp-config.cloud-run.json`はcurator接続の設定例です。GitHub Actionsはこのファイルを読み込まず、環境変数を`run-dated-curation.ts`へ渡します。Codexの`~/.codex/config.toml`へそのまま追加するファイルではありません。
 
@@ -106,11 +106,11 @@ Claude Codeでの呼び出し例:
 {"name": "setup_client_environment", "arguments": {"client": "claude-code"}}
 ```
 
-このtoolは`schema_version`、`config_version`、`guide_markdown`、`assets`（path・sha256・content）、client別の適用手順を返します。呼び出し側agentがローカルでversionとUTF-8内容のSHA-256を確認し、返されたguide/assetsを使って実際に設定します。Cloud Runからclient filesystemへは書き込みません。MCP登録とログインは完了済みなので再実行しません。
+このtoolは`schema_version`、`config_version`、`guide_markdown`、`assets`（path・sha256・content）、client別の適用手順を返します。呼び出し側agentがローカルでversionとUTF-8内容のSHA-256を確認し、返されたguide/assetsを使って実際に設定します。サーバーからclient filesystemへは書き込みません。MCP登録とログインは完了済みなので再実行しません。
 
 Claude Codeは`CLAUDE_CONFIG_DIR`又は`$HOME/.claude`、Codexはagent自身がローカルで`git rev-parse --show-toplevel`を実行して求めたcurrent repositoryへ適用します。Codexではskill、activeな`AGENTS.override.md`又は`AGENTS.md`、hookを配置し、Claude Codeではuser configのskill、`CLAUDE.md`、hookを配置します。既存設定を保持し、異なる内容はバックアップ後に更新します。配置と自己検証、必要な再起動・hook trustまで実行し、説明だけで終了しません。
 
-projectやmemberの不足はプロジェクト管理画面(`/projects`)での手動操作として案内します。curator・CI・Cloud Run smoke用PAT節は通常client設定へ適用しません。秘密情報を補助設定やversion stampへ保存しません。
+projectやmemberの不足はプロジェクト管理画面(`/projects`)での手動操作として案内します。curator・smoke用PAT節は通常client設定へ適用しません。秘密情報を補助設定やversion stampへ保存しません。
 
 ### Codexでskillを使う場合
 
@@ -154,9 +154,9 @@ Codexのhookは新規または定義変更後に信頼確認が必要です。Co
 
 CodexではClaude Codeの`settings.json`と`CLAUDE.md`を配置・編集しません。Codexのproject rulesは`AGENTS.md`、hookは`.codex/hooks.json`で管理します。
 
-## Claude Code curator・CI・Cloud Run smokeのPAT設定
+## Claude Code curator・smokeのPAT設定
 
-Claude Codeのremote curator、GitHub Actions、Cloud Run smokeはOAuth browser loginを使わず、既存のPATと`LTM_MAINTENANCE_TOKEN`を維持します。PATは`LTM_MCP_TOKEN`という環境変数からだけ渡し、maintenance tokenはSecret Managerから注入します。一般のCodex CLI利用者へこの設定を案内しないでください。
+Claude Codeのremote curatorとsmokeはOAuth browser loginを使わず、既存のPATと`LTM_MAINTENANCE_TOKEN`を維持します。PATは`LTM_MCP_TOKEN`という環境変数からだけ渡し、maintenance tokenは、curatorの設定ファイル(`chmod 600`)とWorkerのsecretに同じ値を置きます。一般のCodex CLI利用者へこの設定を案内しないでください。
 
 ```bash
 codex mcp add long-term-memory \
@@ -164,7 +164,7 @@ codex mcp add long-term-memory \
   --bearer-token-env-var LTM_MCP_TOKEN
 ```
 
-このPAT設定例は機械接続・curator専用です。`docs/mcp-config.cloud-run.json`の`Authorization`と`X-LTM-Maintenance-Token`も同じ用途に限り、OAuth tokenを環境変数やrepositoryへ貼り付ける用途には使いません。GitHub Actionsの自動共有集約は、専用runnerがPATとmaintenance tokenを環境変数から読み、専用curation registryへ直接接続します。curatorがshared scopeを対象にするtool callでは、URLではなくtop-level引数に`project_id`を渡します。shared対象の引数例は`{"project_id": "__shared__"}`です。shared writeと`reindex`は通常のCodex利用ではなく、設定済みcurator UIDのPAT principalとmaintenance tokenの両方を必要とします。
+このPAT設定例は機械接続・curator専用です。`docs/mcp-config.cloud-run.json`の`Authorization`と`X-LTM-Maintenance-Token`も同じ用途に限り、OAuth tokenを環境変数やrepositoryへ貼り付ける用途には使いません。自動共有集約は、専用runnerがPATとmaintenance tokenを環境変数から読み、専用curation registryへ直接接続します。curatorがshared scopeを対象にするtool callでは、URLではなくtop-level引数に`project_id`を渡します。shared対象の引数例は`{"project_id": "__shared__"}`です。shared writeと`reindex`は通常のCodex利用ではなく、設定済みcurator UIDのPAT principalとmaintenance tokenの両方を必要とします。
 
 ## クライアント別の補助資産
 

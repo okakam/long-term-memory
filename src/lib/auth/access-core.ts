@@ -1,7 +1,7 @@
 import { assertProjectId } from '@/lib/slug';
 import type { AuthStoreLike } from './sql-store';
 
-// Workers-safe: storeを呼び出し側が必ず渡す。Cloud Runの既定storeを補う層は`access.ts`。
+// Workers-safe: storeを呼び出し側が必ず渡す(Workerの配線は`cloudflare/src/deps.ts`)。
 
 export type ProjectAction = 'read' | 'write' | 'maintain';
 

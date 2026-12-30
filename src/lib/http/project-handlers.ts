@@ -32,7 +32,6 @@ class MembershipConflictError extends Error {
 }
 
 /**
- * Cloud Runの`MemberLookupError`(`findFirebaseUserIdByEmail`)と同じstatus・message。
  * 一度もログインしていないuserと許可外domainのemailを区別しない。
  */
 class MemberLookupError extends Error {

@@ -72,7 +72,7 @@ R2のMarkdown本文が唯一の本文正本であり、DO SQLiteとD1へ本文�
 
 `cloudflare/.dev.vars.example`を`cloudflare/.dev.vars`(commitしない)へ複製して値を入れ、`pnpm --dir cloudflare dev`で`http://localhost:8787`に起動する。D1・R2・DOはローカルのstateを使い、本番へ接続しない。
 
-ルートの`.env.example`は、`scripts/`のscriptとNode版のtestが使う値の見本である。Workerは読まない。Dev Containerは `.devcontainer/compose.yaml` を使用し、開発用のnamed volumeへルートのNode.js依存関係・Codex・gcloud/Firebase CLI設定を保存する。
+Dev Containerは `.devcontainer/compose.yaml` を使用し、開発用のnamed volumeへルートのNode.js依存関係・Codex・gcloud/Firebase CLI設定を保存する。
 
 ## 5. データ保存契約
 
@@ -117,7 +117,7 @@ MCP toolsは次の17個を維持する。
 ## 7. 初期セットアップと旧環境の扱い
 
 1. 旧Vercel Project、Blob、Turso、Clerk、Redisのデータは移行せず破棄した。
-2. Cloud Run・Firestore・GCSのデータは、2026-12-30にWorkerへ移した。移行の手順は`cloudflare/README.md`、結果は`docs/cloudflare-poc-results.md` 11章にある。
+2. Cloud Run・Firestore・GCSのデータは、2026-12-30にWorkerへ移した。結果は`docs/cloudflare-poc-results.md` 11章にある。移行のAPIとscriptは削除した。
 3. 新しい環境を作るときは、Firebase Authentication with Identity Platformを`docs/google-cloud-cli-setup.md`の手順で用意し、`firebase deploy --project="$LTM_PROJECT_ID" --only functions`でAuth Blocking Functionsをデプロイして、before user created / before user signed inの登録を確認する。
 4. D1とR2を作り、`cloudflare/README.md`の手順でWorkerをdeployする。公開originをFirebase AuthenticationのAuthorized domainsへ追加する。
 5. `scripts/cloud-run-smoke.ts`でhealth、initialize、tools/list 17件、project_idなしのCodex setup（client、schema version、asset hashes、guide content）、save、search、get、update、link、reindex、deleteを確認する。renameはMCP公開tool対象外のため`CloudMemoryService`の回帰テストで確認する。
