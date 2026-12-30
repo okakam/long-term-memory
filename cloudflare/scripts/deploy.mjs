@@ -1,0 +1,64 @@
+#!/usr/bin/env node
+// 非公開の設定からwrangler設定を生成し、SPAのbuild、D1 migration、Workerのdeployを順に実行する。
+// 使い方: node cloudflare/scripts/deploy.mjs staging [--dry-run]
+// `--dry-run`は設定の生成とbuildの確認だけを行い、Cloudflareへは何も送らない。手順はREADME.md。
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { assertDeploySecrets, parseJsonc, renderDeployConfig } from './deploy-config.mjs';
+
+const ENVIRONMENTS = ['staging'];
+const packageDir = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+function readJson(relativePath) {
+  const path = join(packageDir, relativePath);
+  if (!existsSync(path)) throw new Error(`cloudflare/${relativePath}がありません(README.mdの「stagingへのdeploy」)`);
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    // JSON.parseのmessageは内容の一部(secretを含みうる)を引用するので、そのまま出さない。
+    throw new Error(`cloudflare/${relativePath}をJSONとして読めません`);
+  }
+}
+
+function run(command, args) {
+  const result = spawnSync(command, args, { cwd: packageDir, stdio: 'inherit' });
+  if (result.status !== 0) throw new Error(`${command} ${args.slice(0, 2).join(' ')}が失敗しました(exit ${result.status})`);
+}
+
+function main() {
+  const args = process.argv.slice(2);
+  const dryRun = args.includes('--dry-run');
+  const [environment, ...rest] = args.filter((arg) => arg !== '--dry-run');
+  if (!ENVIRONMENTS.includes(environment) || rest.length > 0) {
+    throw new Error(`使い方: node cloudflare/scripts/deploy.mjs <${ENVIRONMENTS.join('|')}> [--dry-run]`);
+  }
+
+  const settings = readJson(`.deploy/${environment}.json`);
+  const base = parseJsonc(readFileSync(join(packageDir, 'wrangler.jsonc'), 'utf8'));
+  const config = renderDeployConfig(base, settings);
+  const secretsFile = `.deploy/${environment}.secrets.json`;
+  if (!dryRun) assertDeploySecrets(readJson(secretsFile));
+
+  // assets・migrations等の相対pathがそのまま効くように、wrangler.jsoncと同じdirectoryへ置く。
+  const configFile = `wrangler.deploy.${environment}.json`;
+  writeFileSync(join(packageDir, configFile), `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+
+  const wrangler = join(packageDir, 'node_modules', '.bin', 'wrangler');
+  run('pnpm', ['build:web']);
+  if (dryRun) {
+    run(wrangler, ['deploy', '--dry-run', '--outdir', 'dist', '--config', configFile]);
+    return;
+  }
+  run(wrangler, ['d1', 'migrations', 'apply', settings.d1DatabaseName, '--remote', '--config', configFile]);
+  run(wrangler, ['deploy', '--config', configFile, '--secrets-file', secretsFile]);
+}
+
+try {
+  main();
+} catch (error) {
+  process.stderr.write(`[deploy] ${error instanceof Error ? error.message : String(error)}\n`);
+  process.exitCode = 1;
+}

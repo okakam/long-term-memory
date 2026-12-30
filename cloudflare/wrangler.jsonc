@@ -16,7 +16,7 @@
   },
   // Markdown本文の正本(設計書5.5)。keyは<project_id>/memories/<name>/<sha256>.md。
   "r2_buckets": [{ "binding": "MARKDOWN", "bucket_name": "ltm-markdown" }],
-  // 認証・OAuth(設計書5.4)。database_idはdummyで、実値はdeploy前に設定する(publicリポジトリへ書かない)。
+  // 認証・OAuth(設計書5.4)。database_idはdummyで、実値はscripts/deploy.mjsがdeploy時に入れる(publicリポジトリへ書かない)。
   "d1_databases": [
     { "binding": "DB", "database_name": "ltm-core", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
   ],
@@ -40,10 +40,10 @@
   // curatorの日次実行はローカルのtimerのまま(Cloudflare Cronは使わない)。
   "triggers": { "crons": ["17 3 * * *"] },
   // varsはprocess.envにも入る(nodejs_compat)。実値(公開URL、FIREBASE_*、curatorのUID)はcommitしない。
-  // ローカルは.dev.vars、deploy時は--varで渡す。FIREBASE_API_KEY・FIREBASE_AUTH_DOMAIN・FIREBASE_APP_IDは
+  // ローカルは.dev.vars、deploy時はscripts/deploy.mjsが非公開の設定から生成して渡す(README.md)。FIREBASE_API_KEY・FIREBASE_AUTH_DOMAIN・FIREBASE_APP_IDは
   // Web UIへ渡す公開設定(GET /api/auth/config)。MCP_PUBLIC_URLはwrangler devの既定URL。
   // MCPのOAuthはportなしのHTTPSの公開URLを要するため、既定では無効にする(deploy時に有効にする)。
-  // secrets(LTM_MAINTENANCE_TOKEN、LTM_AUTO_MAINTENANCE_TOKEN)はここに書かず、wrangler secret put・.dev.varsで渡す。
+  // secrets(LTM_MAINTENANCE_TOKEN、LTM_AUTO_MAINTENANCE_TOKEN)はここに書かず、ローカルは.dev.vars、deploy時は--secrets-fileで渡す。
   "vars": {
     "AUTH_REQUIRED": "1",
     "MCP_OAUTH_ENABLED": "0",

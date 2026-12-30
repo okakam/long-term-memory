@@ -1,0 +1,112 @@
+import { readFileSync } from 'node:fs';
+
+import { describe, expect, test } from 'vitest';
+
+import { assertDeploySecrets, parseJsonc, renderDeployConfig } from '../../cloudflare/scripts/deploy-config.mjs';
+
+const base = parseJsonc(readFileSync('cloudflare/wrangler.jsonc', 'utf8'));
+const settings = {
+  workerName: 'ltm-staging',
+  publicUrl: 'https://ltm-staging.example.workers.dev',
+  d1DatabaseName: 'ltm-core-staging',
+  d1DatabaseId: '11111111-2222-4333-8444-555555555555',
+  r2BucketName: 'ltm-markdown-staging',
+  curatorUserId: 'curator-uid',
+  firebase: { projectId: 'demo-project', apiKey: 'demo-key', authDomain: 'demo-project.firebaseapp.com', appId: '1:1:web:1' },
+};
+
+function failure(fn: () => unknown): string {
+  try {
+    fn();
+  } catch (error) {
+    return (error as Error).message;
+  }
+  throw new Error('expected a failure');
+}
+
+describe('renderDeployConfig', () => {
+  test('stagingの値を重ね、認証とOAuthを必ず有効にする', () => {
+    const config = renderDeployConfig(base, settings);
+    expect(config).toMatchObject({
+      name: 'ltm-staging',
+      d1_databases: [{ binding: 'DB', database_name: 'ltm-core-staging', database_id: settings.d1DatabaseId, migrations_dir: 'migrations' }],
+      r2_buckets: [{ binding: 'MARKDOWN', bucket_name: 'ltm-markdown-staging' }],
+      vars: {
+        AUTH_REQUIRED: '1',
+        MCP_OAUTH_ENABLED: '1',
+        MCP_PUBLIC_URL: settings.publicUrl,
+        MCP_ALLOWED_ORIGINS: settings.publicUrl,
+        LTM_CURATOR_USER_ID: 'curator-uid',
+        FIREBASE_PROJECT_ID: 'demo-project',
+        FIREBASE_API_KEY: 'demo-key',
+        FIREBASE_AUTH_DOMAIN: 'demo-project.firebaseapp.com',
+        FIREBASE_APP_ID: '1:1:web:1',
+        ALLOWED_EMAIL_DOMAIN: 'okakam.net',
+      },
+    });
+    // 設定ファイルは同じdirectoryに置くので、相対pathやmigrationsなど残りの項目はそのまま引き継ぐ。
+    for (const key of ['main', 'assets', 'durable_objects', 'migrations', 'observability', 'triggers', 'rules']) {
+      expect(config[key]).toEqual(base[key]);
+    }
+    expect(base.name).toBe('ltm-poc');
+  });
+
+  test('baseに認証を切る値があっても、出力は必ず有効にする', () => {
+    const config = renderDeployConfig({ ...base, vars: { ...base.vars, AUTH_REQUIRED: '0', MCP_OAUTH_ENABLED: '0' } }, settings);
+    expect(config.vars).toMatchObject({ AUTH_REQUIRED: '1', MCP_OAUTH_ENABLED: '1' });
+  });
+
+  test.each([
+    ['publicUrl', 'http://ltm-staging.example.workers.dev'],
+    ['publicUrl', 'https://ltm-staging.example.workers.dev:8443'],
+    ['publicUrl', 'https://ltm-staging.example.workers.dev/path'],
+    ['publicUrl', 'https://ltm-staging.example.workers.dev/'],
+    ['publicUrl', 'https://other.example.workers.dev'],
+    ['publicUrl', 'https://ltm-staging.example.com'],
+    ['publicUrl', 'not a url'],
+    ['d1DatabaseId', '00000000-0000-0000-0000-000000000000'],
+    ['d1DatabaseId', 'not-a-uuid'],
+    ['d1DatabaseName', ''],
+    ['r2BucketName', undefined],
+    ['workerName', 'ltm-poc'],
+    ['workerName', 'Bad Name'],
+    ['curatorUserId', ''],
+  ])('%s=%jを拒否し、値をmessageに出さない', (key, value) => {
+    const message = failure(() => renderDeployConfig(base, { ...settings, [key]: value } as typeof settings));
+    expect(message).toContain(key);
+    if (value) expect(message).not.toContain(value);
+  });
+
+  test.each(['projectId', 'apiKey', 'authDomain', 'appId'])('firebase.%sが空なら拒否する', (key) => {
+    expect(() => renderDeployConfig(base, { ...settings, firebase: { ...settings.firebase, [key]: '' } })).toThrow(`firebase.${key}`);
+  });
+
+  test('見本の設定は、書き換えないままでは使えない', () => {
+    const example = JSON.parse(readFileSync('cloudflare/deploy-settings.example.json', 'utf8'));
+    expect(Object.keys(example).sort()).toEqual(Object.keys(settings).sort());
+    expect(Object.keys(example.firebase).sort()).toEqual(Object.keys(settings.firebase).sort());
+    expect(() => renderDeployConfig(base, example)).toThrow();
+  });
+});
+
+describe('assertDeploySecrets', () => {
+  const secrets = { LTM_MAINTENANCE_TOKEN: 'secret-value-a', LTM_AUTO_MAINTENANCE_TOKEN: 'secret-value-b' };
+
+  test('2つのsecretがそろっていれば通す', () => {
+    expect(() => assertDeploySecrets(secrets)).not.toThrow();
+  });
+
+  test.each(['LTM_MAINTENANCE_TOKEN', 'LTM_AUTO_MAINTENANCE_TOKEN'])('%sがない・空なら拒否し、値をmessageに出さない', (key) => {
+    for (const value of [undefined, '', '  ']) {
+      const message = failure(() => assertDeploySecrets({ ...secrets, [key]: value }));
+      expect(message).toContain(key);
+      expect(message).not.toContain('secret-value');
+    }
+  });
+
+  test('2つに同じ値を使うと、通常棚卸しと共有集約の権限が分かれないので拒否する', () => {
+    const message = failure(() => assertDeploySecrets({ ...secrets, LTM_AUTO_MAINTENANCE_TOKEN: secrets.LTM_MAINTENANCE_TOKEN }));
+    expect(message).toContain('LTM_AUTO_MAINTENANCE_TOKEN');
+    expect(message).not.toContain('secret-value');
+  });
+});

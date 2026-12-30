@@ -11,7 +11,8 @@
     "test": "pnpm build:web && vitest run && vitest run -c web/vite.config.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p web/tsconfig.json",
     "build:web": "NODE_ENV=production vite build -c web/vite.config.ts",
-    "build": "pnpm build:web && wrangler deploy --dry-run --outdir dist"
+    "build": "pnpm build:web && wrangler deploy --dry-run --outdir dist",
+    "deploy:staging": "node scripts/deploy.mjs staging"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

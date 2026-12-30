@@ -1,0 +1,9 @@
+{
+  "workerName": "ltm-staging",
+  "publicUrl": "https://ltm-staging.<subdomain>.workers.dev",
+  "d1DatabaseName": "ltm-core-staging",
+  "d1DatabaseId": "",
+  "r2BucketName": "ltm-markdown-staging",
+  "curatorUserId": "",
+  "firebase": { "projectId": "", "apiKey": "", "authDomain": "", "appId": "" }
+}
