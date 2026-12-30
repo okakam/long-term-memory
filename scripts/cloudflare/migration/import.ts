@@ -43,7 +43,7 @@ async function main(args: string[]): Promise<void> {
   } else {
     throw new MigrationError('stage_must_be_worker_or_d1');
   }
-  console.log(JSON.stringify({ stage, imported: summarize(bundle) }, null, 2));
+  console.log(JSON.stringify({ stage, imported: summarize(bundle), retried: client.failures }, null, 2));
 }
 
 if (isMain(import.meta.url)) await runCli(main);

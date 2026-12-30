@@ -94,6 +94,15 @@ describe('MigrationClient', () => {
     expect(closed).toHaveBeenCalledTimes(1);
   });
 
+  it('途中で成功したrequestも、やり直した理由と回数を残す', async () => {
+    const recovering = vi.fn().mockRejectedValueOnce(new TypeError('x')).mockResolvedValueOnce(reply(503)).mockImplementation(async () => reply(200));
+    const target = client(recovering);
+    await target.putObjects([]);
+    expect(target.failures).toEqual({ network_error: 1, http_503: 1 });
+    await target.putObjects([]);
+    expect(target.failures).toEqual({ network_error: 1, http_503: 1 });
+  });
+
   it('HTTPSかloopback以外のURLと、短いtokenを拒否する', () => {
     expect(() => new MigrationClient('http://example.test', 't'.repeat(32))).toThrow('invalid_url');
     expect(() => new MigrationClient('https://example.test/path', 't'.repeat(32))).toThrow('invalid_url');

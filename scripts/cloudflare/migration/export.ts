@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { normalizePrefix } from '@/lib/storage/object-key';
 
 import { isMain, runCli } from './cli';
-import { buildBundle, EXCLUDED_COLLECTIONS, MigrationError, type MigrationBundle, type SourceDocument } from './transform';
+import { buildBundle, canonicalJson, EXCLUDED_COLLECTIONS, MigrationError, type MigrationBundle, type SourceDocument } from './transform';
 
 const BUNDLE_FILE = 'bundle.json';
 const READ_CONCURRENCY = 8;
@@ -47,20 +47,23 @@ export async function readFirestore(root: FirestoreRoot): Promise<SourceDocument
       for (const snapshot of await root.getAll(...refs.slice(start, start + GET_ALL_LIMIT))) {
         // `projects/_shared`のように、下位のcollectionだけがある文書は存在しない。
         if (snapshot.exists) documents.push({ path: snapshot.ref.path, data: snapshot.data() ?? {} });
+        // それ以外で存在しない文書は、想定していない下位のcollectionを持つ。黙って落とさずに止める。
+        else if (!snapshot.ref.path.startsWith('projects/')) throw new MigrationError('unexpected_missing_document');
       }
     }
-    // 下位のcollectionを持つのは`projects`だけ。数の多い利用履歴では問い合わせない。
-    const parents = refs.filter((ref) => ref.path.startsWith('projects/'));
+    // 下位に想定外のcollectionがあれば`buildBundle`が止める。利用履歴だけは、件数が多いので下位を調べない(アプリは書かない)。
+    const parents = refs.filter((ref) => !ref.path.startsWith('telemetryEvents/'));
     collections = (await mapLimited(parents, READ_CONCURRENCY, (ref) => ref.listCollections())).flat();
   }
   return documents;
 }
 
+/** 同じ内容なら同じfileになる。切替時に2回書き出し、`cmp`で比べて書き込みが止まっていることを確かめる。 */
 export async function writeBundle(directory: string, bundle: MigrationBundle): Promise<void> {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   if ((await readdir(directory)).length > 0) throw new MigrationError('directory_not_empty');
   await chmod(directory, 0o700);
-  await writeFile(join(directory, BUNDLE_FILE), JSON.stringify(bundle), { mode: 0o600, flag: 'wx' });
+  await writeFile(join(directory, BUNDLE_FILE), canonicalJson(bundle), { mode: 0o600, flag: 'wx' });
 }
 
 export async function readBundle(directory: string): Promise<MigrationBundle> {

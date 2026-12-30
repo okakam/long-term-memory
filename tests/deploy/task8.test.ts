@@ -242,8 +242,9 @@ test('CLOUD_RUN_DEPLOY_ENABLED=0でCloud Runへのdeployだけを止め、検証
   const workflow = read('.github/workflows/cloud-run.yml');
   const deployAt = workflow.indexOf('\n  deploy:');
   const condition = /^    if: (.*)$/m.exec(workflow.slice(deployAt))?.[1];
-  // 未設定(空文字)では今までどおりdeployする。
-  expect(condition).toContain("&& vars.CLOUD_RUN_DEPLOY_ENABLED != '0'");
+  // 未設定の変数をnullとして扱うと、`null != '0'`は数値の比較(0と0)になって偽になり、deployが黙って止まる。
+  // 文字列にしてから比べれば、未設定がnullでも空文字でも、今までどおりdeployする。
+  expect(condition).toContain("&& format('{0}', vars.CLOUD_RUN_DEPLOY_ENABLED) != '0'");
   expect(condition).toContain("github.ref == 'refs/heads/main'");
   expect(workflow.slice(0, deployAt)).not.toContain('CLOUD_RUN_DEPLOY_ENABLED');
 });

@@ -16,13 +16,18 @@ export interface D1Target {
   localState?: string;
 }
 
-function execute(target: D1Target, args: string[]): string {
+export function wranglerInvocation(target: D1Target, args: string[]): { args: string[]; env: NodeJS.ProcessEnv } {
   const where = target.localState === undefined ? ['--remote'] : ['--local', '--persist-to', resolve(target.localState)];
-  const result = spawnSync(
-    join(cloudflareDir, 'node_modules/.bin/wrangler'),
-    ['d1', 'execute', target.database, '--config', resolve(target.config), ...where, '--yes', '--json', ...args],
-    { cwd: cloudflareDir, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 },
-  );
+  return {
+    args: ['d1', 'execute', target.database, '--config', resolve(target.config), ...where, '--yes', '--json', ...args],
+    // wranglerは`--json`の結果を`~/.config/.wrangler/logs/`にも書き、30日残す。本番の行を残さないように止める。
+    env: { ...process.env, WRANGLER_WRITE_LOGS: 'false' },
+  };
+}
+
+function execute(target: D1Target, command: string[]): string {
+  const { args, env } = wranglerInvocation(target, command);
+  const result = spawnSync(join(cloudflareDir, 'node_modules/.bin/wrangler'), args, { cwd: cloudflareDir, env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   if (result.status !== 0) throw new MigrationError('wrangler_failed');
   return result.stdout;
 }

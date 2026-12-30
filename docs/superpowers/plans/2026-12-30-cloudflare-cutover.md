@@ -343,7 +343,7 @@ git commit -m "feat(cloudflare): 取り込みと全件照合のscriptを追加"
 - `production`は、Worker名`ltm`、D1`ltm-core`、R2`ltm-markdown`だけを受け付ける。`staging`はこの3つを拒否する。
 - `assertReleaseCommit`は、未commitの変更があるとき、又はHEADが`origin/main`と違うときに失敗する。
 - `assertDeploySecrets`は`LTM_MIGRATION_TOKEN`を省略でき、あれば32文字以上で、ほかの2つと違う値を要求する。
-- `cloud-run.yml`のdeploy jobの条件に`vars.CLOUD_RUN_DEPLOY_ENABLED != '0'`があり、verify jobにはない。
+- `cloud-run.yml`のdeploy jobの条件に`format('{0}', vars.CLOUD_RUN_DEPLOY_ENABLED) != '0'`があり(未設定がnullでも真になるように文字列にする)、verify jobにはない。
 - `docs/post-mcp-setup.md`・`README.md`・配布manifestに`ltm.okakam.net`が残っていない。
 
 - [x] **Step 2: 失敗を確かめてから実装する**
@@ -373,13 +373,17 @@ Task 1のtest用の入力を使い、3 projectと共有領域、記憶60件、�
 
 - [ ] **Step 2: stagingをdeployし、取り込んで照合する**
 
-`verify`の差が0で、取り込み中のError 1102と`exceededCpu`が0件であることを、応答とtailで確かめる。CPU時間を記録する。もし1102が出たら、page上限を半分にしてやり直す。
+`verify`の差が0で、取り込み中のError 1102と`exceededCpu`が0件であることを、scriptの`retried`が空であることとtailで確かめる。CPU時間を記録する。もし1102が出たら、page上限を半分にしてやり直す。
 
 - [ ] **Step 3: 取り込みAPIを閉じる手順を確かめる**
 
 `wrangler secret delete LTM_MIGRATION_TOKEN`のあと、全routeが404になることを確かめる。
 
-- [ ] **Step 4: 結果を記録する**
+- [ ] **Step 4: 中止からのやり直しを確かめる**
+
+`cloudflare/README.md`の「切替を中止したあと、もう一度移行する」の手順をstagingの名前で行い、内容を変えた合成データを取り込み直して`verify`の差が0になることを確かめる。始める前に、stagingのR2にも以前の本文が残っていないことを確かめる(残っていると「余分」になる)。Worker・D1の削除とR2のobjectの削除は、対象を示してユーザーの許可を得る。
+
+- [ ] **Step 5: 結果を記録する**
 
 `docs/cloudflare-poc-results.md`の11章へ追記する。
 
@@ -413,7 +417,7 @@ Task 1のtest用の入力を使い、3 projectと共有領域、記憶60件、�
 
 - [ ] **Step 2: 書き出す**
 
-`cloudflare/.deploy/migration/cutover`へ書き出し、続けてもう一度別のdirectoryへ書き出す。Expected: 2つのbundleが完全に一致する(書き込みが止まっている証拠)。
+`cloudflare/.deploy/migration/cutover`へ書き出し、続けてもう一度別のdirectoryへ書き出す。Expected: 2つの`bundle.json`が`cmp`で一致する(書き込みが止まっている証拠)。
 
 - [ ] **Step 3: 取り込んで照合する**
 
@@ -445,7 +449,7 @@ Claude Codeは`claude mcp remove`・`claude mcp add`のあと`/mcp`で認証す�
 
 **中止の条件**: Step 7より前に、照合の差、smokeの失敗、ログインの失敗のどれかが解決できなければ、Cloud Runへ戻す。
 
-**Cloud Runへ戻す手順**(ユーザーの許可を得る): ingressを`all`に戻す → `/api/health`とPATでの`list_projects`を確かめる → curatorのenvを控えに戻してtimerを再開する → `CLOUD_RUN_DEPLOY_ENABLED`を消す → クライアントを元のURLで登録し直す。新環境へ書いた記憶は自動では戻さない。要るものは、R2のMarkdownを見て手作業で登録し直す(設計書6.2)。
+**Cloud Runへ戻す手順**(ユーザーの許可を得る): ingressを`all`に戻す → `/api/health`とPATでの`list_projects`を確かめる → curatorのenvを控えに戻してtimerを再開する → `CLOUD_RUN_DEPLOY_ENABLED`を消す → クライアントを元のURLで登録し直す。新環境へ書いた記憶は自動では戻さない。要るものは、R2のMarkdownを見て手作業で登録し直す(設計書6.2)。次に切り替えるときは、先に`cloudflare/README.md`の「切替を中止したあと、もう一度移行する」を行う。
 
 ---
 

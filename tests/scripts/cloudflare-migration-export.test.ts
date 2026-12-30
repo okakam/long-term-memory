@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -47,6 +47,29 @@ it('bundleを0700のdirectoryと0600のfileへ書き、同じ内容で読み戻�
   expect(statSync(target).mode & 0o777).toBe(0o700);
   expect(statSync(join(target, 'bundle.json')).mode & 0o777).toBe(0o600);
   expect(await readBundle(target)).toEqual(bundle);
+});
+
+it('同じ内容なら、読み取った項目の順が違っても同じfileになる', async () => {
+  const input = source();
+  const reversed = {
+    ...input,
+    documents: [...input.documents].reverse().map(({ path, data }) => ({ path, data: Object.fromEntries(Object.entries(data).reverse()) })),
+  };
+  const read = async (name: string, value: typeof input) => {
+    await writeBundle(join(directory, name), buildBundle(value));
+    return readFileSync(join(directory, name, 'bundle.json'), 'utf8');
+  };
+  expect(await read('second', reversed)).toBe(await read('first', input));
+});
+
+it.each([
+  ['PATの下位', 'mcpTokens/token-1/extra/one'],
+  ['親の文書がない未知のcollectionの下位', 'unknown/missing/extra/one'],
+  ['親の文書がない利用履歴の下位', 'telemetryEvents/missing/extra/one'],
+])('%sにある文書を黙って落とさない', async (_name, path) => {
+  const input = source();
+  const documents = [...input.documents, { path, data: { value: 1 } }];
+  await expect(readFirestore(fakeFirestore(documents)).then((read) => buildBundle({ ...input, documents: read }))).rejects.toThrow();
 });
 
 it('既存のdirectoryも0700に直す', async () => {

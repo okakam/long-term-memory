@@ -150,9 +150,20 @@ deployは、ユーザーの許可を得てから行う。Worker URL・UID・data
 2. R2とDOへ入れる: `pnpm exec tsx scripts/cloudflare/migration/import.ts <bundle> --url <origin> --stage worker`。途中で止まったら、同じbundleでやり直す。
 3. D1へ入れる: 同じscriptを`--stage d1 --config <wrangler設定> --database <D1名>`で実行する。先にR2とDOを照合し、違いがあればD1へ書かない。D1へ入れると取り込みAPIの書き込みは409になる。
 4. 照合する: `pnpm exec tsx scripts/cloudflare/migration/verify.ts <bundle> --url <origin> --config <wrangler設定> --database <D1名>`。
-5. 取り込みAPIを閉じる: `wrangler secret delete LTM_MIGRATION_TOKEN`を実行し、secrets fileからも消す。`/api/migration/objects`が404になることを確かめる。
+5. 取り込みAPIを閉じる: `pnpm --dir cloudflare exec wrangler secret delete LTM_MIGRATION_TOKEN --config wrangler.deploy.production.json`を実行し(`--config`を省くと、別のWorkerが対象になる)、secrets fileからも消す。`/api/migration/objects`が404になることを確かめる。
 
-2〜4では、tokenを引数ではなく環境変数`LTM_MIGRATION_TOKEN`で渡す。手元の`wrangler dev`で試すときは`--local --persist-to <dir>`を付ける。書き出したデータは本番の記憶を含むので、`cloudflare/.deploy/migration/`の外へ置かず、stagingへ入れない。
+2〜4では、tokenを引数ではなく環境変数`LTM_MIGRATION_TOKEN`で渡す。手元の`wrangler dev`で試すときは`--local --persist-to <dir>`を付ける。`<wrangler設定>`は`cloudflare/wrangler.deploy.<env>.json`で、`--url`と公開URLが違えば止まる。結果の`retried`は、やり直した失敗の回数である。`http_503`があれば、CPU時間の超過(Error 1102)を疑う。
+
+書き出したデータは本番の記憶を含むので、`cloudflare/.deploy/migration/`の外へ置かず、stagingへ入れない。
+
+### 切替を中止したあと、もう一度移行する
+
+取り込みは追加と上書きだけなので、Cloud Runを再開したあとの新しい書き出しは、前回入れたデータが「余分」になって照合で止まる。先に新環境を空へ戻す。どれも本番のリソースの削除なので、ユーザーの許可を得て、対象の名前を確かめてから行う。中止後に新環境へ書いた記憶も消える。
+
+1. Worker `ltm`を削除する: `pnpm --dir cloudflare exec wrangler delete --config wrangler.deploy.production.json`。DOのデータも一緒に消える。
+2. R2 `ltm-markdown`のobjectをdashboardですべて削除する。
+3. D1 `ltm-core`を削除して作り直し、新しいIDを`.deploy/production.json`へ入れる。
+4. `pnpm --dir cloudflare deploy:production`からやり直す。D1とR2が空で、`verify`がすべて「欠け」だけを報告する(「余分」がない)ことを確かめてから、新しい書き出しを取り込む。
 
 ## stateとCron
 

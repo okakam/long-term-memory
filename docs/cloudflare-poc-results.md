@@ -431,4 +431,5 @@ deployせず、`wrangler dev`(wrangler 4.168、ローカルのD1・R2・DO)で�
 | 文書を送る途中で強制終了(290件の欠け) | 同上 |
 
 - 計画時の前提の誤りを1つ見つけて直した。tombstoneが指す本文は記憶の削除時に消えているので、存在を求めない(83件とも本文なし)。
+- 最終レビューで、wranglerが`d1 execute --json`の結果(PATのhash、UID、利用履歴)を`~/.config/.wrangler/logs/`にも残すことが分かった。リハーサルのログを削除し、scriptからはlog fileを書かせないように直した。
 - `wrangler dev`ではWorkers Free planのCPU時間を確かめられない。実際のCloudflareでの確認は、合成データを使うstagingのリハーサル(計画のTask 6)で行う。

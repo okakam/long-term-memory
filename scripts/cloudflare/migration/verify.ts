@@ -33,7 +33,7 @@ async function main(args: string[]): Promise<void> {
   const options = parseOptions(args);
   const bundle = await readBundle(options.directory);
   assertSame(bundle, await readNewSide(bundle, options.client, options.d1));
-  console.log(JSON.stringify({ verified: summarize(bundle), d1: options.d1 !== null, differences: [] }, null, 2));
+  console.log(JSON.stringify({ verified: summarize(bundle), d1: options.d1 !== null, differences: [], retried: options.client.failures }, null, 2));
 }
 
 if (isMain(import.meta.url)) await runCli(main);

@@ -15,6 +15,8 @@ export class MigrationClient {
   private readonly origin: string;
   private readonly fetcher: typeof fetch;
   private readonly retryDelayMs: number;
+  /** 失敗した試行の回数(理由code別)。やり直して成功した分も残す。無料枠のCPU超過(Error 1102)は503で返る。 */
+  readonly failures: Record<string, number> = {};
 
   constructor(url: string, private readonly token: string | undefined, options: { fetch?: typeof fetch; retryDelayMs?: number } = {}) {
     const parsed = URL.canParse(url) ? new URL(url) : null;
@@ -82,12 +84,17 @@ export class MigrationClient {
         });
         if (response.ok) return await response.json() as T;
       } catch {
-        code = 'network_error';
+        code = this.countFailure('network_error');
         continue;
       }
-      code = `http_${response.status}`;
+      code = this.countFailure(`http_${response.status}`);
       if (response.status < 500) break;
     }
     throw new MigrationError(code);
+  }
+
+  private countFailure(code: string): string {
+    this.failures[code] = (this.failures[code] ?? 0) + 1;
+    return code;
   }
 }
