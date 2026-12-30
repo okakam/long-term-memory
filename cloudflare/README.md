@@ -165,6 +165,27 @@ deployは、ユーザーの許可を得てから行う。Worker URL・UID・data
 3. D1 `ltm-core`を削除して作り直し、新しいIDを`.deploy/production.json`へ入れる。
 4. `pnpm --dir cloudflare deploy:production`からやり直す。deploy直後は404や500が返ることがあるので、`/api/health`が続けて200になってから1分ほど待つ。`--config`と`--database`を付けた`verify`が、どの対象も`extra`を0と報告することを確かめてから、新しい書き出しを取り込む。`verify`が`http_500`で終わる場合は、`wrangler tail`を取りながらやり直し、原因が分かるまで取り込まない。
 
+## emailを別の人へ割り当て直す
+
+Firebaseで同じemailのaccountを作り直すと、uidが変わる。D1の`users`には古いuidの行が残り、emailでのmember追加は古いuidへ権限を付ける。新しい人をmemberへ追加する前に、次の順で古いuidを片付ける。本番のデータを書き換えるので、ユーザーの許可を得て行う。
+
+1. 古いuidを確かめる: `SELECT uid FROM users WHERE email = '<email>'`。
+2. 古いuidだけがownerのprojectがあれば、先にプロジェクト管理画面で別のownerを追加する。
+3. 古いuidの資格情報を失効させ、membershipと`users`の行を消す。`<now>`はISO 8601のUTC(例: `2026-12-30T00:00:00.000Z`)とする。
+
+   ```sql
+   UPDATE mcp_tokens SET revoked_at = '<now>' WHERE user_id = '<古いuid>' AND revoked_at IS NULL;
+   UPDATE oauth_authorization_codes SET revoked_at = '<now>' WHERE user_id = '<古いuid>' AND consumed_at IS NULL AND revoked_at IS NULL;
+   UPDATE oauth_grants SET revoked_at = '<now>' WHERE user_id = '<古いuid>' AND revoked_at IS NULL;
+   DELETE FROM web_sessions WHERE uid = '<古いuid>';
+   DELETE FROM project_members WHERE user_id = '<古いuid>';
+   DELETE FROM users WHERE uid = '<古いuid>';
+   ```
+
+4. 新しい人に一度ログインしてもらい、`users`へ登録されてからmemberへ追加する。
+
+SQLは`cloudflare/`で`WRANGLER_WRITE_LOGS=false pnpm exec wrangler d1 execute ltm-core --remote --config wrangler.deploy.production.json --command "<SQL>"`のように実行する。`WRANGLER_WRITE_LOGS=false`は、emailとuidをwranglerのログfileへ残さないためである。
+
 ## stateとCron
 
 - ローカルのstate(D1・R2・DO)は`cloudflare/.wrangler/state`にある。最初からやり直すときは、`wrangler dev`を止めてからこのdirectoryを消す。
