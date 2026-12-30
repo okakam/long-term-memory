@@ -12,12 +12,9 @@
 /cloudflare/.deploy/
 /cloudflare/wrangler.deploy.*.json
 
-# Next.js・TypeScript・テストの生成物
-/.next/
-/out/
+# TypeScript・テストの生成物
 /build/
 /coverage/
-next-env.d.ts
 *.tsbuildinfo
 
 # 認証情報・ローカル環境設定（サンプルは管理する）
