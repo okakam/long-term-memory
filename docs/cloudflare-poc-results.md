@@ -495,3 +495,18 @@ CPU時間の最大値は、本文の取り込みが15 ms、本文の一覧が17 
 - 切替後に、Claudeのカスタムコネクタへの対応を本番Workerへdeployした。claude.aiからOAuthで接続し、`list_projects`がproject 5件を返した(設計は`docs/superpowers/specs/2026-12-30-claude-connector-oauth-design.md`)。
 - 未確認: ほかのPCとCodexの再登録、新環境での日次の棚卸しとCron(初回は2026-12-31)。
 - 棚卸し用のローカルのコピーは`main`より古いが、棚卸しのscriptに違いはない。
+
+### 11.5 Cloud Run関連リソースの削除(2026-12-30)
+
+Cloud Runへ戻さないと決めたので、2週間の経過を待たずに、データを持たないリソースを削除した。続けて、ユーザーの許可を得て旧データも削除した。
+
+| 区分 | 対象 |
+|---|---|
+| 削除 | Cloud Runの`long-term-memory`、`ltm.okakam.net`のdomain mapping、Artifact Registryの`cloud-run-source-deploy`、deploy用source bucket、Secret 2件、WIF pool `github`、`ltm-deploy`・`ltm-runtime`とそのIAM |
+| 維持(使用中) | Firebase Auth、Blocking Functions 2件と、そのimage・source |
+| 削除(旧データ) | Firestoreの`(default)`、GCSの本文bucket(161 object) |
+
+- 旧データを除く削除のあと、Blocking Functions 2件が`ACTIVE`のままであることを確かめた。
+- **解決済み**: Blocking Functionsは認証設定に登録されておらず、呼ばれていなかった(監査ログでは、削除より前の同日01:19 UTCの時点で空)。projectの種別が`FIREBASE_AUTH`で、登録が拒否されていた。ユーザーがIdentity Platformへアップグレードしたあと、11:28 UTCに`beforeCreate`・`beforeSignIn`を登録した。`example.com`のアカウント作成が`email domain is not allowed`で拒否されることを確かめた。登録後に`@okakam.net`でログインできることは、ユーザーが確かめた。`beforeSignIn`による拒否は未確認である。
+- 続けて、Firestoreのrules、認証の承認済みドメイン2件(旧Cloud Runとstaging)、GitHubの`production` Environmentのsecretsとvariables、使われていないrepository secret 2件、Cloudflareのstaging(Worker・D1・R2、合成データだけ)を削除し、Cloud Runのsmoke用PAT 6件を失効した。棚卸し用と`claude.ai`のPATは残した。
+- repository variable `CLOUD_RUN_DEPLOY_ENABLED=0`は、workflowからdeploy jobを消すまで残す。
