@@ -367,23 +367,23 @@ Expected: すべて成功
 
 **ここでユーザーの許可を得る**: stagingへのdeployと、stagingのD1にある`smoke` projectの行の削除。
 
-- [ ] **Step 1: 合成データを作る**
+- [x] **Step 1: 合成データを作る**
 
-Task 1のtest用の入力を使い、3 projectと共有領域、記憶60件、利用履歴1,500件のbundleを作る。日本語の本文を含め、本番の値は使わない。
+`scripts/cloudflare/migration/synthetic.ts`で、3 projectと共有領域、記憶130件(最大のprojectに70件。本番より軽くしない)、利用履歴1,500件のbundleを2種類作る。2つ目は、中止後の2回目の書き出しに当たる。日本語の本文を含め、本番の値は使わない。
 
-- [ ] **Step 2: stagingをdeployし、取り込んで照合する**
+- [x] **Step 2: stagingをdeployし、取り込んで照合する**
 
 `verify`の差が0で、取り込み中のError 1102と`exceededCpu`が0件であることを、scriptの`retried`が空であることとtailで確かめる。CPU時間を記録する。もし1102が出たら、page上限を半分にしてやり直す。
 
-- [ ] **Step 3: 取り込みAPIを閉じる手順を確かめる**
+- [x] **Step 3: 取り込みAPIを閉じる手順を確かめる**
 
 `wrangler secret delete LTM_MIGRATION_TOKEN`のあと、全routeが404になることを確かめる。
 
-- [ ] **Step 4: 中止からのやり直しを確かめる**
+- [x] **Step 4: 中止からのやり直しを確かめる**
 
 `cloudflare/README.md`の「切替を中止したあと、もう一度移行する」の手順をstagingの名前で行い、内容を変えた合成データを取り込み直して`verify`の差が0になることを確かめる。始める前に、stagingのR2にも以前の本文が残っていないことを確かめる(残っていると「余分」になる)。Worker・D1の削除とR2のobjectの削除は、対象を示してユーザーの許可を得る。
 
-- [ ] **Step 5: 結果を記録する**
+- [x] **Step 5: 結果を記録する**
 
 `docs/cloudflare-poc-results.md`の11章へ追記する。
 
@@ -398,7 +398,7 @@ Task 1のtest用の入力を使い、3 projectと共有領域、記憶60件、�
 - [ ] **Step 3:** `.deploy/production.json`と`.deploy/production.secrets.json`を`0600`で作る。maintenance tokenの2つはSecret Managerの本番と同じ値を画面に出さずに写し、`LTM_MIGRATION_TOKEN`は新しく作る。
 - [ ] **Step 4:** `main`のcommitから`pnpm --dir cloudflare deploy:production`を実行する。
 - [ ] **Step 5:** Authorized domainsへ本番Workerのhostを追加する。変更前の一覧を`.deploy/`に保存する。
-- [ ] **Step 6:** `/api/health`が200、tokenなしの`POST /api/mcp`が401、D1の`projects`が0行、R2が空であることを確かめる。
+- [ ] **Step 6:** `/api/health`が続けて200になる(deploy直後は404と200が混ざる)まで待つ。tokenなしの`POST /api/mcp`が401(bodyは`tools/list`などの正しいJSON-RPCにする。形が違うと認証の前に400になる)、D1の`projects`が0行、R2が空であることを確かめる。`wrangler tail`を取りながら合成データで`verify`を実行し、`http_500`にならず、`extra`がすべて0であることも確かめる(読み取りだけで、何も書かない)。
 
 この時点でも、利用者はCloud Runを使い続ける。
 

@@ -161,9 +161,9 @@ deployは、ユーザーの許可を得てから行う。Worker URL・UID・data
 取り込みは追加と上書きだけなので、Cloud Runを再開したあとの新しい書き出しは、前回入れたデータが「余分」になって照合で止まる。先に新環境を空へ戻す。どれも本番のリソースの削除なので、ユーザーの許可を得て、対象の名前を確かめてから行う。中止後に新環境へ書いた記憶も消える。
 
 1. Worker `ltm`を削除する: `pnpm --dir cloudflare exec wrangler delete --config wrangler.deploy.production.json`。DOのデータも一緒に消える。
-2. R2 `ltm-markdown`のobjectをdashboardですべて削除する。
+2. R2 `ltm-markdown`のobjectをすべて削除する。前回のbundleにある本文は、`objects[].key`を使って`wrangler r2 object delete ltm-markdown/<key> --remote`で消せる(6並列で130件に約100秒)。中止後にできた本文は、dashboardで消す。
 3. D1 `ltm-core`を削除して作り直し、新しいIDを`.deploy/production.json`へ入れる。
-4. `pnpm --dir cloudflare deploy:production`からやり直す。D1とR2が空で、`verify`がすべて「欠け」だけを報告する(「余分」がない)ことを確かめてから、新しい書き出しを取り込む。
+4. `pnpm --dir cloudflare deploy:production`からやり直す。deploy直後は404や500が返ることがあるので、`/api/health`が続けて200になってから1分ほど待つ。`--config`と`--database`を付けた`verify`が、どの対象も`extra`を0と報告することを確かめてから、新しい書き出しを取り込む。`verify`が`http_500`で終わる場合は、`wrangler tail`を取りながらやり直し、原因が分かるまで取り込まない。
 
 ## stateとCron
 
