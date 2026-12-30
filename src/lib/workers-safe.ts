@@ -61,5 +61,6 @@ export const WORKERS_SAFE_MODULES = [
   'src/lib/memory/mutex.ts',
   'src/lib/markdown/hash.ts',
   'src/lib/oauth/types.ts',
+  'src/lib/migration/format.ts',
   'src/lib/slug.ts',
 ] as const;

@@ -8,6 +8,7 @@ import { authRoutes, type WorkerContext } from './routes/auth';
 import { deployGuard } from './routes/deploy-guard';
 import { mcpRoutes } from './routes/mcp';
 import { memoryRoutes } from './routes/memories';
+import { migrationRoutes } from './routes/migration';
 import { oauthRoutes } from './routes/oauth';
 import { projectRoutes } from './routes/projects';
 import { sameOriginGuard } from './routes/same-origin';
@@ -44,6 +45,7 @@ export function createApp(options: WorkerDepsOptions = {}): Hono<{ Bindings: Env
   app.route('/', memoryRoutes(deps));
   app.route('/', viewRoutes(deps));
   app.route('/', oauthRoutes(deps));
+  app.route('/', migrationRoutes());
   app.route('/', assetRoutes());
 
   // run_worker_firstでWorkerへ来た未定義pathは、SPAのindex.htmlではなくJSONの404にする。

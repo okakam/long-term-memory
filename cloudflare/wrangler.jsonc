@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  // PoC用のWorker。Phase 1以降も土台として使い、本番名はPhase 4/5で決める。
+  // ローカルとtestだけで使う名前。deploy時の名前(本番は`ltm`)はscripts/deploy.mjsが入れる。
   "name": "ltm-poc",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-28",
