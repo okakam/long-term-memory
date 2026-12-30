@@ -515,13 +515,13 @@ Run: `node cloudflare/scripts/deploy.mjs staging`
 
 smokeに加え、Googleログイン、ログアウト、OAuthの途中のログインから同意画面への移動を確かめる。
 
-- [ ] **Step 6: ユーザーの許可を得てmainへmergeし、本番へdeployする**
+- [x] **Step 6: ユーザーの許可を得てmainへmergeし、本番へdeployする**
 
 Run: `node cloudflare/scripts/deploy.mjs production`(`origin/main`と同じcommitから)
 
-Googleログインと主な画面、既存のCodex・Claude Codeの接続、翌日の棚卸しの成功を確かめる。問題があれば、ユーザーの許可を得て、直前のWorkerのversionへ`wrangler rollback`で戻す。D1とDOのschemaは変えないので、データを戻す必要はない。
+Googleログインと主な画面、既存のCodex・Claude Codeの接続、翌日の棚卸しの成功を確かめる(棚卸しの確認は2026-12-31に残る)。問題があれば、ユーザーの許可を得て、直前のWorkerのversionへ`wrangler rollback`で戻す。D1とDOのschemaは変えないので、データを戻す必要はない。
 
-- [ ] **Step 7: 記録する**
+- [x] **Step 7: 記録する**
 
 結果を`docs/cloudflare-poc-results.md`の12章へ書き、ロードマップの6aを完了にする。
 
