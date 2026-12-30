@@ -13,7 +13,7 @@
 1. **無料枠に収めたい**。Cloudflare Workers Free planだけで本番を運用する。
 2. **Cloudflareの使い方を学びたい**。Workers、Durable Objects、D1、R2、Cron Triggers、Static Assetsを抽象化レイヤ越しではなく直接使う。
 
-利用規模は個人(`@okakam.net`の数名)、project数は現状3、MCP呼び出しは1日数百〜数千件を想定する。
+利用規模は個人(`@okakam.net`の数名)、project数は現状6(共有領域を含む。2026-12-30)、MCP呼び出しは1日数百〜数千件を想定する。
 
 ## 2. ゴール / 非ゴール / アンチゴール
 
@@ -99,8 +99,8 @@ Firebase Auth / Identity Platform + Blocking Functions (GCP、変更なし)
 
 ### 5.2 MCP処理の置き場所
 
-- 第一案(PoCの結果、採用): WorkerでMCP SDKのWeb標準Streamable HTTP transport(stateless)を動かし、tool実装からDO RPCを呼ぶ。PoCのCPU時間は定常1〜3msだったが、新しいisolateの初回requestは9〜11msで上限付近だった(`docs/cloudflare-poc-results.md` 4章)。Phase 2では`McpServer`の構築とtool定義(zod→JSON Schema変換)をisolate単位でcacheし、17 toolsで再計測する。初回が恒常的に10msを超える場合は、次の代替を採る。
-- PoCでWorkerのCPU時間が10msに収まらない場合の代替: MCP JSON-RPCの処理全体を`McpRouter` DO(singleton又はUIDごと)へ移す。DOにはWorkersの10ms制限がかからない。
+- 第一案(PoCの結果、採用): WorkerでMCP SDKのWeb標準Streamable HTTP transport(stateless)を動かし、tool実装からDO RPCを呼ぶ。PoCのCPU時間は定常1〜3msだったが、新しいisolateの初回requestは9〜11msで上限付近だった(`docs/cloudflare-poc-results.md` 4章)。Phase 2では`McpServer`の構築とtool定義(zod→JSON Schema変換)をisolate単位でcacheし、17 toolsで再計測する。stagingの実測では初回が10msを超えたが、Error 1102と`exceededCpu`は0件だったので、第一案を維持する。どちらかが出たら、tool定義の変換を起動時へ移し、それでも出る場合に次の代替を採る(`docs/cloudflare-poc-results.md` 10.2節)。
+- CPU時間の上限で実際に失敗する場合の代替: MCP JSON-RPCの処理全体を`McpRouter` DO(singleton又はUIDごと)へ移す。DOにはWorkersの10ms制限がかからない。
 - 代替案を採る場合、`McpRouter`はsingletonにせず、認証済みprincipal(UID、又はPAT/maintenance token単位)ごとに`idFromName`で分ける。これで利用者間の直列化を避ける。DOリクエストは1回のMCP呼び出しにつき最大2回(router + ProjectStore)消費するが、想定規模では10万/日に十分収まる。
 - 現行の`Mcp-Session-Id`(telemetry集計専用のUUID)は、`initialize`応答で発行してtelemetryに記録する挙動を維持する。sessionは認可に使わない。
 
@@ -326,7 +326,7 @@ Next.jsと共有するcomponent・CSSの不具合(両方で起きうる)は、`d
 
 ### 後続Phaseへの持ち越し(Phase 3で判明)
 
-- 記憶の一覧のCPU時間(Phase 4で確認済み): stagingの300件で、Workerは中央値3 msだった(`docs/cloudflare-poc-results.md` 10.3節)。2,500件はstagingでは測っていない。Phase 4のTask 3で、置き換え済みの対応表の結合順の固定と、tags・linksのまとめ読みを行い、ローカルのwall時間は同じデータで約2.2秒から約66 msになった(`docs/cloudflare-poc-results.md` 9.7節)。
+- 記憶の一覧のCPU時間(Phase 4で一部確認): stagingの300件で、Workerは中央値3 msだった。DOは、graph・検索と合わせた値(最大7 ms)だけがある(`docs/cloudflare-poc-results.md` 10.3節)。2,500件はstagingでは測っていない。Phase 4のTask 3で、置き換え済みの対応表の結合順の固定と、tags・linksのまとめ読みを行い、ローカルのwall時間は同じデータで約2.2秒から約66 msになった(`docs/cloudflare-poc-results.md` 9.7節)。
 - `/graph`とtagで絞り込んだ一覧には、行数の上限がない(未対応)。300件のgraphのCPU時間は、Workerで中央値3 msだった。
 - Dashboard(Phase 4で確認済み): DOのCPU時間は中央値4 ms、D1の読み取りは1回あたり平均719行だった。読み取り行数は利用履歴の件数に比例する(`docs/cloudflare-poc-results.md` 10.3節)。
 - 検索は、読めるprojectごとにDOを2回呼ぶ(Phase 4で確認、現状維持)。WorkerのCPU時間は2 projectで中央値3 ms、28 projectで12 msだった。20 projectに近づいたら、`stats`の呼び出しを省く(`docs/cloudflare-poc-results.md` 10.3節)。
@@ -334,8 +334,8 @@ Next.jsと共有するcomponent・CSSの不具合(両方で起きうる)は、`d
 
 ### 後続Phaseへの持ち越し(Phase 2で判明)
 
-- CF-8(Phase 4で確認、対応なし): Firebaseの公開鍵(JWKS)のcacheに使うCache APIは、`workers.dev`では効かない可能性がある。公式資料に明記がなく、stagingでも効いているかは測っていない。効かなくても、新しいisolateが公開鍵を1回取り直すだけで、stagingのログインは成功している。
-- CF-9・CF-13(Phase 4で確認、対応なし): `maintenance_list_projects`はDO呼び出しが2N+1(Nはproject数)、Cronは本文のあるprojectごとに最大約3回(R2 list・DO・delete)になる。stagingで1回55件のDO呼び出しが成功したので、Free planの50/invocationには数えられないと判断し、Cronの開始位置を回す処理は作らない。多数のprojectを巡回するCronは実機では通していない(`docs/cloudflare-poc-results.md` 10.4・10.5節)。
+- CF-8(Phase 4で判断、未測定。対応なし): Firebaseの公開鍵(JWKS)のcacheに使うCache APIは、`workers.dev`では効かない可能性がある。公式資料に明記がなく、stagingでも効いているかは測っていない。効かなくても、新しいisolateが公開鍵を1回取り直すだけで、stagingのログインは成功している。
+- CF-9・CF-13(Phase 4で確認、対応なし): `maintenance_list_projects`はDO呼び出しが2N+1(Nはproject数)、Cronは本文のあるprojectごとに最大約3回(R2 list・DO・delete)になる。stagingで、1回に55件と56件のDO呼び出しが成功したので、Free planの50/invocationには数えられないと判断し、Cronの開始位置を回す処理は作らない。多数のprojectを巡回するCronは実機では通していない(`docs/cloudflare-poc-results.md` 10.4・10.5節)。
 - CF-10(Phase 4で対応済み): `MCP_OAUTH_ENABLED`は既定`0`だが、deploy用の設定では必ず`1`になる。`MCP_PUBLIC_URL`には、portなしのHTTPSの`publicUrl`を入れる。
 - CF-11(Phase 3、解消済み): Static AssetsのSPAの応答には、`cloudflare/web/public/_headers`でsecurity header・CSPを付ける。
 - CF-12(Phase 5): データ取り込みの順序。R2へ本文をuploadしてからDOへmetadataを取り込むまでに24時間を超えると、D1に登録済み・DO初期化済みのprojectでは本文が孤立objectとしてCronに消される。取り込み中はCronを止めるか、D1とDOを先に揃えてからR2を入れる。また、Cronの`referencedContentKeys`呼び出しは、一度も使われていないprojectのDOにも空のstorageを作る。

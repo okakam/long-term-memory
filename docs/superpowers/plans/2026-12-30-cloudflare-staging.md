@@ -337,11 +337,11 @@ codex mcp add ltm-staging --url "$STAGING_URL/api/mcp"
 
 Claude Codeは`/mcp`の`Authenticate`、Codexは`codex mcp login ltm-staging`で、同意画面からcallbackまで進む。同意画面でCSP違反が出ないことをDevToolsのConsoleで確かめる。
 
-- [x] **Step 3: 各clientからtoolを呼ぶ**
+- [x] **Step 3: 各clientからtoolを呼ぶ**(Codexのtoken更新は未確認)
 
 `list_projects`、`remember_reference`、`search_memories`、`forget_memory`を`smoke`に対して実行し、4つとも成功することを確かめる。access tokenの期限(15分)を過ぎてからもう一度`list_projects`を呼び、refreshが働くことを確かめる。
 
-- [x] **Step 4: 失効を確かめる**
+- [x] **Step 4: 失効を確かめる**(Codexの失効後の拒否は未確認)
 
 `/settings/tokens`でClaude Codeの接続を失効し、次の呼び出しが認証エラーになること、画面を再読み込みしても一覧に戻らないことを確かめる。
 
@@ -408,12 +408,12 @@ CF-8・CF-9・CF-10・CF-13・T7-M4、`/assets/*`、一覧のCPU時間を解消�
 
 合成データしか入っていないこと、別アプリから使われていないことを確かめてから削除する。
 
-- [ ] **Step 4: 識別子が混ざっていないことを確かめ、PRを作る**
+- [x] **Step 4: 識別子が混ざっていないことを確かめ、PRを作る**
 
 `git diff origin/develop`に対し、`.deploy/staging.json`の各値と`workers.dev`の実subdomainを検索し、0件であることを確かめる(値は画面に出さない)。
 
 ## 完了条件
 
 - `scripts/cloud-run-smoke.ts`がstagingでPASSする。
-- Codex・Claude CodeのOAuthが、同意・callback・tool呼び出し・refresh・失効まで実機で確認できている。
+- Codex・Claude CodeのOAuthが、同意・callback・tool呼び出し・refresh・失効まで実機で確認できている。(2026-12-30: Claude Codeは全項目を確認。Codexのrefreshと失効後の拒否は未確認)
 - 5.2の処理の置き場所が、実測に基づいて決まっている。
