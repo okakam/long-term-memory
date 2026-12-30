@@ -509,11 +509,11 @@ Cloud Runへ戻さないと決めたので、2週間の経過を待たずに、�
 - 旧データを除く削除のあと、Blocking Functions 2件が`ACTIVE`のままであることを確かめた。
 - **解決済み**: Blocking Functionsは認証設定に登録されておらず、呼ばれていなかった(監査ログでは、削除より前の同日01:19 UTCの時点で空)。projectの種別が`FIREBASE_AUTH`で、登録が拒否されていた。ユーザーがIdentity Platformへアップグレードしたあと、11:28 UTCに`beforeCreate`・`beforeSignIn`を登録した。`example.com`のアカウント作成が`email domain is not allowed`で拒否されることを確かめた。登録後に`@okakam.net`でログインできることは、ユーザーが確かめた。`beforeSignIn`による拒否は未確認である。
 - 続けて、Firestoreのrules、認証の承認済みドメイン2件(旧Cloud Runとstaging)、GitHubの`production` Environmentのsecretsとvariables、使われていないrepository secret 2件、Cloudflareのstaging(Worker・D1・R2、合成データだけ)を削除し、Cloud Runのsmoke用PAT 6件を失効した。棚卸し用と`claude.ai`のPATは残した。
-- repository variable `CLOUD_RUN_DEPLOY_ENABLED=0`は、workflowからdeploy jobを消すまで残す。
+- repository variable `CLOUD_RUN_DEPLOY_ENABLED=0`は、workflowからdeploy jobを消すまで残す。(deploy jobを消したので、同日に削除した。12.4)
 
 ## 12. Next.jsの廃止(Phase 6a)
 
-計画は`docs/superpowers/plans/2026-12-30-remove-nextjs.md`。PR #129をdevelopへmergeし、stagingでの確認まで終えた(12.3)。本番への反映はまだである。Cloud Runを削除して待つ理由がなくなったので、2週間の確認は待たなかった(2026-12-30に決定)。
+計画は`docs/superpowers/plans/2026-12-30-remove-nextjs.md`。2026-12-30に、stagingでの確認(12.3)を終えて本番へ反映した(12.4)。Cloud Runを削除して待つ理由がなくなったので、2週間の確認は待たなかった(2026-12-30に決定)。
 
 削除直前のdevelopのcommitは`8c54f55`である。Next.jsアプリやCloud Run用のコンテナが必要になったら、このcommitから作業する。ただし、Cloud RunとGCPの旧データは削除済み(11.5節)なので、codeを戻すだけでは動かない。
 
@@ -564,3 +564,19 @@ Cloud Runへ戻さないと決めたので、2週間の経過を待たずに、�
 - smokeのPATは、画面でのログインではなく、空のD1へ合成ユーザーを直接入れて作った。使ったあとに失効させ、401になることを確かめた。
 - deployの直後は、反映が終わるまで`/api/views/projects`が404、`POST /api/mcp`が400を返した。少し待つと、どちらも期待どおりの401になった。
 - 未確認: Email/Passwordのログイン、設定の取得に失敗したあとの再試行の実機での確認(testでは確かめている)。
+
+### 12.4 本番への反映(2026-12-30)
+
+PR #131で`main`へmergeし、`origin/main`と同じcommit(`739d705`)から`deploy.mjs production`でdeployした。D1・Durable Objectsのschemaと公開変数は変えていない。
+
+| 確認 | 結果 |
+|---|---|
+| health、認証なしの読み取りAPIとMCP(401)、存在しないasset(404)、OAuthの`issuer` | 期待どおり |
+| 既存のMCP接続での記憶の検索と更新、棚卸し用の2つのtoken | 再登録なしで成功 |
+| `/sign-in`・`/sign-up`(幅1280px・390px) | 表示は正常。console errorと横のはみ出しは0件 |
+| Googleログインと主な画面(ユーザーが実施) | 問題なし |
+
+- deployの直後に一度だけ、古いHTMLが指すJSが404になった。以後の12回はすべて新しいHTMLとassetがそろっていた。
+- 棚卸し用のローカルのコピーを`main`へ更新し、`install.sh --check`が最新と報告した。
+- 使われなくなったrepository variable `CLOUD_RUN_DEPLOY_ENABLED`、stagingのWorker・D1・R2、Firebase Authの承認済みドメインのうちstagingの1件を削除した。
+- 未確認: 更新後の日次の棚卸しとCron(初回は2026-12-31)。
