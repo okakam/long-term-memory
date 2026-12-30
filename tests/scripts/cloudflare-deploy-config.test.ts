@@ -70,6 +70,9 @@ describe('renderDeployConfig', () => {
     ['r2BucketName', undefined],
     ['workerName', 'ltm-poc'],
     ['workerName', 'Bad Name'],
+    // commit済みの設定にある名前は本番用なので、stagingには使わせない。
+    ['r2BucketName', 'ltm-markdown'],
+    ['d1DatabaseName', 'ltm-core'],
     ['curatorUserId', ''],
     ['curatorUserId', ' curator-uid'],
     ['r2BucketName', 'ltm-markdown-staging\n'],

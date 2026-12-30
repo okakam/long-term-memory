@@ -52,6 +52,8 @@ function main() {
     run(wrangler, ['deploy', '--dry-run', '--outdir', 'dist', '--config', configFile]);
     return;
   }
+  // 存在しない名前のままdeployすると、wranglerが空のbucketを作って結び付けうるので、先に実在を確かめる。
+  run(wrangler, ['r2', 'bucket', 'info', settings.r2BucketName, '--config', configFile]);
   run(wrangler, ['d1', 'migrations', 'apply', settings.d1DatabaseName, '--remote', '--config', configFile]);
   run(wrangler, ['deploy', '--config', configFile, '--secrets-file', secretsFile]);
 }
