@@ -22,10 +22,9 @@ test('依存関係とsource treeに旧providerの移行専用資産を残さな�
   for (const name of ['@clerk/nextjs', '@upstash/redis', '@vercel/blob', '@libsql/client']) {
     expect(packageJson.dependencies?.[name]).toBeUndefined();
   }
-  expect(packageJson.dependencies).toMatchObject({
-    '@google-cloud/storage': expect.any(String),
-    'firebase-admin': expect.any(String),
-  });
+  expect(Object.keys(packageJson.dependencies ?? {}).sort()).toEqual(['@modelcontextprotocol/sdk', 'gray-matter', 'ulid', 'zod']);
+  expect(packageJson.devDependencies?.['better-sqlite3']).toEqual(expect.any(String));
+  expect(readFileSync(resolve(import.meta.dirname, '../pnpm-lock.yaml'), 'utf8')).not.toMatch(/firebase-admin|@google-cloud\/|@grpc\//);
   expect(packageJson.dependencies?.['@aws-sdk/client-s3']).toBeUndefined();
   expect(packageJson.devDependencies?.['@libsql/client']).toBeUndefined();
   expect(packageJson.devDependencies?.['@vercel/blob']).toBeUndefined();
@@ -36,13 +35,18 @@ test('依存関係とsource treeに旧providerの移行専用資産を残さな�
 test('Next.jsに依存しない', () => {
   const root = resolve(import.meta.dirname, '..');
   const read = (path: string) => readFileSync(resolve(root, path), 'utf8');
-  for (const path of ['package.json', 'cloudflare/package.json']) {
+  for (const path of ['package.json', 'cloudflare/package.json', 'functions/package.json']) {
     const manifest = JSON.parse(read(path)) as Record<'dependencies' | 'devDependencies', Record<string, string>>;
     const names = Object.keys({ ...manifest.dependencies, ...manifest.devDependencies });
-    expect(names.filter((name) => name === 'next' || name === 'eslint-config-next')).toEqual([]);
+    expect(names.filter((name) => name === 'next' || name === 'eslint-config-next' || name.startsWith('@next/'))).toEqual([]);
   }
-  const files = execFileSync('git', ['ls-files', '*.ts', '*.tsx', '*.mts', '*.mjs'], { cwd: root, encoding: 'utf8' })
+  const files = execFileSync('git', ['ls-files', '*.ts', '*.tsx', '*.mts', '*.mjs', '*.js', '*.cjs'], { cwd: root, encoding: 'utf8' })
     .trim().split('\n').filter((path) => existsSync(resolve(root, path)));
   expect(files.length).toBeGreaterThan(100);
-  expect(files.filter((path) => /(?:from|import|import\(|mock\()\s*['"]next(?:\/[^'"]*)?['"]/.test(read(path)))).toEqual([]);
+  const nextImport = /(?:from|import|import\(|require\(|[mM]ock\()\s*['"](?:next|@next)(?:\/[^'"]*)?['"]/;
+  for (const source of ["import a from 'next/link'", "require('next')", "vi.doMock('next/headers')", "import('@next/env')"]) {
+    expect(source).toMatch(nextImport);
+  }
+  // このfileは、上の例を文字列として持つ。
+  expect(files.filter((path) => path !== 'tests/deps.test.ts' && nextImport.test(read(path)))).toEqual([]);
 });

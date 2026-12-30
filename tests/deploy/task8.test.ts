@@ -32,29 +32,16 @@ test('Dev Containerはpackage.jsonと同じpnpmを使う', () => {
   expect(devcontainerDockerfile).toContain('corepack install --global "pnpm@${PNPM_VERSION}"');
 });
 
-test('環境変数サンプルはCloud Run/Firebase/GCSのキーだけを含み秘密値を含まない', () => {
-  const env = read('.env.example');
-  for (const name of [
-    'LTM_STORAGE_DRIVER', 'AUTH_REQUIRED', 'LTM_LOCAL_USER_ID', 'LTM_GCS_BUCKET', 'LTM_GCS_PREFIX',
-    'FIREBASE_PROJECT_ID', 'MCP_PUBLIC_URL', 'MCP_ALLOWED_ORIGINS', 'LTM_CURATOR_USER_ID', 'LTM_MAINTENANCE_TOKEN',
-  ]) expect(env).toMatch(new RegExp('^' + name + '=', 'm'));
-  expect(env).not.toMatch(/^NEXT_PUBLIC_/m);
-  expect(env).not.toMatch(/^(?:TURSO|BLOB|UPSTASH|CLERK|VERCEL).*=[^\s]+/m);
-  expect(env).not.toMatch(/^(?:AWS_|LTM_S3_).*=[^\s]+/m);
-});
-
-test('Firebase/Firestore設定とCloud Run smokeをリポジトリ内に用意する', () => {
-  expect(existsSync(resolve(root, 'firebase.json'))).toBe(true);
-  expect(existsSync(resolve(root, 'firestore.rules'))).toBe(true);
-  expect(read('firestore.rules')).toContain('allow read, write: if false');
-  expect(read('firestore.indexes.json')).toContain('"indexes": []');
-  expect(read('scripts/cloud-run-smoke.ts')).toContain('tools/list');
-  expect(read('scripts/cloud-run-smoke.ts')).toContain('CLOUD_RUN_URL');
-  expect(existsSync(resolve(root, 'docs/eval/cloud-run-smoke.json'))).toBe(true);
+test('firebase.jsonはBlocking Functionsだけをdeployする', () => {
+  expect(Object.keys(JSON.parse(read('firebase.json')) as object)).toEqual(['functions']);
+  expect(existsSync(resolve(root, 'firestore.rules'))).toBe(false);
+  expect(existsSync(resolve(root, '.env.example'))).toBe(false);
 });
 
 test('Cloud Run smokeはMCPの主要read/write/reindex経路を実際に呼び出す', () => {
   const smoke = read('scripts/cloud-run-smoke.ts');
+  expect(smoke).toContain('tools/list');
+  expect(smoke).toContain('CLOUD_RUN_URL');
   expect(smoke).toContain('`${baseUrl}/api/mcp`');
   expect(smoke).not.toContain('/api/mcp?project_id=');
   expect(smoke).toContain("'list_projects'");

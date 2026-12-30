@@ -17,9 +17,8 @@
 /coverage/
 *.tsbuildinfo
 
-# 認証情報・ローカル環境設定（サンプルは管理する）
+# 認証情報・ローカル環境設定
 .env*
-!.env.example
 /.vercel/
 /.mcp.json
 /.firebaserc

@@ -23,7 +23,6 @@ services:
     environment:
       COREPACK_HOME: /pnpm/.corepack
       CODEX_HOME: /home/node/.codex
-      LTM_HOME: /workspace/.long-term-memory
       NODE_ENV: development
       PATH: /pnpm:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
       PNPM_HOME: /pnpm
