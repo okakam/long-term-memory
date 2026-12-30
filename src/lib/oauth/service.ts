@@ -1,5 +1,5 @@
 import { getOAuthConfiguration } from './config';
-import { FirebaseOAuthIdentityProvider, type OAuthIdentityProvider } from './identity';
+import type { OAuthIdentityProvider } from './identity';
 import { OAuthServiceCore } from './service-core';
 import { getOAuthStore, type OAuthStoreLike } from './store';
 
@@ -12,12 +12,12 @@ type OAuthServiceOptions = {
   configuration?: ReturnType<typeof getOAuthConfiguration>;
 };
 
-/** Cloud Run用。identity providerとstoreを省略したときはFirebase sessionと既定のstoreを使う。 */
+/** Node版。storeを省略したときは既定のstoreを使い、identity providerを省略したときは誰も認証しない。 */
 export class OAuthService extends OAuthServiceCore {
   constructor(options: OAuthServiceOptions = {}) {
     super({
       store: options.store ?? getOAuthStore,
-      identityProvider: options.identityProvider ?? new FirebaseOAuthIdentityProvider(),
+      identityProvider: options.identityProvider ?? { getPrincipal: async () => null },
       now: options.now,
       configuration: options.configuration,
     });

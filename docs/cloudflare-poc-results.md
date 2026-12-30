@@ -495,3 +495,72 @@ CPU時間の最大値は、本文の取り込みが15 ms、本文の一覧が17 
 - 切替後に、Claudeのカスタムコネクタへの対応を本番Workerへdeployした。claude.aiからOAuthで接続し、`list_projects`がproject 5件を返した(設計は`docs/superpowers/specs/2026-12-30-claude-connector-oauth-design.md`)。
 - 未確認: ほかのPCとCodexの再登録、新環境での日次の棚卸しとCron(初回は2026-12-31)。
 - 棚卸し用のローカルのコピーは`main`より古いが、棚卸しのscriptに違いはない。
+
+### 11.5 Cloud Run関連リソースの削除(2026-12-30)
+
+Cloud Runへ戻さないと決めたので、2週間の経過を待たずに、データを持たないリソースを削除した。続けて、ユーザーの許可を得て旧データも削除した。
+
+| 区分 | 対象 |
+|---|---|
+| 削除 | Cloud Runの`long-term-memory`、`ltm.okakam.net`のdomain mapping、Artifact Registryの`cloud-run-source-deploy`、deploy用source bucket、Secret 2件、WIF pool `github`、`ltm-deploy`・`ltm-runtime`とそのIAM |
+| 維持(使用中) | Firebase Auth、Blocking Functions 2件と、そのimage・source |
+| 削除(旧データ) | Firestoreの`(default)`、GCSの本文bucket(161 object) |
+
+- 旧データを除く削除のあと、Blocking Functions 2件が`ACTIVE`のままであることを確かめた。
+- **解決済み**: Blocking Functionsは認証設定に登録されておらず、呼ばれていなかった(監査ログでは、削除より前の同日01:19 UTCの時点で空)。projectの種別が`FIREBASE_AUTH`で、登録が拒否されていた。ユーザーがIdentity Platformへアップグレードしたあと、11:28 UTCに`beforeCreate`・`beforeSignIn`を登録した。`example.com`のアカウント作成が`email domain is not allowed`で拒否されることを確かめた。登録後に`@okakam.net`でログインできることは、ユーザーが確かめた。`beforeSignIn`による拒否は未確認である。
+- 続けて、Firestoreのrules、認証の承認済みドメイン2件(旧Cloud Runとstaging)、GitHubの`production` Environmentのsecretsとvariables、使われていないrepository secret 2件、Cloudflareのstaging(Worker・D1・R2、合成データだけ)を削除し、Cloud Runのsmoke用PAT 6件を失効した。棚卸し用と`claude.ai`のPATは残した。
+- repository variable `CLOUD_RUN_DEPLOY_ENABLED=0`は、workflowからdeploy jobを消すまで残す。
+
+## 12. Next.jsの廃止(Phase 6a)
+
+計画は`docs/superpowers/plans/2026-12-30-remove-nextjs.md`。PR #129をdevelopへmergeし、stagingでの確認まで終えた(12.3)。本番への反映はまだである。Cloud Runを削除して待つ理由がなくなったので、2週間の確認は待たなかった(2026-12-30に決定)。
+
+削除直前のdevelopのcommitは`8c54f55`である。Next.jsアプリやCloud Run用のコンテナが必要になったら、このcommitから作業する。ただし、Cloud RunとGCPの旧データは削除済み(11.5節)なので、codeを戻すだけでは動かない。
+
+### 12.1 cleanなworktreeでの検査(2026-12-30)
+
+3つのpackageを`--frozen-lockfile`で入れ直して実行した。
+
+| 対象 | 結果 |
+|---|---|
+| ルート | test 870件、lint、型検査、移行前検査scriptが成功 |
+| Worker | test 638件成功・1件skip、型検査、`wrangler deploy --dry-run`が成功 |
+| SPA | test 98件、本番buildが成功(レビュー後の修正でtestを1件足し、99件) |
+| `functions/` | test 8件、buildが成功 |
+
+ルートのtestは945件から870件へ75件減った。内訳は次のとおり。
+
+| 変化 | 件数 |
+|---|---|
+| Next.jsのroute・pageのtest(`tests/app/`)を削除。HTTPの検証は`cloudflare/test/`、Dashboardの表示は`cloudflare/web/test/`にある | -53 |
+| componentとbrowserのFirebaseログインのtestを`cloudflare/web/test/`へ移動 | -15 |
+| Cloud Run用のコンテナ・CI・起動scriptと、Next.jsのproxy・配線のtestを削除 | -10 |
+| 追加(CSPの中身、Next.jsの依存の禁止、curatorの既定の接続先) | +3 |
+
+### 12.2 手元のWorkerでの確認(2026-12-30)
+
+| 確認 | 結果 |
+|---|---|
+| `scripts/cloud-run-smoke.ts` | PASS |
+| 14のpathを幅1280pxと390pxで、直接開く場合と再読み込み(56通り) | すべて表示。console error・CSP違反・横のはみ出しは0件 |
+| 画面内のリンクで一覧→詳細→編集へ移り、保存する | 両方の幅で成功。ページ全体の再読み込みは起きない |
+
+- 画面の確認では、`.dev.vars`のFirebaseの値にダミーを入れた。空のままだと`GET /api/auth/config`が503になり、console errorが1件出る(`cloudflare/README.md`に記載の挙動)。
+- 開発コンテナのimageは`docker build`で作り、CLIの導入を確かめた。確認に使ったPCに`docker compose`がないため、`docker compose config`とVS Codeでのport転送、`postCreateCommand`は未確認である。
+- レビューで、`/api/auth/config`の取得に一度失敗すると、再試行でログインできてもHeaderが未ログインの表示のまま残る不具合が見つかり、直した。
+- PRの最初のCIで`functions`のjobだけが失敗した。`functions/`にVitestの設定がなく、ルートの依存がない環境で、ルートの`vitest.config.ts`を読もうとしたためである。12.1の検査はルートの依存も入れていたので見逃した。`functions/vitest.config.ts`を足して直した。
+- 実際のFirebaseでのログイン・ログアウトと、OAuthの途中のログインから同意画面への移動は、stagingで確かめた(12.3)。
+
+### 12.3 stagingでの確認(2026-12-30)
+
+11.5節で削除したstagingのWorker・D1・R2を作り直し、Firebase Authの承認済みドメインへ1件を足した。本番のデータは入れていない。
+
+| 確認 | 結果 |
+|---|---|
+| `scripts/cloud-run-smoke.ts` | PASS |
+| Googleログイン、再読み込み後の維持、ログアウト(ユーザーが実施) | 成功 |
+| Claude Codeの`Authenticate`で、ログアウト状態からログインし、同意画面を経て接続(ユーザーが実施) | 成功 |
+
+- smokeのPATは、画面でのログインではなく、空のD1へ合成ユーザーを直接入れて作った。使ったあとに失効させ、401になることを確かめた。
+- deployの直後は、反映が終わるまで`/api/views/projects`が404、`POST /api/mcp`が400を返した。少し待つと、どちらも期待どおりの401になった。
+- 未確認: Email/Passwordのログイン、設定の取得に失敗したあとの再試行の実機での確認(testでは確かめている)。

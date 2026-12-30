@@ -15,7 +15,7 @@ import type { Env } from '../env';
 import type { WorkerContext } from './auth';
 
 /**
- * `/api/projects`・`/api/projects/:id/members`・`/api/projects/:id/maintenance/*`。handlerはCloud Runと共有し、
+ * `/api/projects`・`/api/projects/:id/members`・`/api/projects/:id/maintenance/*`。handlerは`src/lib/http/`にあり、
  * ここはWorkerの`HttpDeps`を渡す配線だけを持つ。認証は`ltm_session` cookieだけ(MCPのBearerは受け付けない)で、
  * 状態を変えるrequestはhandlerへ届く前に`sameOriginGuard`を通る。
  */

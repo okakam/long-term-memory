@@ -170,7 +170,7 @@ test('curatorのlocal/Cloud Run設定は秘密を露出せず権限を絞る', (
   const localCurator = JSON.parse(read('scripts/curator/ltm-shared-curator.mcp.json')) as {
     mcpServers: { 'long-term-memory': { url: string } };
   };
-  expect(localCurator.mcpServers['long-term-memory'].url).toBe('http://localhost:3939/api/mcp');
+  expect(localCurator.mcpServers['long-term-memory'].url).toBe('http://localhost:8787/api/mcp');
   expect(existsSync(resolve(root, 'scripts/curator/install.sh'))).toBe(true);
 
   expect(existsSync(resolve(root, '.github/workflows/curator.yml'))).toBe(false);

@@ -1,6 +1,10 @@
 # Cloud Run本番デプロイ環境
 
-> 2026-12-30に本番をCloudflare Workersへ切り替えた。Cloud Runは外部公開と自動deploy(`CLOUD_RUN_DEPLOY_ENABLED=0`)を止めてあり、この文書はCloud Runへ戻すときだけ使う。本番Workerのdeployは`cloudflare/README.md`を参照する。
+> 2026-12-30に本番をCloudflare Workersへ移した。本番Workerのdeployは`cloudflare/README.md`を参照する。この文書のCloud Runの手順は記録で、もう使わない。
+>
+> - Cloud Runと関連リソースは2026-12-30に削除したので、戻せない(`docs/cloudflare-poc-results.md` 11.5節)。
+> - `.github/workflows/cloud-run.yml`、`Dockerfile`、Next.jsアプリはリポジトリから消した。当時のcodeは、`docs/cloudflare-poc-results.md` 12章に記録した削除直前のcommitにある。
+> - 以下の本文は当時のまま残す。`@okakam.net`だけを許可するFirebase Authentication(Identity Platform)とBlocking Functionsは、Workerでも使う現役の構成である。
 
 ## 目的
 

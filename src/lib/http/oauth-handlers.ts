@@ -13,7 +13,7 @@ import { MCP_OAUTH_SCOPE } from '@/lib/oauth/types';
 import type { HttpDeps } from './deps';
 
 // Workers-safe: OAuth authorization server(`/.well-known/*`、`/oauth/*`)のhandler。
-// Cloud Runのroute.tsとWorkerのHono routeが同じ関数を呼ぶ。status・header・bodyはCloud Runの旧route.tsと同じにする。
+// WorkerのHono routeが呼ぶ。
 // issuer・resourceは`MCP_PUBLIC_URL`(`getOAuthConfiguration()`)だけから作り、`Request.url`・`Host`・forwarded-hostは使わない。
 
 type OAuthConfiguration = ReturnType<typeof getOAuthConfiguration>;

@@ -1,5 +1,4 @@
-// Workers-safe: OAuth同意画面(`/oauth/authorize`)のHTML。Cloud RunとWorkerの`getAuthorize`が同じ文字列を返す。
-// React componentの`OAuthAuthorizationPage`(`src/components/OAuthAuthorizationPage.tsx`)と同じmarkupにする。
+// Workers-safe: OAuth同意画面(`/oauth/authorize`)のHTML。`getAuthorize`が返す。
 
 import { CLAUDE_CONNECTOR_CALLBACK, validateDcrRedirectUri } from './redirect';
 

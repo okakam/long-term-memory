@@ -350,7 +350,7 @@ async function main(): Promise<void> {
   const fromDate = process.env.FROM_DATE || undefined;
   const toDate = process.env.TO_DATE || undefined;
   const window = parseCurationWindow({ mode, dry_run: dryRunText === '1', from_date: fromDate, to_date: toDate }, new Date().toISOString());
-  const baseUrl = process.env.MCP_PUBLIC_URL || (runnerMode === 'local' ? 'http://localhost:3939' : required('MCP_PUBLIC_URL'));
+  const baseUrl = process.env.MCP_PUBLIC_URL || (runnerMode === 'local' ? 'http://localhost:8787' : required('MCP_PUBLIC_URL'));
   if (runnerMode === 'local' && !localMcpUrl(baseUrl)) throw new Error('dated curation runner configuration is incomplete');
   const client: McpClientOptions = {
     baseUrl,

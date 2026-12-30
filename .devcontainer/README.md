@@ -49,13 +49,17 @@ Codex、gcloud、Firebase CLIの設定はnamed volumeへ保存され、コンテ
 
 GCPリソース作成、IAM、GCS、Firestore、Secret Manager、Workload Identity Federationの手順は [Google Cloud CLI / Firebase 初期設定手順](../docs/google-cloud-cli-setup.md) を参照してください。
 
-Cloud Run本番deployのGitHub Environment設定は [Cloud Run本番デプロイ環境](../docs/cloud-run-production-deployment.md) を参照してください。
+本番はCloudflare Workersで動いています。deployの手順は [cloudflare/README.md](../cloudflare/README.md) を参照してください。
 
-ローカルのNode.jsアプリをGoogle APIへ接続する必要がある場合だけ、ユーザーADCを作成します。
+ローカルのscriptをGoogle APIへ接続する必要がある場合だけ、ユーザーADCを作成します。
 
        gcloud auth application-default login --no-launch-browser
 
-通常のローカル開発は AUTH_REQUIRED=0 とlocal storageを使うため、ユーザーADCは必須ではありません。
+通常のローカル開発は`wrangler dev`のローカルのD1・R2・DOを使うため、ユーザーADCは必須ではありません。
+
+## Workerのローカル開発
+
+コンテナの作成時に、ルートと`cloudflare/`の依存を入れます。起動は`pnpm --dir cloudflare dev`です。`wrangler dev`はコンテナ内の`localhost:8787`で待つので、VS Codeのport転送(label `Worker(wrangler dev)`)で開きます。composeの`ports`へ8787を足しても届きません。設定と認証済みの状態の作り方は [cloudflare/README.md](../cloudflare/README.md) を参照してください。
 
 ## Firebase CLI操作
 
@@ -83,7 +87,7 @@ Claude Codeの`/mcp`の`Authenticate`も同様に、実行ごとに異なる`loc
 
 ## バージョンと更新
 
-Node.jsは22、pnpmは11.1.3を使用します。Google Cloud CLIとFirebase CLIはイメージbuild時に公式配布元からインストールします。CLIを更新する場合はDockerfileを変更してDev Containers: Rebuild Containerを実行してください。
+Node.jsは24(`.nvmrc`)、pnpmは11.1.3を使用します。Google Cloud CLIとFirebase CLIはイメージbuild時に公式配布元からインストールします。CLIを更新する場合はDockerfileを変更してDev Containers: Rebuild Containerを実行してください。
 
 ## Codexのsandbox
 

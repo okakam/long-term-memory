@@ -1,6 +1,6 @@
 import { Outlet, ScrollRestoration, type RouteObject } from 'react-router';
 
-import { Header } from '@/components/Header';
+import { Header } from './components/Header';
 import type { MeResponse } from '@/lib/http/view-types';
 
 import { ApiError, apiGet } from './api';
@@ -32,7 +32,7 @@ import {
 import { SignPage } from './pages/SignPage';
 
 function AppShell() {
-  // Next.jsと同じく、画面を移ったら先頭から表示する。data modeではscriptを描画しないので、CSPに影響しない。
+  // 画面を移ったら先頭から表示する。data modeではscriptを描画しないので、CSPに影響しない。
   return <><Header /><Outlet /><ScrollRestoration /></>;
 }
 

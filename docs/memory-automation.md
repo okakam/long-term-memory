@@ -72,7 +72,7 @@ timerは毎日01:00 UTC(日本時間10:00)に実行し、`Persistent=true`によ
 
 ### macOS(launchd)
 
-macOSでは日次curationをユーザーのローカルMCPまたはCloud Runへ接続できます。repositoryの依存関係をinstallし、`.env.example`と同じローカルserver設定でMCP serverを起動してください。設定ファイルを用意します。
+macOSでは日次curationをローカルの`wrangler dev`または本番のWorkerへ接続できます。ローカルで試す場合は、`cloudflare/README.md`の手順で依存関係と`.dev.vars`を用意し、`pnpm --dir cloudflare dev`でWorkerを起動してください。設定ファイルを用意します。
 
 ```bash
 mkdir -p "$HOME/.config/ltm-curator"
@@ -80,7 +80,7 @@ cp scripts/curator/env.example "$HOME/.config/ltm-curator/env"
 chmod 600 "$HOME/.config/ltm-curator/env"
 ```
 
-`LTM_MODE=local`では接続先を`localhost`、`127.0.0.1`、`[::1]`に限定します。`LTM_MAINTENANCE_TOKEN`にはローカルserverの同名設定と同じ値を入れ、Claude CLIの絶対pathを`CLAUDE_BIN`へ、`pnpm`とClaude CLIを含むdirectoriesを`LTM_CURATOR_PATH`へ設定してください。local modeではPATを使わず、`LTM_MCP_TOKEN`は空欄のままで構いません。
+`LTM_MODE=local`では接続先を`localhost`、`127.0.0.1`、`[::1]`に限定します。接続先を省くと`wrangler dev`の`http://localhost:8787`を使います。`LTM_MAINTENANCE_TOKEN`と`LTM_AUTO_MAINTENANCE_TOKEN`には`cloudflare/.dev.vars`の同名設定と同じ値を入れ、Claude CLIの絶対pathを`CLAUDE_BIN`へ、`pnpm`とClaude CLIを含むdirectoriesを`LTM_CURATOR_PATH`へ設定してください。Workerはローカルでも認証を必須にするので、共有集約には`LTM_MCP_TOKEN`も要ります。`node cloudflare/scripts/dev-bootstrap.mjs`が出すPATを入れ、`.dev.vars`の`LTM_CURATOR_USER_ID`を、そのscriptが使うuserのUID(`local-smoke-user`)にしてください。
 
 初期状態の`DRY_RUN=1`は読み取り・proposal生成だけを行います。自動書き込みを有効にする場合は、設定ファイルで`DRY_RUN=0`に変更し、`CLAUDE_BIN`を指定して次を実行します。
 
@@ -89,18 +89,17 @@ CLAUDE_BIN="$(command -v claude)" scripts/curator/install.sh
 launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.user.ltm-shared-curator.plist"
 ```
 
-launchdはmacOSのローカル時刻10:00に実行します。変更後にrunnerを更新するときはinstall scriptを再実行し、既存LaunchAgentをbootoutしてからbootstrapし直してください。Cloud Runを使う`LTM_MODE=remote`ではHTTPSの`MCP_PUBLIC_URL`、curator UIDのPAT、`LTM_MAINTENANCE_TOKEN`が必要です。curatorのGitHub Actions workflowは置かず、日次write実行はローカルのsystemd timer・launchdだけで行います。試験実行は設定ファイルの`DRY_RUN=1`で行い、`systemctl --user start`の呼び出し元環境変数はserviceへ渡らない点に注意してください。`LTM_MAINTENANCE_TOKEN`をSecret Managerへ登録するときは末尾改行を含めないでください(`printf '%s'`を使う)。改行が入るとCloud Run側の照合が一致せず、curation modeが`403 curator access required`になります。
+launchdはmacOSのローカル時刻10:00に実行します。変更後にrunnerを更新するときはinstall scriptを再実行し、既存LaunchAgentをbootoutしてからbootstrapし直してください。本番のWorkerを使う`LTM_MODE=remote`ではHTTPSの`MCP_PUBLIC_URL`、curator UIDのPAT、`LTM_MAINTENANCE_TOKEN`が必要です。curatorのGitHub Actions workflowは置かず、日次write実行はローカルのsystemd timer・launchdだけで行います。試験実行は設定ファイルの`DRY_RUN=1`で行い、`systemctl --user start`の呼び出し元環境変数はserviceへ渡らない点に注意してください。`LTM_MAINTENANCE_TOKEN`をWorkerのsecretへ登録するときは末尾改行を含めないでください。改行が入るとWorker側の照合が一致せず、curation modeが`403 curator access required`になります。
 
 ## Secret設定
 
-自動棚卸し専用tokenはランダムな長いsecretを1つ生成し、同じ値をCloud Run Secret Manager、GitHub repository secret(Cloud Run smoke用)、ローカルcuratorの設定ファイルに登録します。値をrepository、`.env`、issue、workflow logへ貼らないでください。
+自動棚卸し専用tokenはランダムな長いsecretを1つ生成し、同じ値をWorkerのsecretとローカルcuratorの設定ファイルに登録します。値をrepository、`.env`、issue、workflow logへ貼らないでください。
 
-1. Secret Managerにtoken値を登録し、Cloud Run runtime service accountへ対象secretの`Secret Manager Secret Accessor`を付与します。
-2. GitHub repository secret `LTM_AUTO_MAINTENANCE_TOKEN`に同じ値を登録します。Cloud Run deploy後のsmokeだけが読みます。ローカルcuratorの設定ファイル(`~/.config/ltm-curator/env`)にも同じ値を設定します。
-3. GitHub production Environment variable `GCP_SECRET_LTM_AUTO_MAINTENANCE_TOKEN`にSecret Managerのsecret名を登録します。
-4. Production deploy後、Cloud Run revisionの`LTM_AUTO_MAINTENANCE_TOKEN`がSecret Manager version `latest`を参照していることを確認します。token値を画面やlogから読み返しません。
+1. `cloudflare/.deploy/production.secrets.json`(commitしない)の`LTM_AUTO_MAINTENANCE_TOKEN`に値を入れ、`cloudflare/README.md`の手順でdeployします。deployはユーザーの許可を得て行います。
+2. ローカルcuratorの設定ファイル(`~/.config/ltm-curator/env`)に同じ値を設定します。
+3. `DRY_RUN=1`で1回実行し、通常棚卸しの`failed`が0であることを確認します。token値を画面やlogから読み返しません。
 
-従来のshared curator PATと`LTM_MAINTENANCE_TOKEN`は別credentialのままにします。通常棚卸しへ共有maintenance tokenやcurator PATを渡しません。共有集約にはcurator PATとmaintenance tokenを渡します。PAT失効やtoken rotation時はGitHub secret、Secret Managerのversion、ローカルcuratorの設定ファイルを同じ更新作業で切り替えます。
+従来のshared curator PATと`LTM_MAINTENANCE_TOKEN`は別credentialのままにします。通常棚卸しへ共有maintenance tokenやcurator PATを渡しません。共有集約にはcurator PATとmaintenance tokenを渡します。PAT失効やtoken rotation時は、Workerのsecretとローカルcuratorの設定ファイルを同じ更新作業で切り替えます。
 
 ## 履歴と復元
 
@@ -151,8 +150,8 @@ scripts/curator/install.sh --check
 pnpm exec vitest run tests/curator/claude-runner.test.ts tests/curator/run-curation-wrapper.test.ts tests/curator/install-check.test.ts tests/curator/maintenance-runner.test.ts tests/curator/dated-curation.test.ts tests/deploy/memory-maintenance.test.ts tests/deploy/dated-curation.test.ts tests/curator/curator-skill.test.ts
 pnpm test
 pnpm lint
-pnpm exec tsc --noEmit
-NODE_ENV=production pnpm build
+pnpm typecheck
+pnpm --dir cloudflare build
 ```
 
-Cloud Run/Firebase/GCS/Firestoreの実環境smokeは、GitHub secrets、opt-in smoke project、Firebase identity、GCP IAMの設定後に行います。repository内のテスト成功を実環境受入完了として扱いません。
+実環境のsmokeは、deploy後に`cloudflare/README.md`の手順で行います。repository内のテスト成功を実環境受入完了として扱いません。

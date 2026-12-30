@@ -726,4 +726,27 @@ describe('/api/memories/:id', () => {
 
     expect((await router().get(projectId, name)).description).toBe('編集前');
   });
+
+  test('壊れたJSONと不正なproject_idは400、存在しない記憶のPUTは404', async () => {
+    const { owner, projectId, name } = await projectWithMemory();
+    const broken = await call(`/api/memories/${name}?project_id=${projectId}`, { method: 'PUT', session: owner, body: '{' });
+    expect(broken.status).toBe(400);
+    expect(await broken.text()).toBe('invalid JSON body');
+
+    const invalid = await call(`/api/memories/${name}?project_id=../bad`, { method: 'PUT', session: owner, json: { description: 'x' } });
+    expect(invalid.status).toBe(400);
+    expect(invalid.headers.get('content-type')).toMatch(/^text\/plain/);
+    expect(await invalid.text()).toContain('invalid project_id');
+
+    const missing = await call(`/api/memories/${unique('missing')}?project_id=${projectId}`, { method: 'PUT', session: owner, json: { description: 'x' } });
+    expect(missing.status).toBe(404);
+  });
+
+  test('予期しない失敗は詳細を返さない', async () => {
+    const { owner, projectId, name } = await projectWithMemory();
+    vi.spyOn(DoMemoryRouter.prototype, 'updateAsync').mockRejectedValueOnce(new Error('internal detail'));
+    const failed = await call(`/api/memories/${name}?project_id=${projectId}`, { method: 'PUT', session: owner, json: { description: 'x' } });
+    expect(failed.status).toBe(500);
+    expect(await failed.text()).toBe('request failed');
+  });
 });

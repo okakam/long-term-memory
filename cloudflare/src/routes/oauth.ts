@@ -30,7 +30,7 @@ export function withConnectingIp(request: Request): Request {
 }
 
 /**
- * OAuth authorization server(`/.well-known/*`、`/oauth/*`)。handlerはCloud Runと共有し、ここは配線だけを持つ。
+ * OAuth authorization server(`/.well-known/*`、`/oauth/*`)。handlerは`src/lib/http/`にあり、ここは配線だけを持つ。
  * identity providerはWorkerのweb session(`ltm_session` cookie、`workerHttpDeps`の`oauth()`)。
  * native client(Codex、Claude Code)が呼ぶregister・token・revokeはOriginを送らないのでguardしない。
  */

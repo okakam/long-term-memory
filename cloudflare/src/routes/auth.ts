@@ -16,7 +16,7 @@ import type { Env } from '../env';
 
 export type WorkerContext = Context<{ Bindings: Env }>;
 
-/** `/api/auth/*`。handlerはCloud Runと共有し、ここはWorkerの`HttpDeps`を渡す配線だけを持つ。 */
+/** `/api/auth/*`。handlerは`src/lib/http/`にあり、ここはWorkerの`HttpDeps`を渡す配線だけを持つ。 */
 export function authRoutes(deps: (c: WorkerContext) => HttpDeps): Hono<{ Bindings: Env }> {
   const routes = new Hono<{ Bindings: Env }>();
   routes.post('/api/auth/session', (c) => postSession(c.req.raw, deps(c)));

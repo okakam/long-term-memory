@@ -1,6 +1,6 @@
 import { useSearchParams } from 'react-router';
 
-import { FirebaseAuthForm, type FirebaseAuthFormProps } from '@/components/FirebaseAuthForm';
+import { FirebaseAuthForm, type FirebaseAuthFormProps } from '../components/FirebaseAuthForm';
 import { oauthAuthorizationContinuation } from '@/lib/oauth/continuation';
 
 export function SignPage({ mode }: Pick<FirebaseAuthFormProps, 'mode'>) {

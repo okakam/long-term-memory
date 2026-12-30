@@ -16,7 +16,7 @@ import type { Env } from '../env';
 import type { WorkerContext } from './auth';
 
 /**
- * SPAが画面を表示するための読み取りAPI(`/api/auth/me`、`/api/views/*`)。Cloud Runにはなく、Workerだけが持つ。
+ * SPAが画面を表示するための読み取りAPI(`/api/auth/me`、`/api/views/*`)。
  * 認証は`ltm_session` cookieだけ(MCPのBearerは受け付けない)。ここは配線だけを持つ。
  */
 export function viewRoutes(deps: (c: WorkerContext) => DashboardDeps): Hono<{ Bindings: Env }> {

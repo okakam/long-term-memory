@@ -9,7 +9,7 @@ const firebase = vi.hoisted(() => ({
   signOutFirebase: vi.fn(async () => undefined),
   subscribeFirebaseAuth: vi.fn(),
 }));
-vi.mock('@/lib/auth/firebase-client', () => firebase);
+vi.mock('../src/firebase-client', () => firebase);
 
 import { me, open, respond } from './helpers';
 
@@ -122,4 +122,26 @@ test('ログインから登録へ移ると、入力値を引き継がない', as
   await screen.findByRole('heading', { name: 'アカウント作成' });
   expect(router.state.location.pathname).toBe('/sign-up');
   expect((screen.getByLabelText('パスワード') as HTMLInputElement).value).toBe('');
+});
+
+test('ログインと登録を行き来するリンクは、OAuthのtransactionを保つ', async () => {
+  const query = `?oauth_transaction=ltm_oatx_${'b'.repeat(43)}`;
+  open(`/sign-in${query}`);
+  const signIn = within(await screen.findByRole('main'));
+  expect(signIn.getByRole('link', { name: '登録' }).getAttribute('href')).toBe(`/sign-up${query}`);
+  cleanup();
+  open(`/sign-up${query}`);
+  const signUp = within(await screen.findByRole('main'));
+  expect(signUp.getByRole('link', { name: 'ログイン' }).getAttribute('href')).toBe(`/sign-in${query}`);
+});
+
+test('Headerはアプリ名と主要なナビゲーションを表示する', async () => {
+  respond({ '/api/auth/me': me });
+  open('/no-such-page');
+  const header = within(await screen.findByRole('banner'));
+  const links = header.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')]);
+  expect(links.slice(0, 6)).toEqual([
+    ['Long term memory', '/'], ['ダッシュボード', '/dashboard'], ['プロジェクト', '/'],
+    ['プロジェクト管理', '/projects'], ['検索', '/search'], ['設定', '/settings/tokens'],
+  ]);
 });
