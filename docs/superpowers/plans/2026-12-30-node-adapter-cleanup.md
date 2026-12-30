@@ -364,7 +364,7 @@ Expected: すべてPASS。変更前との件数の差を、消したtest・移�
 `cloudflare/README.md`の手順で`wrangler dev`と`dev-bootstrap.mjs`を動かし、`scripts/cloud-run-smoke.ts`を実行する。
 Expected: smokeがPASS。`curl -s -o /dev/null -w '%{http_code}' http://localhost:8787/api/migration/projects/alpha/documents`は404
 
-- [ ] **Step 3: PRを作り、ユーザーの許可を得てdevelopへmergeする**
+- [x] **Step 3: PRを作り、ユーザーの許可を得てdevelopへmergeする**
 
 PRには、消した行数、testの対応、評価scriptと`.env.example`の削除を書く。
 
