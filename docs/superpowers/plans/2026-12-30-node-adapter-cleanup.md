@@ -1,6 +1,6 @@
 # Node版の整理(Cloudflare移行 Phase 6b)Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** 本番のWorkerが使わないNode版の実装(local storage mode、Node版のMCP配線、Firestore・GCS adapter)と、終わったデータ移行のcodeを消し、testを本番と同じ実装に当てる。
 
@@ -75,7 +75,7 @@
 **Interfaces:**
 - Produces: `assertDeploySecrets(secrets)`は、`LTM_MIGRATION_TOKEN`のkeyがあれば値によらず例外を投げる。`ProjectStore`から`importDocuments`・`exportDocuments`・`rebuildIndex`・`indexCounts`、`DoDocumentGateway`から`page`がなくなる。
 
-- [ ] **Step 1: 失敗するtestを書く**
+- [x] **Step 1: 失敗するtestを書く**
 
 `cloudflare/test/routing.test.ts`(`createApp`を`../src/index`から、`env`を`cloudflare:workers`からimportする):
 
@@ -101,21 +101,21 @@ test('終わったデータ移行のtokenがsecrets fileに残っていれば、
 });
 ```
 
-- [ ] **Step 2: 失敗を確かめる**
+- [x] **Step 2: 失敗を確かめる**
 
 Run: `pnpm --dir cloudflare build:web && pnpm --dir cloudflare exec vitest run test/routing.test.ts; pnpm vitest run tests/scripts/cloudflare-deploy-config.test.ts`
 Expected: 移行APIが404以外を返す行と、例外が投げられない行がFAIL。ほかはPASS
 
-- [ ] **Step 3: 消す**
+- [x] **Step 3: 消す**
 
 上のfileを消し、`migrationRoutes`の登録、`Env.LTM_MIGRATION_TOKEN`、`workers-safe.ts`の`src/lib/migration/format.ts`、4つの`ProjectStore`のmethodと`page`、それらだけが使う型・定数・import・testを消す。`assertDeploySecrets`のmessageは`LTM_MIGRATION_TOKENは使わなくなったので、secrets fileから消してください`とする。
 
-- [ ] **Step 4: 成功を確かめる**
+- [x] **Step 4: 成功を確かめる**
 
 Run: `pnpm --dir cloudflare test && pnpm --dir cloudflare typecheck && pnpm test && pnpm typecheck && pnpm lint; git grep -nE "LTM_MIGRATION_TOKEN|lib/migration|cloudflare/migration" -- src cloudflare/src cloudflare/scripts scripts tests cloudflare/test`
 Expected: すべてPASS。grepに残るのは、Step 1のtestと`deploy-config.mjs`だけ
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 `git add -A && git commit -m "refactor: 終わったデータ移行のAPIとscriptを削除する"`
 
@@ -134,14 +134,14 @@ Expected: すべてPASS。grepに残るのは、Step 1のtestと`deploy-config.m
   - `defineMemorySearchContract(name: string, env: CloudMemoryServiceContractEnv): void`
   - `defineMaintenanceServiceContract(name: string, env: CloudMemoryServiceContractEnv): void`
 
-- [ ] **Step 1: test supportを作り、importを付け替える**
+- [x] **Step 1: test supportを作り、importを付け替える**
 
 `src/lib`側の元の実装は、Task 4まで残す。`tests/lib/db/{migrate,schema}.test.ts`は`migrate-core`を直接試す形にする。
 
 Run: `pnpm test && pnpm typecheck`
 Expected: PASS(ルートの件数はTask 1の終わりと同じ)
 
-- [ ] **Step 2: 検索・link・KGの契約testを書く**
+- [x] **Step 2: 検索・link・KGの契約testを書く**
 
 元のtestのtest名と期待値をそのまま移し、`MemoryService`を`new CloudMemoryService(Promise.resolve(index), new FakeMarkdownStore(), metadata, new KeyedMutex(), 'projects')`に替える。移すtestは次のとおり。
 
@@ -154,25 +154,25 @@ Expected: PASS(ルートの件数はTask 1の終わりと同じ)
 
 `service.reconcile`(外部からのfile編集)は本番に対応する機能がないので移さない。`view-reads`は既存の`CloudMemoryService`契約が同じことを見ているので移さない。消す前に、1件ずつ対応するtest名をcommit messageの本文へ書く。
 
-- [ ] **Step 3: 棚卸しと共有集約の契約testを書く**
+- [x] **Step 3: 棚卸しと共有集約の契約testを書く**
 
 `MaintenanceServiceCore`へ`fetchSource`を注入し、棚卸しの22件を移す。Markdown fileから計算していたhashは`(await svc.getMaintenanceMemory(projectId, id))!.content_hash`で取る。共有集約の12件は`FirestoreCurationStore`で`curation-service.contract.ts`へ足し、`MemoryServiceLike`型は`MemoryServicePort`に替える。`tests/lib/curation/service.test.ts`の`LocalCurationStore`も`new FirestoreCurationStore(new FakeFirestore())`に替える。
 
-- [ ] **Step 4: ルートとworkerdの両方で実行する**
+- [x] **Step 4: ルートとworkerdの両方で実行する**
 
 workerd側は`cloudflare/test/cloud-memory-service.test.ts`と同じ`env`(DOを毎回作り、`DoSqlIndexStore`と`DoDocumentGateway`を渡す)を使う。
 
 Run: `pnpm vitest run tests/lib/memory tests/lib/maintenance tests/lib/curation; pnpm --dir cloudflare exec vitest run test/memory-search.test.ts test/maintenance-service.test.ts test/curation-service.test.ts`
 Expected: 両方PASS。同じ契約の件数が、ルートとworkerdで一致する
 
-- [ ] **Step 5: 移したtestが壊れた実装を検出することを確かめる**
+- [x] **Step 5: 移したtestが壊れた実装を検出することを確かめる**
 
 一時的に、`remote-assoc.ts`の`manualLink`を`0`に、`maintenance/service-core.ts`のhash照合を常に一致に変え、それぞれでStep 4がFAILすることを見てから戻す。
 
 Run: `git diff --stat -- src`
 Expected: 出力なし
 
-- [ ] **Step 6: 元のtestを消してcommitする**
+- [x] **Step 6: 元のtestを消してcommitする**
 
 Run: `pnpm test && pnpm typecheck && pnpm lint && pnpm --dir cloudflare test`
 Expected: PASS
@@ -193,28 +193,28 @@ Expected: PASS
   - `mcpRequest(message: object, headers?: Record<string, string>): Request`
   - `callTool(deps: McpDeps, name: string, args: object, headers?: Record<string, string>): Promise<{ status: number; body: any }>`
 
-- [ ] **Step 1: helperを作り、`tools.test.ts`の13件を先に移す**
+- [x] **Step 1: helperを作り、`tools.test.ts`の13件を先に移す**
 
 test名と期待値は変えず、Node版の`handleMcpRequest`の呼び出しを`callTool`へ替える。
 
 Run: `pnpm vitest run tests/lib/mcp/tools.test.ts`
 Expected: PASS 13件
 
-- [ ] **Step 2: 残りのtestを移す**
+- [x] **Step 2: 残りのtestを移す**
 
 なくすのは、local-session modeだけの検証(principalごとのsessionの再利用、通常registryの使い回し、既定sessionの利用者間の分離)に限る。401・JSON-RPCの権限エラー・`__shared__`の書き込み拒否・curator PATとmaintenance tokenの組み合わせの検証は、すべて残す。認証のtestは`access-core`・`pat-core`・OAuthの`service-core`を直接importする。`firestore-metadata.test.ts`は`AdminFirestoreGateway`の場合だけを外す。
 
 Run: `pnpm vitest run tests/lib/mcp tests/lib/telemetry tests/lib/auth tests/lib/oauth tests/storage`
 Expected: PASS
 
-- [ ] **Step 3: 認可の検証が働くことを確かめる**
+- [x] **Step 3: 認可の検証が働くことを確かめる**
 
 一時的に`src/lib/auth/access-core.ts`のmembership拒否を許可に変え、`tests/lib/mcp/auth-required.test.ts`がFAILすることを見て戻す。
 
 Run: `git diff --stat -- src`
 Expected: 出力なし
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 `git add -A && git commit -m "test: MCPと認証のtestをWorkerと同じ配線で実行する"`
 
@@ -231,7 +231,7 @@ Expected: 出力なし
 - Consumes: Task 2と3の移し終えたtest
 - Produces: `McpPostOptions`は`{ timeoutMs?: number }`だけになる。`CloudMemoryService`のconstructorの`gcsPrefix: string`は必須になり、`gcsStoragePrefix()`と`LTM_GCS_PREFIX`、`StorageMode`・`resolveStorageMode`はなくなる。
 
-- [ ] **Step 1: 失敗するtestを書く**
+- [x] **Step 1: 失敗するtestを書く**
 
 `tests/lib/reachability.test.ts`。importの解決は`tests/lib/workers-safe.test.ts`と同じ方法で、型だけのimportもたどる。
 
@@ -256,15 +256,15 @@ test('src/libとscriptsは、消したNode版の依存をimportしない', () =>
 Run: `pnpm vitest run tests/lib/reachability.test.ts`
 Expected: 両方FAIL。1つ目の一覧は、上の`src/lib/`のDelete一覧に含まれる(scriptsからだけ届くmoduleは、まだ出ない)
 
-- [ ] **Step 2: 型のimportを付け替え、消す**
+- [x] **Step 2: 型のimportを付け替え、消す**
 
 `firestore-metadata.ts`は`@/lib/auth/sql-store`、`telemetry/query.ts`は`./store-core`から型を取る。`session-core.ts`からは`acquireSession`とlocal-sessionの分岐を消す。`cloud-service.ts`の`gcsPrefix`を必須にし、省略していたtestには`'projects'`を渡す。`test.yml`のpreflightのstepと、`sharedRootTests`の`tests/lib/eval/metrics.test.ts`を消す。Step 1の一覧とDelete一覧が違うときは、一覧のほうを疑い、使っている場所を確かめてから決める。
 
-- [ ] **Step 3: object keyの検証が残っていることを確かめる**
+- [x] **Step 3: object keyの検証が残っていることを確かめる**
 
 `gcs-markdown.test.ts`にあった、絶対path・`..`・backslash・別projectのkeyの拒否が、`cloudflare/test/`のR2のtestか`object-key`のtestにあるかを確かめる。ないものは、消す前に`tests/storage/object-key.test.ts`へ移す。
 
-- [ ] **Step 4: 成功を確かめる**
+- [x] **Step 4: 成功を確かめる**
 
 Run: `pnpm test && pnpm typecheck && pnpm lint && pnpm --dir cloudflare build && pnpm --dir cloudflare test && pnpm --dir cloudflare typecheck`
 Expected: PASS
@@ -272,7 +272,7 @@ Expected: PASS
 Run: `for f in run-maintenance run-dated-curation report-run; do env -i PATH="$PATH" HOME="$HOME" MCP_PUBLIC_URL=http://127.0.0.1:9 pnpm exec tsx scripts/curator/$f.ts 2>&1 | grep -E "ERR_MODULE_NOT_FOUND|Cannot find"; done`
 Expected: 出力なし(設定不足や接続失敗で終わるのは正しい)
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 `git add -A && git commit -m "refactor: Workerが使わないNode版の実装を削除する"`
 
@@ -287,7 +287,7 @@ Expected: 出力なし(設定不足や接続失敗で終わるのは正しい)
 - Consumes: Task 4(`src/lib`と`scripts`が3つのpackageをimportしない)
 - Produces: ルートのdependenciesは`@modelcontextprotocol/sdk`・`gray-matter`・`ulid`・`zod`だけ、`better-sqlite3`はdevDependenciesになる。
 
-- [ ] **Step 1: 失敗するtestを書く**
+- [x] **Step 1: 失敗するtestを書く**
 
 `tests/deps.test.ts`の`toMatchObject`を次に替える:
 
@@ -310,19 +310,19 @@ test('firebase.jsonはBlocking Functionsだけをdeployする', () => {
 Run: `pnpm vitest run tests/deps.test.ts tests/deploy/task8.test.ts`
 Expected: 新しい検査だけがFAIL
 
-- [ ] **Step 2: 消して再lockする**
+- [x] **Step 2: 消して再lockする**
 
 `pnpm-workspace.yaml`から、overridesの`@grpc/grpc-js`・`fast-xml-parser`・`re2js`・`websocket-driver`・`semver@>=6.0.0 <6.3.2`と、allowBuildsの`@firebase/util`・`protobufjs`を消し、`@grpc/grpc-js`だけに触れたcommentを直す。Dev Containerからは`LTM_HOME`とFirestoreの手順を消す。
 
 Run: `pnpm install && git diff pnpm-lock.yaml | grep -E "^\+  '?[@a-z].*@[0-9]"; pnpm install --frozen-lockfile && pnpm audit; docker compose -f .devcontainer/compose.yaml config --quiet`
 Expected: 新しい版の行が出ない。frozen installは成功。auditはmoderate 2件以下で、high・criticalは0件。composeは出力なし
 
-- [ ] **Step 3: 消えた設定名が残っていないことを確かめる**
+- [x] **Step 3: 消えた設定名が残っていないことを確かめる**
 
 Run: `git grep -nE "LTM_STORAGE_DRIVER|LTM_HOME|LTM_GCS_|firestore\.(rules|indexes)" -- ':!docs' ':!tests/deploy/task8.test.ts'; pnpm test && pnpm typecheck && pnpm lint`
 Expected: grepの出力なし。ほかはPASS
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 `git add -A && git commit -m "build: Node版だけが使っていた依存と設定を削除する"`
 
@@ -332,7 +332,7 @@ Expected: grepの出力なし。ほかはPASS
 - Modify: `AGENTS.md`、`README.md`、`cloudflare/README.md`、`docs/{reproduction-spec,memory-automation,post-mcp-setup,google-cloud-cli-setup}.md`、`scripts/curator/env.example`、`src/lib/`のうち「Cloud Runの既定」などの古いcommentがあるfile、`docs/superpowers/plans/2026-11-28-cloudflare-migration.md`
 - Modify(生成): `src/lib/mcp/setup-manifest.generated.ts`
 
-- [ ] **Step 1: 文書を直す**
+- [x] **Step 1: 文書を直す**
 
 - `AGENTS.md`: Node版を残しているという記述、`.env.example`、データ移行のscriptとsecret、`*-admin.ts`・`*-default.ts`の説明を直し、`tests/support/`と到達性のtestを足す。
 - `cloudflare/README.md`: 「本番データの移行」を、2026-12-30に終わったこと、結果は`docs/cloudflare-poc-results.md` 11章、scriptは削除直前のcommitにあることの3点へ縮める。
@@ -340,12 +340,12 @@ Expected: grepの出力なし。ほかはPASS
 - `docs/google-cloud-cli-setup.md`: Firestoreの節は記録として残し、設定fileを消したことを1行足す。
 - `src/lib/`のcommentは文だけを直し、codeを変えない。
 
-- [ ] **Step 2: 生成物と文書のtestを確かめる**
+- [x] **Step 2: 生成物と文書のtestを確かめる**
 
 Run: `node scripts/sync-embedded-docs.mjs && node scripts/sync-embedded-docs.mjs --check && pnpm vitest run tests/docs tests/deploy tests/lib/mcp && git grep -nE "Cloud Runの既定|local-session|Secret Manager" -- src docs/memory-automation.md docs/post-mcp-setup.md AGENTS.md`
 Expected: test PASS。grepに残るのは、過去の記録だと分かる行だけ
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 `git add -A && git commit -m "docs: Node版の削除に合わせて文書を更新する"`
 
@@ -354,12 +354,12 @@ Expected: test PASS。grepに残るのは、過去の記録だと分かる行だ
 **Files:**
 - Modify: `docs/cloudflare-poc-results.md`(13章を足す)、このplan、ロードマップの6bの行
 
-- [ ] **Step 1: すべての検査を実行する**
+- [x] **Step 1: すべての検査を実行する**
 
 Run: `pnpm test && pnpm typecheck && pnpm lint && pnpm --dir cloudflare build && pnpm --dir cloudflare test && pnpm --dir cloudflare typecheck && pnpm --dir functions install --frozen-lockfile --ignore-scripts && pnpm --dir functions test && pnpm --dir functions build && git diff --check origin/develop`
 Expected: すべてPASS。変更前との件数の差を、消したtest・移したtestで説明できる
 
-- [ ] **Step 2: ローカルのsmokeを実行する**
+- [x] **Step 2: ローカルのsmokeを実行する**
 
 `cloudflare/README.md`の手順で`wrangler dev`と`dev-bootstrap.mjs`を動かし、`scripts/cloud-run-smoke.ts`を実行する。
 Expected: smokeがPASS。`curl -s -o /dev/null -w '%{http_code}' http://localhost:8787/api/migration/projects/alpha/documents`は404

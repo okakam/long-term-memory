@@ -88,3 +88,16 @@ test('tools/list のsetup schemaはclientだけを必須にする', async () => 
   expect(tool.inputSchema.properties.client.enum).toEqual(['claude-code', 'codex']);
   expect(tool.inputSchema.additionalProperties).toBe(false);
 });
+
+test.each(['claude-code', 'codex'])('%sへの指示は、guideに実在するPAT節を名指しし、廃止した実行環境に触れない', async (client) => {
+  const payload = await setup({ client });
+  const { guide_markdown, setup_instructions } = JSON.parse(payload.result.content[0].text) as {
+    guide_markdown: string; setup_instructions: string[];
+  };
+  const instructions = setup_instructions.join('\n');
+  const section = /「([^」]+)」の節は通常client設定へ適用しない/.exec(instructions)?.[1];
+  expect(section).toBeDefined();
+  expect(guide_markdown).toContain(`\n## ${section}\n`);
+  expect(instructions).not.toContain('Cloud Run');
+  expect(guide_markdown).not.toMatch(/Cloud Run|GitHub Actions/);
+});
