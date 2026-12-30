@@ -3,7 +3,7 @@ import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterEach, expect, test, vi } from 'vitest';
 
-import { DashboardView } from '@/components/views/DashboardView';
+import { DashboardView } from '../src/components/views/DashboardView';
 import type { DashboardViewResponse } from '@/lib/http/view-types';
 import { curatorCopyEvent, curatorRunEvent } from '@/lib/telemetry/curator-runs';
 import { loadDashboard, parseDays } from '@/lib/telemetry/dashboard';

@@ -1,17 +1,17 @@
 import { useLoaderData, useRouteLoaderData, type LoaderFunctionArgs } from 'react-router';
 
-import { OAuthGrantSettings, type OAuthGrantSummary } from '@/components/OAuthGrantSettings';
-import { PatTokenSettings, type PatSummary } from '@/components/PatTokenSettings';
-import { DashboardView } from '@/components/views/DashboardView';
-import { MemoryEditView } from '@/components/views/MemoryEditView';
-import { ProjectManagementView } from '@/components/views/ProjectManagementView';
+import { OAuthGrantSettings, type OAuthGrantSummary } from '../components/OAuthGrantSettings';
+import { PatTokenSettings, type PatSummary } from '../components/PatTokenSettings';
+import { DashboardView } from '../components/views/DashboardView';
+import { MemoryEditView } from '../components/views/MemoryEditView';
+import { ProjectManagementView } from '../components/views/ProjectManagementView';
 import type { AccessibleProject, DashboardViewResponse, MemoryViewResponse, MeResponse } from '@/lib/http/view-types';
 import { isValidSlug, SHARED_PROJECT_ID } from '@/lib/slug';
 
 import { ApiError, apiGet } from '../api';
 import { InvalidSlug, projectPath, projectSlug } from './read-pages';
 
-// 操作する画面(編集・project管理・設定・Dashboard)のloaderと表示。書き込みは共有componentが行う。
+// 操作する画面(編集・project管理・設定・Dashboard)のloaderと表示。書き込みはcomponentが行う。
 // componentは初期値をstateへ写すので、対象が変わったら`key`で作り直す。
 
 export async function memoryEditLoader({ params, request }: LoaderFunctionArgs) {
@@ -64,7 +64,7 @@ export async function tokenSettingsLoader({ request }: LoaderFunctionArgs) {
     apiGet<OAuthGrantSummary[]>('/api/auth/oauth-grants', request.signal),
   ]);
   return {
-    // Next.jsのpageと同じ項目だけを画面へ渡す。
+    // 画面が使う項目だけを渡す。
     tokens: tokens.map(({ id, token_prefix, label, created_at, expires_at, revoked_at }) => (
       { id, token_prefix, label, created_at, expires_at, revoked_at }
     )),

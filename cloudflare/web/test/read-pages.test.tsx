@@ -5,7 +5,7 @@ import type { KgGraphData } from '@/lib/graph/builder';
 import type { MemoriesViewResponse, MemoryViewResponse, ProjectsViewResponse, ProjectViewResponse, SearchViewResponse } from '@/lib/http/view-types';
 import type { Memory, MemorySummary } from '@/lib/memory/types';
 
-vi.mock('@/lib/auth/firebase-client', () => ({
+vi.mock('../src/firebase-client', () => ({
   establishSession: vi.fn(async () => undefined),
   signInWithGoogle: vi.fn(),
   signInWithPassword: vi.fn(),
@@ -292,7 +292,7 @@ test('別の記憶へのリンクを押すと、新しい記憶の内容に替�
   expect(router.state.location.pathname).toBe('/p/alpha/memories/second');
 });
 
-test('画面を移ると、Next.jsと同じく先頭から表示する', async () => {
+test('画面を移ると、先頭から表示する', async () => {
   respond({
     '/api/auth/me': me,
     '/api/views/projects/alpha': { project_id: 'alpha', counts },

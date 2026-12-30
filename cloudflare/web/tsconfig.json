@@ -6,9 +6,7 @@
     "types": ["node", "vite/client"],
     "baseUrl": ".",
     "paths": {
-      "@/*": ["../../src/*"],
-      "next/link": ["./src/shims/next-link.tsx"],
-      "next/navigation": ["./src/shims/next-navigation.ts"]
+      "@/*": ["../../src/*"]
     }
   },
   "include": ["src", "test", "vite.config.ts"]

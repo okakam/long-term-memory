@@ -1,11 +1,11 @@
 import { useLoaderData, type LoaderFunctionArgs } from 'react-router';
 
-import { GraphView } from '@/components/views/GraphView';
-import { MemoriesView } from '@/components/views/MemoriesView';
-import { MemoryDetailView } from '@/components/views/MemoryDetailView';
-import { ProjectsView } from '@/components/views/ProjectsView';
-import { ProjectView } from '@/components/views/ProjectView';
-import { SearchView } from '@/components/views/SearchView';
+import { GraphView } from '../components/views/GraphView';
+import { MemoriesView } from '../components/views/MemoriesView';
+import { MemoryDetailView } from '../components/views/MemoryDetailView';
+import { ProjectsView } from '../components/views/ProjectsView';
+import { ProjectView } from '../components/views/ProjectView';
+import { SearchView } from '../components/views/SearchView';
 import type { KgGraphData } from '@/lib/graph/builder';
 import type { MemoriesViewResponse, MemoryViewResponse, ProjectsViewResponse, ProjectViewResponse, SearchViewResponse } from '@/lib/http/view-types';
 import { MEMORY_TYPES } from '@/lib/memory/types';
@@ -13,10 +13,9 @@ import { isReservedProjectId, isValidSlug } from '@/lib/slug';
 
 import { apiGet } from '../api';
 
-// 読むだけの画面のloaderと表示。画面のJSXはNext.jsと共有する`src/components/views`にある。
+// 読むだけの画面のloaderと表示。画面のJSXは`components/views`にある。
 // slugかnameが不正なら、loaderは読み取りAPIを呼ばずに`null`を返す。
 
-/** Next.jsのpageと同じ表示。 */
 export function InvalidSlug() {
   return <main><p>Invalid project slug.</p></main>;
 }

@@ -9,7 +9,7 @@ const firebase = vi.hoisted(() => ({
   signOutFirebase: vi.fn(async () => undefined),
   subscribeFirebaseAuth: vi.fn(),
 }));
-vi.mock('@/lib/auth/firebase-client', () => firebase);
+vi.mock('../src/firebase-client', () => firebase);
 
 import { me, open, respond } from './helpers';
 

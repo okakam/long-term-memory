@@ -6,7 +6,7 @@ import { DEFAULT_MAINTENANCE_SETTINGS } from '@/lib/maintenance/policy';
 import type { Memory, MemorySummary } from '@/lib/memory/types';
 import { loadDashboard } from '@/lib/telemetry/dashboard';
 
-vi.mock('@/lib/auth/firebase-client', () => ({
+vi.mock('../src/firebase-client', () => ({
   establishSession: vi.fn(async () => undefined),
   signInWithGoogle: vi.fn(),
   signInWithPassword: vi.fn(),
