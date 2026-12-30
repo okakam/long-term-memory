@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { redirectUriMatches, validateDcrRedirectUri } from '@/lib/oauth/redirect';
+import { CLAUDE_CONNECTOR_CALLBACK, redirectUriMatches, validateDcrRedirectUri } from '@/lib/oauth/redirect';
 
 describe('OAuth redirect URI', () => {
   test('loopback callbackはportだけを可変にする', () => {
@@ -54,6 +54,35 @@ describe('OAuth redirect URI', () => {
     ]) {
       expect(() => validateDcrRedirectUri(value), value).toThrow(/redirect/i);
     }
+  });
+
+  test('Claudeコネクタの公式callbackだけを完全一致で受け入れる', () => {
+    expect(CLAUDE_CONNECTOR_CALLBACK).toBe('https://claude.ai/api/mcp/auth_callback');
+    expect(validateDcrRedirectUri(CLAUDE_CONNECTOR_CALLBACK).href).toBe(CLAUDE_CONNECTOR_CALLBACK);
+    expect(redirectUriMatches(CLAUDE_CONNECTOR_CALLBACK, CLAUDE_CONNECTOR_CALLBACK)).toBe(true);
+
+    for (const value of [
+      'http://claude.ai/api/mcp/auth_callback',
+      'https://claude.ai:443/api/mcp/auth_callback',
+      'https://claude.ai:8443/api/mcp/auth_callback',
+      'https://CLAUDE.ai/api/mcp/auth_callback',
+      'https://claude.ai/api/mcp/auth_callback/',
+      'https://claude.ai/api/mcp/auth_callback?next=1',
+      'https://claude.ai/api/mcp/auth_callback#frag',
+      'https://claude.ai/api/mcp/../mcp/auth_callback',
+      'https://claude.ai/other',
+      'https://claude.ai/',
+      'https://user@claude.ai/api/mcp/auth_callback',
+      'https://evil.claude.ai/api/mcp/auth_callback',
+      'https://claude.ai.example/api/mcp/auth_callback',
+      'https://claude.com/api/mcp/auth_callback',
+      ' https://claude.ai/api/mcp/auth_callback',
+    ]) {
+      expect(() => validateDcrRedirectUri(value), value).toThrow(/redirect/i);
+      expect(redirectUriMatches(CLAUDE_CONNECTOR_CALLBACK, value), value).toBe(false);
+    }
+    expect(redirectUriMatches(CLAUDE_CONNECTOR_CALLBACK, 'http://localhost/api/mcp/auth_callback')).toBe(false);
+    expect(redirectUriMatches('http://localhost/api/mcp/auth_callback', CLAUDE_CONNECTOR_CALLBACK)).toBe(false);
   });
 
   test('redirect URIの比較はpathとqueryを完全一致させる', () => {

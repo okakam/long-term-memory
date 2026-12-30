@@ -18,6 +18,7 @@ const CODEX_REGISTERED = 'http://127.0.0.1:49210/callback/codex';
 const CODEX_CALLBACK = 'http://127.0.0.1:53124/callback/codex';
 const CLAUDE_REGISTERED = 'http://localhost:53125/callback';
 const CLAUDE_CALLBACK = 'http://localhost:61000/callback';
+const CONNECTOR_CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
 const VERIFIER = 'verifier-that-is-long-enough-for-pkce-0123456789';
 const CHALLENGE = createHash('sha256').update(VERIFIER, 'utf8').digest('base64url');
 const CLIENT_IP = '203.0.113.10';
@@ -196,10 +197,13 @@ function revokeRequest(token: string): Promise<Response> {
 interface TokenSet { access_token: string; refresh_token: string; token_type: string; expires_in: number; scope: string }
 
 async function approvedCode(clientId: string, redirectUri = CODEX_CALLBACK): Promise<string> {
-  const flow = await consent(clientId, await signedIn(), redirectUri);
-  const approved = await decide(flow);
+  const session = await signedIn();
+  const flow = await consent(clientId, session, redirectUri);
+  const approved = await decide(flow, { session });
   expect(approved.status).toBe(302);
-  return new URL(approved.headers.get('location')!).searchParams.get('code')!;
+  const code = new URL(approved.headers.get('location')!).searchParams.get('code');
+  expect(code).toMatch(/^ltm_oac_/);
+  return code!;
 }
 
 async function exchange(clientId: string, code: string, redirectUri = CODEX_CALLBACK): Promise<Response> {
@@ -334,11 +338,10 @@ describe('POST /oauth/register (DCR)', () => {
   test.each([
     ['scopeがmcp:access以外', { scope: 'mcp:write' }],
     ['scopeに他のscopeを含む', { scope: 'mcp:access offline_access' }],
-    ['application_typeがnative以外', { application_type: 'web' }],
+    ['loopback callbackでapplication_typeがweb', { application_type: 'web' }],
     ['grant_typesがclient_credentials', { grant_types: ['client_credentials'] }],
     ['response_typesがtoken', { response_types: ['token'] }],
     ['client secret認証', { token_endpoint_auth_method: 'client_secret_post' }],
-    ['未知のfield', { jwks_uri: 'https://example.com/jwks' }],
   ])('%sは400 invalid_client_metadata', async (_label, metadata) => {
     const response = await register({ redirect_uris: [CODEX_REGISTERED], ...metadata });
     expect(response.status).toBe(400);
@@ -360,11 +363,26 @@ describe('POST /oauth/register (DCR)', () => {
     ['localhostに似たhost', 'http://localhost.example/callback'],
     ['userinfo', 'http://user@127.0.0.1:53124/callback'],
     ['大文字のhost', 'http://LOCALHOST:53124/callback'],
+    ['claude.aiの別path', 'https://claude.ai/other'],
+    ['claude.aiのquery付き', 'https://claude.ai/api/mcp/auth_callback?next=1'],
+    ['claude.aiに似たhost', 'https://claude.ai.example/api/mcp/auth_callback'],
+    ['任意のHTTPS', 'https://client.example/callback'],
   ])('callbackが%sなら400 invalid_client_metadata', async (_label, redirectUri) => {
     const response = await register({ redirect_uris: [redirectUri] });
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: 'invalid_client_metadata' });
     expect(await rows('SELECT client_id FROM oauth_clients')).toEqual([]);
+  });
+
+  test('未知のfieldを無視して登録し、応答へ含めない', async () => {
+    const response = await register({
+      client_name: 'Bridge', redirect_uris: [CLAUDE_REGISTERED],
+      client_uri: 'https://client.example', software_id: 'id', software_version: '1', jwks_uri: 'https://example.com/jwks',
+    });
+    expect(response.status).toBe(201);
+    expect(Object.keys(await response.json() as object).sort()).toEqual([
+      'client_id', 'client_name', 'grant_types', 'redirect_uris', 'response_types', 'scope', 'token_endpoint_auth_method',
+    ]);
   });
 
   test('JSON以外のcontent typeは400 invalid_request', async () => {
@@ -585,6 +603,43 @@ describe('POST /oauth/authorize (同意)', () => {
     expect(callback.origin).toBe('http://localhost:61000');
     expect(callback.pathname).toBe('/callback');
     expect((await exchange(clientId, callback.searchParams.get('code')!, CLAUDE_CALLBACK)).status).toBe(200);
+  });
+
+  test('Claudeコネクタは登録から同意・token交換・refreshまで通り、/api/mcpを呼べる', async () => {
+    const registered = await register({
+      client_name: 'Claude', redirect_uris: [CONNECTOR_CALLBACK],
+      grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'],
+      token_endpoint_auth_method: 'none', scope: 'mcp:access', application_type: 'web', client_uri: 'https://claude.ai',
+    });
+    expect(registered.status).toBe(201);
+    const client = await registered.json() as { client_id: string; application_type: string };
+    expect(client.application_type).toBe('web');
+
+    const session = await signedIn();
+    const flow = await consent(client.client_id, session, CONNECTOR_CALLBACK);
+    expect(formAction(flow.response)).toBe("form-action 'self' https://claude.ai");
+    const approved = await decide(flow, { session });
+    expect(approved.status).toBe(302);
+    const location = new URL(approved.headers.get('location')!);
+    expect(location.origin + location.pathname).toBe(CONNECTOR_CALLBACK);
+    expect(location.searchParams.get('state')).toBe('state-1');
+
+    const response = await exchange(client.client_id, location.searchParams.get('code')!, CONNECTOR_CALLBACK);
+    expect(response.status).toBe(200);
+    const tokens = await response.json() as TokenSet;
+    expect(await mcpStatus(tokens.access_token)).toBe(200);
+    expect((await refresh(client.client_id, tokens.refresh_token)).status).toBe(200);
+  });
+
+  test('loopbackで登録したclientはClaudeコネクタのcallbackを使えず、逆も使えない', async () => {
+    const session = await signedIn();
+    const loopback = await registerClient(CLAUDE_REGISTERED);
+    const connector = await registerClient(CONNECTOR_CALLBACK, 'Claude');
+    for (const path of [authorizePath(loopback, CONNECTOR_CALLBACK), authorizePath(connector, CLAUDE_CALLBACK)]) {
+      const response = await call(path, { session });
+      expect(response.status).toBe(400);
+      expect(response.headers.get('location')).toBeNull();
+    }
   });
 
   test('PKCE verifier・redirect_uri・client_idが違うcodeは交換できない', async () => {

@@ -7,7 +7,7 @@
 - MCPサーバー名は `long-term-memory`、エンドポイントは `https://<Cloud RunのベースURL>/api/mcp` です。URLに`project_id` queryは付けません。
 - 1つのMCP接続を登録し、`list_projects`で利用可能projectを確認します。`list_projects`と`setup_client_environment`だけがproject指定を省略し、他の15 toolsは各callのtop-level `project_id`で対象を指定し、membershipとtool別権限はcallごとに再検証されます。
 - projectの作成とowner/member管理はプロジェクト管理画面(`/projects`)で行います。`__shared__`はread-onlyで、curatorのwriteには許可済みPATとmaintenance tokenが必要です。
-- Claude CodeとCodexの通常利用はDCR/PKCE OAuthで行い、PAT本文を入力・環境変数へ保存しません。ブラウザのFirebaseログインと同意画面を完了すると、各クライアントがaccess/refresh tokenを管理します。OAuth callbackはCodexの`http://127.0.0.1[:port]/<path>`とClaude Codeの`http://localhost[:port]/<path>`だけを受け付けます。
+- Claude CodeとCodexの通常利用はDCR/PKCE OAuthで行い、PAT本文を入力・環境変数へ保存しません。ブラウザのFirebaseログインと同意画面を完了すると、各クライアントがaccess/refresh tokenを管理します。OAuth callbackはCodexの`http://127.0.0.1[:port]/<path>`とClaude Codeの`http://localhost[:port]/<path>`、Claudeアプリのカスタムコネクタの`https://claude.ai/api/mcp/auth_callback`だけを受け付けます。
 - PATは`/settings/tokens`で発行します。本文は発行直後に一度だけ表示され、Claude Code curator・CI・Cloud Run smokeの機械接続だけで使います。チャット、repository、ログへ貼り付けません。
 - OAuth接続はClaude Code・Codexとも`/settings/tokens`の`OAuth 接続（Claude Code / Codex）`から失効できます。失効後はOAuth grantのaccess tokenとrefresh tokenが使えなくなります。
 - `docs/mcp-config.cloud-run.json`はcurator接続の設定例です。GitHub Actionsはこのファイルを読み込まず、環境変数を`run-dated-curation.ts`へ渡します。Codexの`~/.codex/config.toml`へそのまま追加するファイルではありません。
@@ -79,6 +79,18 @@ claude mcp add --transport http --scope user long-term-memory \
 Claude Codeを起動して`/mcp`を開き、`long-term-memory`を選んで`Authenticate`を実行します。開いたブラウザで許可済み`@okakam.net`アカウントを使ってFirebaseへログインし、同意画面でMCP接続を許可します。access/refresh tokenはClaude Codeが管理するため、`~/.claude.json`や環境変数へtokenを書き込みません。
 
 以前PATの`Authorization` header付きで登録していた場合は、`claude mcp remove --scope user long-term-memory`で削除してから上の手順で再登録し、不要になったPATを`/settings/tokens`で失効します。再認証が必要な場合は`/mcp`の`Re-authenticate`、認証情報の削除は`Clear authentication`を使います。
+
+## Claudeアプリ（Web・デスクトップ）のコネクタ設定
+
+claude.aiとClaudeデスクトップアプリの通常のチャットからは、カスタムコネクタで接続します。Claude Codeの設定とは別の接続で、`setup_client_environment`による設定も不要です。
+
+1. Claudeの設定でコネクタの画面を開き、カスタムコネクタを追加する。
+2. サーバーURLに`https://<公開URL>/api/mcp`を入力する。
+3. サインイン方法は`OAuth`、OAuthクライアントは`自動登録（DCR）`を選んで追加する。
+4. 開いたブラウザで許可済み`@okakam.net`アカウントを使ってログインし、同意画面で接続を許可する。
+5. チャットでコネクタを有効にし、`list_projects`を呼んで確認する。
+
+この接続ではaccess/refresh tokenをAnthropic側が保持し、読み書きする記憶の内容もAnthropicのサーバーを経由します。接続は`/settings/tokens`のOAuth接続の一覧から失効できます。自分で接続を始めていないのに同意画面が表示された場合は、許可しないでください。
 
 ## MCP接続後にクライアント設定を適用する
 
