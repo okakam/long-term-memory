@@ -456,7 +456,7 @@ Claude Codeは`claude mcp remove`・`claude mcp add`のあと`/mcp`で認証す�
 
 **中止の条件**: Step 7より前に、照合の差、smokeの失敗、ログインの失敗のどれかが解決できなければ、Cloud Runへ戻す。
 
-**Cloud Runへ戻す手順**(ユーザーの許可を得る): ingressを`all`に戻す → `/api/health`とPATでの`list_projects`を確かめる → curatorのenvを控えに戻してtimerを再開する → `CLOUD_RUN_DEPLOY_ENABLED`を消す → クライアントを元のURLで登録し直す。新環境へ書いた記憶は自動では戻さない。要るものは、R2のMarkdownを見て手作業で登録し直す(設計書6.2)。次に切り替えるときは、先に`cloudflare/README.md`の「切替を中止したあと、もう一度移行する」を行う。
+**Cloud Runへ戻す手順**(2026-12-30にCloud Runを削除したため、もう使えない。記録として残す): ingressを`all`に戻す → `/api/health`とPATでの`list_projects`を確かめる → curatorのenvを控えに戻してtimerを再開する → `CLOUD_RUN_DEPLOY_ENABLED`を消す → クライアントを元のURLで登録し直す。新環境へ書いた記憶は自動では戻さない。要るものは、R2のMarkdownを見て手作業で登録し直す(設計書6.2)。次に切り替えるときは、先に`cloudflare/README.md`の「切替を中止したあと、もう一度移行する」を行う。
 
 ---
 
