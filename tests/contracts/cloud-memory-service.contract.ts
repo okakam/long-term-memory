@@ -353,6 +353,25 @@ export function defineCloudMemoryServiceContract(name: string, env: CloudMemoryS
     expect(markdown.objects.size).toBe(0);
     }));
 
+    test('entitiesにない主語・目的語のtripleを持つsaveは拒否し、本文・metadata・cacheを残さない', () => env.run(async (deps) => {
+    const index = await deps.newIndex();
+    const markdown = new FakeMarkdownStore();
+    const metadata = new FirestoreMetadataStore(deps.newGateway());
+    await metadata.createProject('demo', 'owner');
+    const service = new CloudMemoryService(Promise.resolve(index), markdown, metadata, new KeyedMutex(), 'projects');
+
+    for (const triple of [['Declared', 'relates', 'Missing'], ['Missing', 'relates', 'Declared']] as [string, string, string][]) {
+      await expect(service.save('demo', {
+        name: 'invalid-kg', description: 'description', type: 'project', body: 'body',
+        entities: [{ name: 'Declared', aliases: [] }], triples: [triple],
+      })).rejects.toThrow('triple references unknown entity');
+    }
+
+    expect(markdown.objects.size).toBe(0);
+    await expect(metadata.listMemoryIndexes('demo')).resolves.toHaveLength(0);
+    await expect(service.listSummaries('demo')).resolves.toEqual([]);
+    }));
+
     test('reindexはSQLite登録に失敗したmemoryのFirestore metadataを作成しない', () => env.run(async (deps) => {
     const index = await deps.newIndex();
     const markdown = new FakeMarkdownStore();

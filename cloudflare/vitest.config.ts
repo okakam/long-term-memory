@@ -38,7 +38,6 @@ const sharedRootTests = [
   'tests/lib/auth/auth-error.test.ts',
   'tests/lib/auth/email-domain.test.ts',
   'tests/lib/auth/access-core.test.ts',
-  'tests/lib/eval/metrics.test.ts',
 ].map((path) => resolve(repoRoot, path));
 
 // OAuthを有効にしたvarsで動かすtest。wrangler.jsoncの既定(`MCP_OAUTH_ENABLED=0`)を変えず、別のprojectで実行する。

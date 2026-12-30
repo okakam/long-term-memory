@@ -18,7 +18,6 @@ import { resolveMcpPrincipal, type McpPrincipal } from './principal-core';
 import { createMcpServer } from './server';
 
 // Workers-safe: `POST /api/mcp`の本体。依存はすべて`McpDeps`で受け取る。
-// Cloud Runの既定配線とlocal-session modeのsession cacheは`transport.ts`・`session.ts`。
 
 export class McpRequestTimeoutError extends Error {
   constructor() {
@@ -33,7 +32,6 @@ export interface McpSession {
   send(message: JSONRPCMessage, timeoutMs?: number): Promise<JSONRPCMessage | undefined>;
   acceptInitialize(message: JSONRPCMessage, timeoutMs?: number): Promise<JSONRPCMessage | undefined>;
   initialize(timeoutMs?: number): Promise<void>;
-  runWithContext<T>(ctx: ToolContext, operation: () => Promise<T>): Promise<T>;
   close(): Promise<void>;
 }
 
@@ -50,17 +48,12 @@ function messageId(message: JSONRPCMessage): RequestId | undefined {
 
 let syntheticId = 0;
 
-/**
- * `onTimeout`はrequestがtimeoutしたsessionを閉じる前に呼ぶ(local-session modeのcacheから外すため)。
- */
-export async function createMcpSession(ctx: ToolContext, onTimeout?: (session: McpSession) => void): Promise<McpSession> {
+async function createMcpSession(ctx: ToolContext): Promise<McpSession> {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const sessionContext: ToolContext = { ...ctx };
-  const server = createMcpServer(sessionContext);
+  const server = createMcpServer(ctx);
   const pending = new Map<string, Resolver>();
   let initialization: Promise<void> | null = null;
   let closed = false;
-  let contextQueue: Promise<void> = Promise.resolve();
 
   clientTransport.onmessage = (message) => {
     const id = messageId(message);
@@ -115,12 +108,12 @@ export async function createMcpSession(ctx: ToolContext, onTimeout?: (session: M
     acceptInitialize: async (message, timeoutMs = 30_000) => {
       if (initialization) return session.send(message, timeoutMs);
       const responsePromise = session.send(message, timeoutMs).then(async (response) => {
-        const pending = recordConnectTo(sessionContext.telemetry, {
+        const pending = recordConnectTo(ctx.telemetry, {
           projectId: '__global__',
-          sessionId: sessionContext.sessionId ?? randomUUID(),
-          userId: sessionContext.principal?.userId ?? null,
+          sessionId: ctx.sessionId ?? randomUUID(),
+          userId: ctx.principal?.userId ?? null,
         });
-        if (sessionContext.waitUntil) sessionContext.waitUntil(pending);
+        if (ctx.waitUntil) ctx.waitUntil(pending);
         else await pending;
         return response;
       });
@@ -150,25 +143,6 @@ export async function createMcpSession(ctx: ToolContext, onTimeout?: (session: M
         throw error;
       });
       return initialization;
-    },
-    runWithContext: async (requestContext, operation) => {
-      const previous = contextQueue;
-      let release!: () => void;
-      contextQueue = new Promise<void>((resolve) => { release = resolve; });
-      await previous;
-      try {
-        if (closed) throw new Error('MCP session is closed');
-        Object.assign(sessionContext, requestContext);
-        return await operation();
-      } catch (error) {
-        if (error instanceof McpRequestTimeoutError) {
-          onTimeout?.(session);
-          await session.close().catch(() => undefined);
-        }
-        throw error;
-      } finally {
-        release();
-      }
     },
     close: async () => {
       if (closed) return;
@@ -264,11 +238,6 @@ export interface McpDeps {
 
 export interface McpPostOptions {
   timeoutMs?: number;
-  /**
-   * 省略時はrequestごとにsessionを作って閉じる(stateless)。
-   * 渡されたsessionは閉じない(Nodeのlocal-session mode)。
-   */
-  acquireSession?: (ctx: ToolContext) => Promise<McpSession>;
 }
 
 export async function handleMcpPost(req: Request, deps: McpDeps, options: McpPostOptions = {}): Promise<Response> {
@@ -333,24 +302,20 @@ export async function handleMcpPost(req: Request, deps: McpDeps, options: McpPos
     maintenanceToken,
     requireProjectAccess: createProjectAccessGuard({ authStore: deps.authStore, principal, automationCredential, maintenanceToken }),
   };
-  const stateless = !options.acquireSession;
   const timeoutMs = options.timeoutMs ?? 30_000;
-  let session: McpSession;
+  // requestごとにsessionを作って閉じる(stateless)。
+  const session = await createMcpSession(ctx);
   try {
-    session = options.acquireSession ? await options.acquireSession(ctx) : await createMcpSession(ctx);
-    const response = await session.runWithContext(ctx, () => dispatch(session, message as JSONRPCMessage, timeoutMs));
-    if (!hasId(message as JSONRPCMessage)) {
-      if (stateless) await session.close();
-      return new Response(null, { status: 202 });
-    }
-    if (stateless) await session.close();
+    const response = await dispatch(session, message as JSONRPCMessage, timeoutMs);
+    if (!hasId(message as JSONRPCMessage)) return new Response(null, { status: 202 });
     return jsonResponse(response, 200, req, sessionId);
   } catch (error) {
-    if (stateless && session!) await session.close().catch(() => undefined);
     if (error instanceof McpRequestTimeoutError) {
       const id = hasId(message as JSONRPCMessage) ? (message as { id: string | number }).id : null;
       return errorResponse(id, -32000, 'timeout waiting for MCP response');
     }
     throw error;
+  } finally {
+    await session.close().catch(() => undefined);
   }
 }
