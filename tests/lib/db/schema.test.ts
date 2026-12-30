@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from 'vitest';
 
-import { REBUILDABLE_TABLES } from '@/lib/db/migrate';
+import { REBUILDABLE_TABLES } from '@/lib/db/migrate-core';
 
 const schema = readFileSync(resolve(process.cwd(), 'src/lib/db/schema.sql'), 'utf8');
 const declaredTables = [...schema.matchAll(/CREATE\s+(?:VIRTUAL\s+)?TABLE\s+IF\s+NOT\s+EXISTS\s+([a-z_]+)/gi)]

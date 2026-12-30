@@ -1,9 +1,8 @@
 import { afterEach, expect, test, vi } from 'vitest';
 
-import type { MemoryService } from '@/lib/memory/service';
 import type { Memory, MemorySummary } from '@/lib/memory/types';
-import { resetSessionState } from '@/lib/mcp/session';
-import { handleMcpRequest } from '@/lib/mcp/transport';
+
+import { callTool, createMcpTestDeps, stubService } from '../../support/mcp';
 
 function memory(name: string, type: Memory['type'] = 'project', scope = 'project'): Memory {
   return {
@@ -36,23 +35,19 @@ function summary(item: Memory): MemorySummary {
   };
 }
 
-async function call(service: MemoryService, name: string, arguments_: object, project = 'project') {
-  const response = await handleMcpRequest(new Request(
-    'https://example.test/api/mcp',
-    {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: name, method: 'tools/call', params: { name, arguments: { project_id: project, ...arguments_ } } }),
-    },
-  ), { mode: 'stateless', service });
-  const body = await response.json() as { result: { content: Array<{ text: string }>; isError?: boolean } };
-  if (!body.result?.content?.[0]) throw new Error('missing MCP result');
-  return { response, body, value: JSON.parse(body.result.content[0].text) as unknown };
+async function call(service: object, name: string, args: object, project = 'project') {
+  const env = await createMcpTestDeps({ svc: stubService(service as Record<string, unknown>) });
+  try {
+    const { body } = await callTool(env.deps, name, { project_id: project, ...args });
+    if (!body.result?.content?.[0]) throw new Error('missing MCP result');
+    return { value: JSON.parse(body.result.content[0].text) as unknown };
+  } finally {
+    env.close();
+  }
 }
 
-afterEach(async () => {
+afterEach(() => {
   vi.unstubAllEnvs();
-  await resetSessionState();
 });
 
 test('shared read は project-first dedup、include_shared:false、get/fallback、source_refs を扱う', async () => {
@@ -88,7 +83,7 @@ test('shared read は project-first dedup、include_shared:false、get/fallback�
       return { nodes: [sharedOnly], truncated: false };
     }),
     supersededByMap: vi.fn(() => new Map()),
-  } as unknown as MemoryService;
+  };
 
   const list = await call(service, 'list_memories_by_type', { type: 'project' });
   expect((list.value as Array<{ name: string; scope: string }>).map((item) => item.name)).toEqual(['same']);
@@ -120,7 +115,7 @@ test('shared search/index はそれぞれ 10/50 件に制限し、shared current
       : []),
     searchAssociative: vi.fn((projectId: string) => projectId === '__shared__' ? shared : []),
     supersededByMap: vi.fn(() => new Map()),
-  } as unknown as MemoryService;
+  };
 
   const search = await call(service, 'search_memories', { query: 'topic' });
   expect(search.value).toHaveLength(10);

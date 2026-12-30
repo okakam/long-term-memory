@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import type { MemberRecord, ProjectRecord, TokenRecord } from '@/lib/auth/store';
+import type { MemberRecord, ProjectRecord, TokenRecord } from '@/lib/auth/sql-store';
 import { MemoryConflictError } from '@/lib/memory/types';
 import type { Entity, MemoryStatus, MemoryType, Triple } from '@/lib/memory/types';
 import { assertMemoryName, assertProjectId, SHARED_PROJECT_ID } from '@/lib/slug';

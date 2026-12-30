@@ -1,8 +1,7 @@
 import type { IndexStore } from '@/lib/storage/contracts';
 
 // Workers-safe: schema SQLの文字列を受け取ってIndexStoreへ適用する。
-// Node(Cloud Run・ローカル)では`migrate.ts`がschema.sqlをfsで読んで呼ぶ。
-// WorkersではText moduleとしてimportしたschema.sqlを渡す。
+// WorkerはText moduleとしてimportしたschema.sqlを渡し、ルートのtestはfsで読んで渡す。
 
 export const CURRENT_VERSION = 7;
 

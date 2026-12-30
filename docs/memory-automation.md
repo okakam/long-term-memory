@@ -43,7 +43,7 @@ curatorはGitHub Actionsで実行しません。このrepositoryはpublicで、s
 
 共通記憶集約はcurator PATと`LTM_MAINTENANCE_TOKEN`を使用し、通常棚卸し用`LTM_AUTO_MAINTENANCE_TOKEN`は使いません。専用curation registryは5 tools(`report_run`を含む)だけを公開し、PATのUIDとmaintenance tokenをrequestごとに確認します。source projectのactive記憶を作成日時順に25件ずつ全page読み、sessionを含む全typeを候補にします。archivedは除外し、反映時にも現在statusとhashを確認します。Claudeは標準入力のsnapshotからJSON proposalだけを返し、MCP書き込みtoolは使えません。Node runnerがschema、source manifest、引用範囲、hash、capを確認してから反映します。source memoryとproposal memoryの全フィールドを共有前に機密情報filter(`src/lib/curation/sharing-filter.ts`)へ通します。filterは秘密鍵、主要serviceと`ltm_`のtoken、JWT、`password=`などの代入、URL内の認証情報、メールアドレス、ローカル・内部URL、private IPv4を検出します。既知の形しか検出できないので、機密でないことの保証にはなりません。元記憶は変更せず、共通記憶には`source_refs`を残します。共有上限40件に達した候補はID/hashだけを保留領域へ記録し、次の日次実行で再評価します。反映時にsource hashが変わった候補も現在のactive記憶とhashで保留し、次回以降に再評価します。既存記憶を完全削除して枠を作ることはありません。
 
-日次cursorはprojectごとに`__shared__`配下のFirestore metadataへ保存します。初回はactive記憶の全履歴、以後は前回cursorから固定されたrun開始時刻までを処理します。本文をcursor/manifestへ保存しません。各pageのsource hashに対する全outcomeを記録し、全pageのsnapshotとoutcomeが完了したschedule runだけがcursorを進めます。途中失敗時はそのprojectを未完了のまま残し、次回runで再試行します。
+日次cursorはprojectごとに`__shared__`のDurable Objectへ保存します。初回はactive記憶の全履歴、以後は前回cursorから固定されたrun開始時刻までを処理します。本文をcursor/manifestへ保存しません。各pageのsource hashに対する全outcomeを記録し、全pageのsnapshotとoutcomeが完了したschedule runだけがcursorを進めます。途中失敗時はそのprojectを未完了のまま残し、次回runで再試行します。
 
 ## 手動実行
 
@@ -59,7 +59,7 @@ Linuxでは`systemd/ltm-curator.service`と`systemd/ltm-curator.timer`、macOS�
 
 ### Linux(systemd user timer)
 
-本番(Worker)へ接続する場合は`LTM_MODE=remote`とし、設定ファイルへ`MCP_PUBLIC_URL`、curator UIDのPAT(`LTM_MCP_TOKEN`)、`LTM_MAINTENANCE_TOKEN`、`LTM_AUTO_MAINTENANCE_TOKEN`を設定します。後者2つはSecret Managerの`ltm-maintenance-prod`、`ltm-auto-maintenance-prod`と同じ値です。値を画面やlogへ出さず、設定ファイルは`chmod 600`にします。`CLAUDE_BIN`はログイン済みClaude CLIの絶対pathとし、`LTM_CURATOR_PATH`にnode・pnpm・claudeのdirectoryを含めます。
+本番(Worker)へ接続する場合は`LTM_MODE=remote`とし、設定ファイルへ`MCP_PUBLIC_URL`、curator UIDのPAT(`LTM_MCP_TOKEN`)、`LTM_MAINTENANCE_TOKEN`、`LTM_AUTO_MAINTENANCE_TOKEN`を設定します。後者2つはWorkerの同名のsecretと同じ値です。値を画面やlogへ出さず、設定ファイルは`chmod 600`にします。`CLAUDE_BIN`はログイン済みClaude CLIの絶対pathとし、`LTM_CURATOR_PATH`にnode・pnpm・claudeのdirectoryを含めます。
 
 ```bash
 CLAUDE_BIN="$(command -v claude)" scripts/curator/install.sh
@@ -105,7 +105,7 @@ launchdはmacOSのローカル時刻10:00に実行します。変更後にrunner
 
 プロジェクト管理画面(`/projects`)からownerが自動棚卸し設定、最新処理status、archive、revisionを確認できます。project memoryの復元はrevisionを選択して実行します。設定更新はversion競合を検出し、記憶復元は現在hash競合をHTTP 409で返します。shared履歴と復元requestはcurator UIDだけが扱えます。共有の復元ボタンはpending requestを作るだけで、次のscheduleまたはmanual writeのcuration jobがcurator PATとmaintenance tokenを再検証してから適用します。dry-runでは適用しません。読み取り・revision確認・適用時の一時障害は`pending`を保ち、次のwrite実行で再試行します。現在hashの不一致、memory消失、revision消失、CAS競合など安全に再試行できないrequestは`failed`として記録します。
 
-履歴APIはevent、revision hash、operation ID、memory ID、理由コードだけを返します。本文、source URL、GCS object keyはブラウザへ返しません。自動棚卸しと共通集約は完全削除を行いません。利用者による手動の完全削除は従来どおりです。
+履歴APIはevent、revision hash、operation ID、memory ID、理由コードだけを返します。本文、source URL、R2 object keyはブラウザへ返しません。自動棚卸しと共通集約は完全削除を行いません。利用者による手動の完全削除は従来どおりです。
 
 ## 稼働状況の確認
 

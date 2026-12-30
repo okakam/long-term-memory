@@ -1,19 +1,18 @@
-import Database from 'better-sqlite3';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
-import type { MemoryService } from '@/lib/memory/service';
-import { handleMcpRequest } from '@/lib/mcp/transport';
-import { resetSessionState } from '@/lib/mcp/session';
-import { resetTelemetryStore, setTelemetryStoreForTests, TelemetryStore } from '@/lib/telemetry/store';
 import { instrumentRegistrar, measure } from '@/lib/telemetry/instrument';
 
-let db: Database.Database | undefined;
+import { callTool, createMcpTestDeps, stubService, type McpTestDeps } from '../../support/mcp';
 
-afterEach(async () => {
+let env: McpTestDeps;
+
+beforeEach(async () => {
+  env = await createMcpTestDeps();
+});
+
+afterEach(() => {
   vi.unstubAllEnvs();
-  await resetSessionState();
-  resetTelemetryStore();
-  db = undefined;
+  env.close();
 });
 
 test('measure は response text の code point 数と配列件数だけを返す', () => {
@@ -25,9 +24,6 @@ test('measure は response text の code point 数と配列件数だけを返す
 
 test('MCP initialize と tools/call は aggregate telemetry を記録する', async () => {
   vi.stubEnv('LTM_TELEMETRY', '1');
-  db = new Database(':memory:');
-  const telemetry = TelemetryStore.open(db);
-  setTelemetryStoreForTests(telemetry);
 
   const memory = {
     id: 'memory-id',
@@ -43,27 +39,17 @@ test('MCP initialize と tools/call は aggregate telemetry を記録する', as
     created_at: '2026-09-05T00:00:00.000Z',
     updated_at: '2026-09-05T00:00:00.000Z',
   };
-  const service = {
-    get: vi.fn(() => memory),
-    supersededByMap: vi.fn(() => new Map()),
-  } as unknown as MemoryService;
+  const service = stubService({
+    get: vi.fn(async () => memory),
+    supersededByMap: vi.fn(async () => new Map()),
+  });
 
-  const response = await handleMcpRequest(new Request(
-    'https://example.test/api/mcp',
-    {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'tools/call',
-        params: { name: 'get_memory', arguments: { project_id: 'project', id_or_name: 'private-memory', secret: 'TOKEN_VALUE' } },
-      }),
-    },
-  ), { mode: 'stateless', service });
-  expect(response.status).toBe(200);
+  const { status } = await callTool({ ...env.deps, svc: service }, 'get_memory', {
+    project_id: 'project', id_or_name: 'private-memory', secret: 'TOKEN_VALUE',
+  });
+  expect(status).toBe(200);
 
-  const rows = telemetry.rows();
+  const rows = env.telemetry.rows();
   expect(rows.map((row) => row.event)).toEqual(['tool_call']);
   expect(rows[0]).toMatchObject({ project_id: 'project', tool: 'get_memory', kind: 'read', ok: 1 });
   expect(JSON.stringify(rows)).not.toContain('TOKEN_VALUE');
@@ -72,27 +58,20 @@ test('MCP initialize と tools/call は aggregate telemetry を記録する', as
 
 test('失敗 tool と reindex は入力 project を、list_projects は global/meta を記録する', async () => {
   vi.stubEnv('LTM_TELEMETRY', '1');
-  db = new Database(':memory:');
-  const telemetry = TelemetryStore.open(db);
-  setTelemetryStoreForTests(telemetry);
-  const service = {
-    get: vi.fn(() => { throw new Error('memory not found'); }),
-    listProjects: vi.fn(() => []),
-    reindex: vi.fn(),
-  } as unknown as MemoryService;
+  const service = stubService({
+    get: vi.fn(async () => { throw new Error('memory not found'); }),
+    listProjects: vi.fn(async () => []),
+    reindex: vi.fn(async () => undefined),
+  });
   const request = async (name: string, args: object) => {
-    const response = await handleMcpRequest(new Request('https://example.test/api/mcp', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: name, method: 'tools/call', params: { name, arguments: args } }),
-    }), { mode: 'stateless', service });
-    expect(response.status).toBe(200);
-    return response.json() as Promise<{ result: { isError?: boolean } }>;
+    const { status, body } = await callTool({ ...env.deps, svc: service }, name, args);
+    expect(status).toBe(200);
+    return body as { result: { isError?: boolean } };
   };
   expect((await request('get_memory', { project_id: 'beta', id_or_name: 'missing', include_shared: false })).result.isError).toBe(true);
   expect((await request('reindex', { project_id: 'alpha' })).result.isError).not.toBe(true);
   expect((await request('list_projects', {})).result.isError).not.toBe(true);
-  const calls = telemetry.rows().filter((row) => row.event === 'tool_call');
+  const calls = env.telemetry.rows().filter((row) => row.event === 'tool_call');
   expect(calls.map((row) => [row.tool, row.project_id, row.ok, row.kind])).toEqual([
     ['get_memory', 'beta', 0, 'read'],
     ['reindex', 'alpha', 1, 'meta'],

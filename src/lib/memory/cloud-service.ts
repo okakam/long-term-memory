@@ -21,7 +21,7 @@ import {
   SUMMARY_LINKS_SQL, SUMMARY_TAGS_SQL, summaryIds, toSummaries, type SummaryLinkRow, type SummaryTagRow,
 } from '@/lib/memory/summary-rows';
 import { assertMemoryName, assertProjectId, SHARED_PROJECT_ID } from '@/lib/slug';
-import { memoryObjectKey as gcsMemoryObjectKey, gcsStoragePrefix } from '@/lib/storage/object-key';
+import { memoryObjectKey } from '@/lib/storage/object-key';
 import type { IndexStore, MarkdownStore } from '@/lib/storage/contracts';
 import type { FirestoreMetadataStore, MemoryIndexRecord, TombstoneRecord } from '@/lib/storage/firestore-metadata';
 import { rerank } from '@/lib/memory/rerank';
@@ -65,10 +65,6 @@ export interface RemoteSearchOptions {
 
 function nowIso(): string {
   return new Date().toISOString();
-}
-
-function cloudMemoryObjectKey(projectId: string, name: string, contentHash: string, prefix = gcsStoragePrefix()): string {
-  return gcsMemoryObjectKey(prefix, projectId, name, contentHash);
 }
 
 function toMemoryIndexRecord(projectId: string, key: string, contentHash: string, memory: Memory): MemoryIndexRecord {
@@ -218,7 +214,7 @@ export class CloudMemoryService implements MaintenanceMemorySource {
     private readonly markdown: MarkdownStore,
     private readonly metadata: FirestoreMetadataStore,
     private readonly mutex: KeyedMutex,
-    private readonly gcsPrefix: string = gcsStoragePrefix(),
+    private readonly gcsPrefix: string,
     autoReindex = false,
     curationStore: CurationStore = new FirestoreCurationStore(metadata.gateway),
   ) {
@@ -240,7 +236,7 @@ export class CloudMemoryService implements MaintenanceMemorySource {
   }
 
   private objectKey(projectId: string, name: string, contentHash: string): string {
-    return cloudMemoryObjectKey(projectId, name, contentHash, this.gcsPrefix);
+    return memoryObjectKey(this.gcsPrefix, projectId, name, contentHash);
   }
 
   private requireProject(projectId: string): string {
@@ -946,7 +942,7 @@ export class CloudMemoryService implements MaintenanceMemorySource {
       for (const record of records) {
         try {
           if (record.project_id !== currentProject
-            || cloudMemoryObjectKey(currentProject, record.name, record.content_hash, this.gcsPrefix) !== record.content_key) continue;
+            || memoryObjectKey(this.gcsPrefix, currentProject, record.name, record.content_hash) !== record.content_key) continue;
           const raw = await this.markdown.read(record.content_key);
           if (computeHash(raw) !== record.content_hash) continue;
           const memory = MemorySchema.parse(parseMemoryString(raw));

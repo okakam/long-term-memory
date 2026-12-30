@@ -1,29 +1,17 @@
 import { afterEach, expect, test, vi } from 'vitest';
 
-import type { MemoryService } from '@/lib/memory/service';
-import { resetSessionState } from '@/lib/mcp/session';
-import { handleMcpRequest } from '@/lib/mcp/transport';
+import { callTool, createMcpTestDeps, stubService } from '../../support/mcp';
 
-async function call(service: MemoryService, token?: string) {
-  const headers: Record<string, string> = { 'content-type': 'application/json' };
-  if (token) headers['x-ltm-maintenance-token'] = token;
-  const response = await handleMcpRequest(new Request(
-    'https://example.test/api/mcp',
-    {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'tools/call',
-        params: {
-          name: 'remember_user_fact',
-          arguments: { project_id: '__shared__', name: 'shared-fact', description: 'desc', body: 'body', entities: [{ name: 'Entity' }] },
-        },
-      }),
-    },
-  ), { mode: 'stateless', service });
-  return response.json() as Promise<{ result: { content: Array<{ text: string }>; isError?: boolean } }>;
+async function call(service: Record<string, unknown>, token?: string) {
+  const env = await createMcpTestDeps({ svc: stubService(service) });
+  try {
+    const { body } = await callTool(env.deps, 'remember_user_fact', {
+      project_id: '__shared__', name: 'shared-fact', description: 'desc', body: 'body', entities: [{ name: 'Entity' }],
+    }, token ? { 'x-ltm-maintenance-token': token } : {});
+    return body as { result: { content: Array<{ text: string }>; isError?: boolean } };
+  } finally {
+    env.close();
+  }
 }
 
 function service() {
@@ -42,12 +30,11 @@ function service() {
       created_at: '2026-09-05T00:00:00.000Z',
       updated_at: '2026-09-05T00:00:00.000Z',
     })),
-  } as unknown as MemoryService;
+  };
 }
 
-afterEach(async () => {
+afterEach(() => {
   vi.unstubAllEnvs();
-  await resetSessionState();
 });
 
 test('shared write は無効 token を拒否し、token 値を MCP 応答へ出さない', async () => {

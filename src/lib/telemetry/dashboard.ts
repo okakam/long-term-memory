@@ -15,7 +15,7 @@ import {
 import type { TelemetryRow } from './store-core';
 import { resolveTelemetryWindow } from './window';
 
-// Workers-safe: 利用履歴の行からDashboardの表示用データを作る。Cloud Runの`/dashboard`とWorkerの集計DOが共有する。
+// Workers-safe: 利用履歴の行からDashboardの表示用データを作る。Workerの集計DOが使う。
 
 const DEFAULT_DAYS = 30;
 

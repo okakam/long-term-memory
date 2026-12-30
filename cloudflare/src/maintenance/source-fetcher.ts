@@ -14,15 +14,14 @@ import { decodeSourceText, parseSourceContentType } from '@/lib/maintenance/sour
 
 /**
  * Workerの出典URL取得(設計書5.8)。
- * WorkersはDNS解決も接続先IPの固定もできないので、Cloud Runの`source-fetcher.ts`(解決後のIPがpublicか検査し、
- * 接続先をそのIPに固定する)の代わりに、名前の規則で内部向けの宛先を拒否する。fetchはCloudflareのedgeから出るので、
+ * WorkersはDNS解決も接続先IPの固定もできないので、解決後のIPを検査する代わりに、名前の規則で内部向けの宛先を拒否する。fetchはCloudflareのedgeから出るので、
  * 解決先がprivate IPでも利用者の私設網やcloudのmetadata serverには届かない(DNS rebindingの残存リスクは5.8で受け入れた)。
  * 規則:
- * - `source-policy.ts`(Cloud Runと共通): `https:`だけ、credentialsなし、既定port、IPリテラル(IPv4/IPv6)の拒否。
- * - Workerだけ: `localhost`・`*.localhost`・`*.local`・`*.internal`・単一ラベルのhostの拒否。
+ * - `source-policy.ts`: `https:`だけ、credentialsなし、既定port、IPリテラル(IPv4/IPv6)の拒否。
+ * - このfile: `localhost`・`*.localhost`・`*.local`・`*.internal`・単一ラベルのhostの拒否。
  * - redirectは`redirect: "manual"`で受け、各hopのURLを同じ規則で再検査する。上限(3回)・時間(10秒)・
- *   復号後の本文サイズ(1 MiB)はCloud Runと同じ値で、本文は読んだbyte数で打ち切る(Content-Lengthを信用しない)。
- * - 本文のテキスト化とcontent hashはCloud Runと共通(`source-text.ts`、sha256)なので、同じ応答から同じhashになる。
+ *   復号後の本文サイズ(1 MiB)は`source-policy.ts`の値で、本文は読んだbyte数で打ち切る(Content-Lengthを信用しない)。
+ * - 本文のテキスト化とcontent hashは`source-text.ts`とsha256で行い、同じ応答から同じhashになる。
  */
 
 export interface WorkerFetchSourceOptions {

@@ -47,7 +47,7 @@ Codex、gcloud、Firebase CLIの設定はnamed volumeへ保存され、コンテ
        gcloud auth list
        gcloud config get-value project
 
-GCPリソース作成、IAM、GCS、Firestore、Secret Manager、Workload Identity Federationの手順は [Google Cloud CLI / Firebase 初期設定手順](../docs/google-cloud-cli-setup.md) を参照してください。
+Identity PlatformとBlocking Functionsの手順は [Google Cloud CLI / Firebase 初期設定手順](../docs/google-cloud-cli-setup.md) を参照してください。
 
 本番はCloudflare Workersで動いています。deployの手順は [cloudflare/README.md](../cloudflare/README.md) を参照してください。
 
@@ -63,11 +63,9 @@ GCPリソース作成、IAM、GCS、Firestore、Secret Manager、Workload Identi
 
 ## Firebase CLI操作
 
-このリポジトリの firebase.json はFirestore RulesとIndexesを管理します。
+このリポジトリの firebase.json は、`functions/`のBlocking Functionsだけを管理します。本番の認証に影響するので、deployはユーザーの許可を得て、[Google Cloud CLI / Firebase 初期設定手順](../docs/google-cloud-cli-setup.md) に従って行います。
 
        firebase projects:list
-       firebase deploy --project="$LTM_PROJECT_ID" --only firestore
-       firebase firestore:indexes --project="$LTM_PROJECT_ID" --database='(default)'
 
 Firebase AuthenticationのWebアプリ登録、Email/Password・Google provider、Authorized domainsはFirebase Consoleで設定します。
 

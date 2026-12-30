@@ -1,5 +1,6 @@
 // Workers-safe: 出典URL取得の上限値と、Node APIを使わないURL規則。
-// Cloud Runの`source-fetcher.ts`(DNS解決とIP固定)とWorkerのfetcherが共有する。
+// curatorのrunnerのfetcher(`source-fetcher.ts`。DNS解決とIP固定)とWorkerのfetcher
+// (`cloudflare/src/maintenance/source-fetcher.ts`)が共有する。
 
 export const MAX_REDIRECTS = 3;
 export const TOTAL_TIMEOUT_MS = 10_000;

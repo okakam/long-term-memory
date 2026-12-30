@@ -1,5 +1,5 @@
 // Workers-safe: web sessionのcookie名・期限と、Cookie headerの読み取り。
-// Cloud Run(Firebase session cookie)とWorker(D1のweb session)が同じcookieを使う。
+// 値はD1のweb sessionのIDで、D1にはそのhashだけを保存する。
 
 export const SESSION_COOKIE_NAME = 'ltm_session';
 export const SESSION_COOKIE_MAX_AGE = 5 * 24 * 60 * 60;

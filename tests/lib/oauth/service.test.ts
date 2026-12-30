@@ -1,20 +1,14 @@
-import Database from 'better-sqlite3';
 import { expect, test } from 'vitest';
 
-import { migrateAuthLocal } from '@/lib/auth/migrate';
-import { DcrClientRegistrationSchema } from '@/lib/oauth/service';
+import { DcrClientRegistrationSchema } from '@/lib/oauth/service-core';
 import { SqliteOAuthStore } from '@/lib/oauth/sqlite-store';
-import { LocalIndexStore } from '@/lib/storage/local-index';
 
 import { defineOAuthServiceContract } from '../../contracts/oauth-service.contract';
+import { openAuthDb } from '../../support/auth-db';
 
 const callback = 'http://127.0.0.1/callback/codex';
 
-defineOAuthServiceContract('SQLite (better-sqlite3)', async () => {
-  const db = new Database(':memory:');
-  migrateAuthLocal(db);
-  return new SqliteOAuthStore(new LocalIndexStore(db));
-});
+defineOAuthServiceContract('SQLite (better-sqlite3)', async () => new SqliteOAuthStore(openAuthDb()));
 
 test('DCR schemaは許可値を正規化し、unsupported metadataを拒否する', () => {
   expect(DcrClientRegistrationSchema.parse({

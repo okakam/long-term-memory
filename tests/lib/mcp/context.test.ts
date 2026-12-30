@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 
-import type { AuthStoreLike, MemberRecord } from '@/lib/auth/store';
+import type { AuthStoreLike, MemberRecord } from '@/lib/auth/sql-store';
 import { createProjectAccessGuard, extractMaintenanceToken } from '@/lib/mcp/context';
 
 const authStore = { getMembership: vi.fn(async () => null) };

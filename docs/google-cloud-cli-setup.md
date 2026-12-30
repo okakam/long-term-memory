@@ -292,6 +292,8 @@ region を持つリソースはすべて `asia-northeast1` に置きます（202
 
 ## 9. Firestore Rules と Indexes を適用する
 
+> 2026-12-30に、リポジトリの`firestore.rules`と`firestore.indexes.json`、`firebase.json`のFirestoreの設定を消した。この節は記録で、今のリポジトリからは実行できない。
+
 firebase.json は firestore.rules と firestore.indexes.json を参照します。対象 project を明示して deploy します。
 
     firebase deploy --project="$LTM_PROJECT_ID" --only firestore

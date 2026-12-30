@@ -1,5 +1,5 @@
 import { TOOL_CATALOG } from './catalog';
-import type { TelemetryRow } from './store';
+import type { TelemetryRow } from './store-core';
 import type { TelemetryWindow } from './window';
 
 const JST = 'Asia/Tokyo';

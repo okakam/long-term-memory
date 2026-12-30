@@ -120,10 +120,7 @@ export const DcrClientRegistrationSchema = z.object({
   tokenEndpointAuthMethod: 'none',
 }));
 
-/**
- * Workers-safe: identity providerとstoreを呼び出し側が必ず渡す。
- * Node版の既定store(Firestore/SQLite)は`service.ts`の`OAuthService`が補う。
- */
+/** Workers-safe: identity providerとstoreを呼び出し側が必ず渡す。 */
 export type OAuthServiceCoreOptions = {
   store: OAuthStoreLike | (() => Promise<OAuthStoreLike>);
   identityProvider: OAuthIdentityProvider;
