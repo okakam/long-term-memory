@@ -31,9 +31,9 @@
 | `functions/` | Firebase Authを続けて使う。`firebase-admin`は`functions/package.json`に別にある |
 | `cloudflare/test/migration-telemetry-id.test.ts` | 移行した利用履歴(負のID)が、最長400日、本番に残る |
 
-### ユーザーに決めてもらうこと
+### ユーザーが決めたこと(2026-12-30)
 
-- **検索の評価script(`scripts/eval-recall.ts`、`scripts/eval/clean-reindex.ts`)を消す。** どちらもローカルのMarkdown保存先だけを読み、本番のデータを評価できない。このplanは削除を前提にする。続けるなら、Workerの`search_memories`を呼ぶ評価scriptを別の計画で作る。
+- **検索の評価script(`scripts/eval-recall.ts`、`scripts/eval/clean-reindex.ts`)を消す。** どちらもローカルのMarkdown保存先だけを読み、本番のデータを評価できない。もう一度評価するときは、Workerの`search_memories`を呼ぶ評価scriptを別の計画で作る。
 - **ルートの`.env.example`を消す。** 残りの読み手はなくなる。設定の見本は`cloudflare/.dev.vars.example`と`scripts/curator/env.example`にある。
 
 ## Review Focus
