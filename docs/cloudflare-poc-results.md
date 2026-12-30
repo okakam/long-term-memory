@@ -513,9 +513,9 @@ Cloud Runへ戻さないと決めたので、2週間の経過を待たずに、�
 
 ## 12. Next.jsの廃止(Phase 6a)
 
-計画は`docs/superpowers/plans/2026-12-30-remove-nextjs.md`。branchでの実装と、手元での確認まで終えた。developへのmerge、staging、本番への反映はまだである。Cloud Runを削除して待つ理由がなくなったので、2週間の確認を待たずにmergeする(2026-12-30に決定)。
+計画は`docs/superpowers/plans/2026-12-30-remove-nextjs.md`。PR #129をdevelopへmergeし、stagingでの確認まで終えた(12.3)。本番への反映はまだである。Cloud Runを削除して待つ理由がなくなったので、2週間の確認は待たなかった(2026-12-30に決定)。
 
-削除直前のcommitは、2026-12-30時点の`origin/develop`で`8c54f55`である。mergeの直前に、もう一度調べて書き直す。Next.jsアプリやCloud Run用のコンテナが必要になったら、このcommitから作業する。ただし、Cloud RunとGCPの旧データは削除済み(11.5節)なので、codeを戻すだけでは動かない。
+削除直前のdevelopのcommitは`8c54f55`である。Next.jsアプリやCloud Run用のコンテナが必要になったら、このcommitから作業する。ただし、Cloud RunとGCPの旧データは削除済み(11.5節)なので、codeを戻すだけでは動かない。
 
 ### 12.1 cleanなworktreeでの検査(2026-12-30)
 
@@ -547,6 +547,20 @@ Cloud Runへ戻さないと決めたので、2週間の経過を待たずに、�
 
 - 画面の確認では、`.dev.vars`のFirebaseの値にダミーを入れた。空のままだと`GET /api/auth/config`が503になり、console errorが1件出る(`cloudflare/README.md`に記載の挙動)。
 - 開発コンテナのimageは`docker build`で作り、CLIの導入を確かめた。確認に使ったPCに`docker compose`がないため、`docker compose config`とVS Codeでのport転送、`postCreateCommand`は未確認である。
-- レビューで、`/api/auth/config`の取得に一度失敗すると、再試行でログインできてもHeaderが未ログインの表示のまま残る不具合が見つかり、直した。stagingでも、失敗のあとの再試行でpopupが開き、ログアウトできることを確かめる。
+- レビューで、`/api/auth/config`の取得に一度失敗すると、再試行でログインできてもHeaderが未ログインの表示のまま残る不具合が見つかり、直した。
 - PRの最初のCIで`functions`のjobだけが失敗した。`functions/`にVitestの設定がなく、ルートの依存がない環境で、ルートの`vitest.config.ts`を読もうとしたためである。12.1の検査はルートの依存も入れていたので見逃した。`functions/vitest.config.ts`を足して直した。
-- 実際のFirebaseでのログイン・ログアウトと、OAuthの途中のログインから同意画面への移動は、stagingで確かめる(計画のTask 7 Step 5)。stagingは削除した(11.5節)ので、先に作り直し、Firebase Authの承認済みドメインにも登録し直す。
+- 実際のFirebaseでのログイン・ログアウトと、OAuthの途中のログインから同意画面への移動は、stagingで確かめた(12.3)。
+
+### 12.3 stagingでの確認(2026-12-30)
+
+11.5節で削除したstagingのWorker・D1・R2を作り直し、Firebase Authの承認済みドメインへ1件を足した。本番のデータは入れていない。
+
+| 確認 | 結果 |
+|---|---|
+| `scripts/cloud-run-smoke.ts` | PASS |
+| Googleログイン、再読み込み後の維持、ログアウト(ユーザーが実施) | 成功 |
+| Claude Codeの`Authenticate`で、ログアウト状態からログインし、同意画面を経て接続(ユーザーが実施) | 成功 |
+
+- smokeのPATは、画面でのログインではなく、空のD1へ合成ユーザーを直接入れて作った。使ったあとに失効させ、401になることを確かめた。
+- deployの直後は、反映が終わるまで`/api/views/projects`が404、`POST /api/mcp`が400を返した。少し待つと、どちらも期待どおりの401になった。
+- 未確認: Email/Passwordのログイン、設定の取得に失敗したあとの再試行の実機での確認(testでは確かめている)。

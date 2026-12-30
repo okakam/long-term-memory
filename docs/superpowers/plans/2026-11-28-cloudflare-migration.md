@@ -20,7 +20,7 @@
 | 3. UI | `docs/superpowers/plans/2026-12-29-cloudflare-spa.md` | 完了(2026-12-29。Email/Passwordのログインは未確認。結果は`docs/cloudflare-poc-results.md` 9章) | Vite + React SPAと読み取りAPI。全画面の手動確認 |
 | 4. staging | `docs/superpowers/plans/2026-12-30-cloudflare-staging.md` | 完了(2026-12-30。smokeと、Claude Code・CodexのOAuthがPASS。Email/Passwordのログイン、Codexのtoken更新と失効後の拒否は未確認。結果は`docs/cloudflare-poc-results.md` 10章) | staging Workerでsmokeが通り、Codex・Claude CodeのOAuthも実機でPASS |
 | 5. 本番移行 | `docs/superpowers/plans/2026-12-30-cloudflare-cutover.md` | 切替済み(2026-12-30。照合の差は0、smokeはPASS。全PCの再登録の確認と、切替後2週間の確認が残る。結果は`docs/cloudflare-poc-results.md` 11章) | export/import/verifyが全件一致し、新URLでsmokeがPASS。クライアントの再登録も完了 |
-| 6a. Next.jsの廃止 | `docs/superpowers/plans/2026-12-30-remove-nextjs.md` | branchでの実装済み(結果は`docs/cloudflare-poc-results.md` 12章)。developへのmergeはPhase 5の2週間の確認を待たない(2026-12-30に決定) | Next.jsアプリ・Cloud Run用のコンテナとCI・依存がなくなり、画面が`cloudflare/web/`だけになる |
+| 6a. Next.jsの廃止 | `docs/superpowers/plans/2026-12-30-remove-nextjs.md` | developへmerge済み、stagingで確認済み(2026-12-30。結果は`docs/cloudflare-poc-results.md` 12章)。本番への反映が残る | Next.jsアプリ・Cloud Run用のコンテナとCI・依存がなくなり、画面が`cloudflare/web/`だけになる |
 | 6b. Node版の整理 | `docs/superpowers/plans/YYYY-MM-DD-node-adapter-cleanup.md` | 6aのあとに作成 | local storage mode、Node版のMCP配線、Firestore・GCS adapterの要否を決めて整理する |
 | 6c. GCPの削除 | なし(PR #128で記録) | 完了(2026-12-30。結果は`docs/cloudflare-poc-results.md` 11.5節。repository variable `CLOUD_RUN_DEPLOY_ENABLED`は6aを`main`へmergeしたあとに消す) | ユーザーの許可を得てGCPリソースとGitHub Environmentの値を削除し、文書が新構成に一致 |
 

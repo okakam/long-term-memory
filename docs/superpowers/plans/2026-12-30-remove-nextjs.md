@@ -488,26 +488,26 @@ Expected: testとbuildが成功し、`git grep`は出力なし
 
 ### Task 7: 最終確認と本番反映
 
-- [ ] **Step 1: cleanな状態で全検査を行う**
+- [x] **Step 1: cleanな状態で全検査を行う**
 
 `node_modules`のない新しいworktreeで、3つのpackageを`--frozen-lockfile`で入れ、Task 2〜6の検査をすべて実行する。`git diff --check origin/develop`も通す。test件数を変更前(ルート945件)と比べ、減った分が、消したtestと`cloudflare/`へ移したtestで説明できることを記録する。
 
-- [ ] **Step 2: ローカルのWorkerで確かめる**
+- [x] **Step 2: ローカルのWorkerで確かめる**
 
 `cloudflare/README.md`の手順で`pnpm --dir cloudflare dev`と`dev-bootstrap.mjs`を動かし、`scripts/cloud-run-smoke.ts`を`CLOUD_RUN_URL=http://localhost:8787`で実行する。
 Expected: smokeがPASS
 
 browserの幅1280pxと390pxで、`/`、`/dashboard`、`/projects`、`/p/<project>`、記憶の一覧・詳細・編集、`graph`、`/search`、`/settings/tokens`、`/sign-in`を開く。直接開いた場合と再読み込みでも表示され、console errorとCSP違反が0件であること。
 
-- [ ] **Step 3: mergeの条件を確かめる**
+- [x] **Step 3: mergeの条件を確かめる**
 
 CIが成功していることを確かめる。`git rev-parse origin/develop`で削除直前のcommitを調べ、`docs/cloudflare-poc-results.md`の12章へ記録する。`main`へmergeしたあと、使われなくなったrepository variable `CLOUD_RUN_DEPLOY_ENABLED`を、ユーザーの許可を得て削除する。
 
-- [ ] **Step 4: PRを作り、ユーザーの許可を得てdevelopへmergeする**
+- [x] **Step 4: PRを作り、ユーザーの許可を得てdevelopへmergeする**
 
 CIのjob `test`・`functions`・`cloudflare`が、すべて成功していること。
 
-- [ ] **Step 5: ユーザーの許可を得てstagingへdeployし、確かめる**
+- [x] **Step 5: ユーザーの許可を得てstagingへdeployし、確かめる**
 
 stagingは2026-12-30に削除したので、先に`cloudflare/README.md`の手順でD1・R2を作り直し、Firebase Authの承認済みドメインへ登録する。
 
