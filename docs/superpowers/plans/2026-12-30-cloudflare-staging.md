@@ -375,7 +375,7 @@ Claude Codeは`/mcp`の`Authenticate`、Codexは`codex mcp login ltm-staging`で
 | 1件以上 | tool定義のJSON Schema変換を起動時へ移して測り直す |
 | 起動時へ移しても1件以上 | 作業を止め、`McpRouter` DOの案をユーザーに諮る |
 
-- [ ] **Step 3: 画面のAPIとDashboardを測る**
+- [x] **Step 3: 画面のAPIとDashboardを測る**
 
 `smoke`へ記憶300件を入れ、記憶一覧・graph・検索・Dashboardを各20回呼ぶ。WorkerとDOの`cpuTime`、D1の読み取り行数(`wrangler d1 insights`)を記録する。Workerのp50が10 msを超えたAPIは、原因と対応案を書いてユーザーに諮る。
 
@@ -383,11 +383,11 @@ Claude Codeは`/mcp`の`Authenticate`、Codexは`codex mcp login ltm-staging`で
 
 project`limit-01`〜`limit-26`を作り、`maintenance_list_projects`を呼ぶ(DO呼び出しは2N+1で50を超える)。成功すれば、DO呼び出しは内部サービスの1,000に数えられると判断し、Cronの開始位置を回す処理(CF-13)は作らない。失敗したら、Cronの開始位置を日付で回す修正を別PRで行う。
 
-- [ ] **Step 5: Cronを確かめる(CF-13)**
+- [x] **Step 5: Cronを確かめる(CF-13)**
 
 03:17 UTCの実行をまたいで`wrangler tail`を取り、`scheduled: finished`が1件出ること、`skipped_projects`が0、`outcome`が`ok`であることを確かめる。CPU時間も記録する。
 
-- [ ] **Step 6: 結果を書く**
+- [x] **Step 6: 結果を書く**
 
 `docs/cloudflare-poc-results.md`の10章へ、方法・結果・判断と、Task 3の改善前後の値を書く。識別子は書かない。
 
@@ -396,15 +396,15 @@ project`limit-01`〜`limit-26`を作り、`maintenance_list_projects`を呼ぶ(D
 **Files:**
 - Modify: `AGENTS.md`、`cloudflare/README.md`、設計書(5.2と9章の持ち越し)、ロードマップ(Phase 4の状態)、この計画のcheckbox
 
-- [ ] **Step 1: 文書を更新する**
+- [x] **Step 1: 文書を更新する**
 
 CF-8・CF-9・CF-10・CF-13・T7-M4、`/assets/*`、一覧のCPU時間を解消済みにする。
 
-- [ ] **Step 2: stagingのデータを片付ける**
+- [x] **Step 2: stagingのデータを片付ける**
 
 投入した記憶300件と`limit-*`のprojectを消し、発行したPATを失効させる(画面に失効のボタンがないので、web APIで行う)。stagingのWorker・D1・R2は、Phase 5の移行リハーサルに使うので残す。
 
-- [ ] **Step 3(許可を得てから): PoCのWorker`ltm-poc`を削除する**
+- [x] **Step 3(許可を得てから): PoCのWorker`ltm-poc`を削除する**
 
 合成データしか入っていないこと、別アプリから使われていないことを確かめてから削除する。
 

@@ -93,7 +93,7 @@ Firebase Auth / Identity Platform + Blocking Functions (GCP、変更なし)
 ### 5.1 Worker (Hono)
 
 - 担当: routing、CORS/Origin検証、security headers・CSP、認証(principalの解決)、D1上のmembership/role判定、telemetry記録、Static Assetsのfallback。
-- `wrangler.jsonc`の`assets`で`not_found_handling: "single-page-application"`とし、`run_worker_first`で`/api/*`、`/oauth/*`、`/.well-known/*`をWorkerへ通す。
+- `wrangler.jsonc`の`assets`で`not_found_handling: "single-page-application"`とし、`run_worker_first`で`/api/*`、`/oauth/*`、`/.well-known/*`、`/assets/*`をWorkerへ通す。
 - Web UI routeのログイン必須判定(現行`src/proxy.ts`)は、SPA側のrouterと`/api/*`側の401で行う。静的ファイル自体は秘密を含まないため公開してよい。
 - project指定のあるtool callは、Workerでmembershipとtool別権限を確認したあと`ProjectStore` DOのRPCメソッドを呼ぶ。DOは呼び出し元を信頼し、認可を二重に実装しない。ただし`__shared__`のwrite可否はWorkerが判定した`grantsSharedWrite`をDOへ引数で渡し、DO側でも拒否する(防御の二重化)。
 
@@ -327,15 +327,15 @@ Next.jsと共有するcomponent・CSSの不具合(両方で起きうる)は、`d
 ### 後続Phaseへの持ち越し(Phase 3で判明)
 
 - 記憶の一覧のCPU時間(Phase 4で確認済み): stagingの300件で、Workerは中央値3 msだった(`docs/cloudflare-poc-results.md` 10.3節)。2,500件はstagingでは測っていない。Phase 4のTask 3で、置き換え済みの対応表の結合順の固定と、tags・linksのまとめ読みを行い、ローカルのwall時間は同じデータで約2.2秒から約66 msになった(`docs/cloudflare-poc-results.md` 9.7節)。
-- `/graph`とtagで絞り込んだ一覧には、行数の上限がない(Phase 4)。
+- `/graph`とtagで絞り込んだ一覧には、行数の上限がない(未対応)。300件のgraphのCPU時間は、Workerで中央値3 msだった。
 - Dashboard(Phase 4で確認済み): DOのCPU時間は中央値4 ms、D1の読み取りは1回あたり平均719行だった。読み取り行数は利用履歴の件数に比例する(`docs/cloudflare-poc-results.md` 10.3節)。
-- 検索は、読めるprojectごとにDOを呼ぶので、project数に比例して呼び出しが増える(Phase 4)。
+- 検索は、読めるprojectごとにDOを2回呼ぶ(Phase 4で確認、現状維持)。WorkerのCPU時間は2 projectで中央値3 ms、28 projectで12 msだった。20 projectに近づいたら、`stats`の呼び出しを省く(`docs/cloudflare-poc-results.md` 10.3節)。
 - 存在しない`/assets/*`は404(`no-store`)で返す(Phase 4で対応済み)。`/assets/*`だけは`run_worker_first`でWorkerを通し、`cloudflare/src/routes/assets.ts`がSPA fallbackのHTMLを404へ置き換え、実在するfileに1年の`immutable`を付ける。assetの読み込みもWorkerのrequest数に数えられる。
 
 ### 後続Phaseへの持ち越し(Phase 2で判明)
 
 - CF-8(Phase 4で確認、対応なし): Firebaseの公開鍵(JWKS)のcacheに使うCache APIは、`workers.dev`では効かない可能性がある。公式資料に明記がなく、stagingでも効いているかは測っていない。効かなくても、新しいisolateが公開鍵を1回取り直すだけで、stagingのログインは成功している。
-- CF-9・CF-13(Phase 4): subrequest数。`maintenance_list_projects`はDO呼び出しが2N+1(Nはproject数)、Cronはprojectごとに約3回(R2 list・DO・delete)になる。Free planの50/invocationに数えると、Cronでは名前順で後ろのprojectが毎回飛ばされうる。stagingで実測し、必要なら開始位置を回す。
+- CF-9・CF-13(Phase 4で確認、対応なし): `maintenance_list_projects`はDO呼び出しが2N+1(Nはproject数)、Cronは本文のあるprojectごとに最大約3回(R2 list・DO・delete)になる。stagingで1回55件のDO呼び出しが成功したので、Free planの50/invocationには数えられないと判断し、Cronの開始位置を回す処理は作らない。多数のprojectを巡回するCronは実機では通していない(`docs/cloudflare-poc-results.md` 10.4・10.5節)。
 - CF-10(Phase 4で対応済み): `MCP_OAUTH_ENABLED`は既定`0`だが、deploy用の設定では必ず`1`になる。`MCP_PUBLIC_URL`には、portなしのHTTPSの`publicUrl`を入れる。
 - CF-11(Phase 3、解消済み): Static AssetsのSPAの応答には、`cloudflare/web/public/_headers`でsecurity header・CSPを付ける。
 - CF-12(Phase 5): データ取り込みの順序。R2へ本文をuploadしてからDOへmetadataを取り込むまでに24時間を超えると、D1に登録済み・DO初期化済みのprojectでは本文が孤立objectとしてCronに消される。取り込み中はCronを止めるか、D1とDOを先に揃えてからR2を入れる。また、Cronの`referencedContentKeys`呼び出しは、一度も使われていないprojectのDOにも空のstorageを作る。

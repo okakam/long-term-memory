@@ -380,13 +380,26 @@ deployせず、`wrangler dev`(wrangler 4.168、ローカルのD1・R2・DO)で�
 | 記憶の一覧 | 11件 | 3 ms / 4 ms |
 | graph | 20件 | 3 ms / 7 ms |
 | 検索(28 project) | 20件 | 12 ms / 18 ms |
+| 検索(2 project、10.4節のprojectを消した後) | 19件 | 3 ms / 15 ms |
 | Dashboard(Worker) | 21件 | 1 ms / 16 ms |
 | Dashboard(`DashboardAggregator` DO) | 31件 | 4 ms / 9 ms |
 
 - どの応答も200で、`exceededCpu`は0件だった。graph・検索・Dashboardは、`fetch`の間に800 msを空けて各20回呼んだ値である(Dashboardは別の呼び出しも含む)。
 - `wrangler d1 insights`では、Dashboardの集計の問い合わせが1回あたり平均719行を読んだ。読み取り行数は、期間内の利用履歴の件数に比例する。ほかの主な問い合わせは1〜2行だった。insightsの実行回数は実際より少なく、標本か遅延がある。
-- 検索は基準(中央値10 ms)を超えた。検索はprojectごとにDOを2回(`stats`と検索)呼ぶので、28 projectでは56回になる。
+- 検索は基準(中央値10 ms)を超えた。検索はprojectごとにDOを2回(`stats`と検索)呼ぶので、28 projectでは56回になる。`smoke`と`__shared__`の2 projectだけで測り直すと、中央値3 msに下がった(最大15 msは1回目の呼び出し)。
+- **判定: 検索は変えない**(2026-12-30にユーザーが決定)。2点から直線で見積もると、本番の規模(共有領域を含めて6 project)で4〜5 ms、10 msに届くのは20 project余りである。その規模に近づいたら、検索で`stats`を呼ばずに済ませ、projectごとの呼び出しを1回に減らす。
 
 ### 10.4 subrequestの上限(CF-9)
 
 空のprojectを26個足し、`maintenance_list_projects`を10回呼んだ。DOの呼び出しは1回あたり55回(2N+1、N=27)で50を超えるが、10回とも200で、約0.2秒だった。DOの呼び出しは50の枠に数えられないと判断する。
+
+### 10.5 Cron(CF-13)
+
+03:17 UTCの定期実行を`wrangler tail`で確かめた。`scheduled: finished`が1件、`outcome`は`ok`、`skipped_projects`は0、CPU時間は15 ms、wall時間は約2.1秒だった。期限切れのOAuthのtransaction・code・access tokenとrate limitの行も削除された。
+
+- 孤立objectの確認は、R2に本文があるprojectだけを対象にする。この回の対象は`smoke`だけで、24時間を過ぎた本文もなかった。このため、多数のprojectを巡回してDOを呼ぶ経路は、実機では通っていない。
+- 10.4節の結果から、DOの呼び出しは50の枠に数えられないと判断し、開始位置を回す処理は作らない。`skipped_projects`が0でない実行が出たら見直す。
+
+### 10.6 後片付け
+
+投入した記憶300件、空のproject 26個のD1の行、検証用のPATとOAuth接続を消した。空のprojectのDOには、projectのmetadataだけが残る。PoCのWorker`ltm-poc`は、合成データだけであることと、ほかのWorkerから参照されていないことを確かめて削除した。stagingのWorker・D1・R2は、Phase 5の移行リハーサルに使うので残す。
