@@ -433,3 +433,22 @@ deployせず、`wrangler dev`(wrangler 4.168、ローカルのD1・R2・DO)で�
 - 計画時の前提の誤りを1つ見つけて直した。tombstoneが指す本文は記憶の削除時に消えているので、存在を求めない(83件とも本文なし)。
 - 最終レビューで、wranglerが`d1 execute --json`の結果(PATのhash、UID、利用履歴)を`~/.config/.wrangler/logs/`にも残すことが分かった。リハーサルのログを削除し、scriptからはlog fileを書かせないように直した。
 - `wrangler dev`ではWorkers Free planのCPU時間を確かめられない。実際のCloudflareでの確認は、合成データを使うstagingのリハーサル(計画のTask 6)で行う。
+
+### 11.2 stagingでのリハーサル(2026-12-30、合成データ)
+
+`scripts/cloudflare/migration/synthetic.ts`の合成データ(3 projectと共有領域、記憶130件、最大のprojectに70件、利用履歴1,500件、PAT 8件)を、実際のCloudflareのFree planへ取り込んだ。本番の値は使っていない。
+
+| 確認 | 結果 |
+|---|---|
+| 1回目: `--stage worker` / `--stage d1` / `verify` | 14秒 / 6秒 / 8秒。差0、`retried`なし |
+| D1へ入れたあとの`--stage worker` | 409で停止 |
+| `LTM_MIGRATION_TOKEN`の削除 | 1〜2秒後に、取り込みAPIの6つのrouteがすべて404 |
+| 中止を想定した初期化(Worker・D1の削除と再作成、R2の本文130件の削除) | 成功 |
+| 2回目: 変更・追加・削除を含む別のデータ | 16秒 / 5秒 / 8秒。差0、`retried`なし |
+| Error 1102・`exceededCpu` | 応答では0件(やり直しなし)。tailで取れた144 eventsもすべて`ok` |
+
+CPU時間の最大値は、本文の取り込みが15 ms、本文の一覧が17 ms、文書の取り込みが3 ms、`ProjectStore` DO(索引の作り直しを含む)が131 msだった。10 msを超えるrequestはあるが、打ち切られていない(10.2節と同じ)。page上限は変えない。tailはeventを間引くので、最大値は取れた範囲の値である。
+
+- 初期化しないで2回目のデータを入れると、手元の`wrangler dev`では本文29件と文書8件が「余分」になり、照合で止まった。初期化は必要である。
+- Workerを削除して再びdeployした直後は、`/api/health`が十数秒のあいだ404と200を行き来した。
+- **原因未確定**: 2回目のdeploy直後、取り込み前に実行した`verify`が`http_500`で1度失敗した(3回の試行がすべて500)。その後の取り込みと`verify`は、すべて一度で成功した。手元の空の環境と、deployから時間がたったstagingの未初期化のDOでは再現しなかった。deploy直後の一時的な状態と推測するが、tailを取っていなかったので確かめられていない。
