@@ -393,14 +393,16 @@ Expected: すべて成功
 
 **ここでユーザーの許可を得る**: `main`へのリリース(Cloud Runにも同じcommitが入る)、本番用D1・R2の作成、本番Workerのdeploy、FirebaseのAuthorized domainsへの追加。
 
-- [ ] **Step 1:** Task 1〜5を`main`へリリースし、Cloud Runのsmokeが通ることを確かめる。
-- [ ] **Step 2:** D1`ltm-core`とR2`ltm-markdown`を作る。先に、同じ名前のものがないことを確かめる。
-- [ ] **Step 3:** `.deploy/production.json`と`.deploy/production.secrets.json`を`0600`で作る。maintenance tokenの2つはSecret Managerの本番と同じ値を画面に出さずに写し、`LTM_MIGRATION_TOKEN`は新しく作る。
-- [ ] **Step 4:** `main`のcommitから`pnpm --dir cloudflare deploy:production`を実行する。
-- [ ] **Step 5:** Authorized domainsへ本番Workerのhostを追加する。変更前の一覧を`.deploy/`に保存する。
-- [ ] **Step 6:** `/api/health`が続けて200になる(deploy直後は404と200が混ざる)まで待つ。tokenなしの`POST /api/mcp`が401(bodyは`tools/list`などの正しいJSON-RPCにする。形が違うと認証の前に400になる)、D1の`projects`が0行、R2が空であることを確かめる。`wrangler tail`を取りながら合成データで`verify`を実行し、`http_500`にならず、`extra`がすべて0であることも確かめる(読み取りだけで、何も書かない)。
+- [x] **Step 1:** Task 1〜5を`main`へリリースし、Cloud Runのsmokeが通ることを確かめる。
+- [x] **Step 2:** D1`ltm-core`とR2`ltm-markdown`を作る。先に、同じ名前のものがないことを確かめる。
+- [x] **Step 3:** `.deploy/production.json`と`.deploy/production.secrets.json`を`0600`で作る。maintenance tokenの2つはSecret Managerの本番と同じ値を画面に出さずに写し、`LTM_MIGRATION_TOKEN`は新しく作る。
+- [x] **Step 4:** `main`のcommitから`pnpm --dir cloudflare deploy:production`を実行する。
+- [x] **Step 5:** Authorized domainsへ本番Workerのhostを追加する。変更前の一覧を`.deploy/`に保存する。
+- [x] **Step 6:** `/api/health`が続けて200になる(deploy直後は404と200が混ざる)まで待つ。tokenなしの`POST /api/mcp`が401(bodyは`tools/list`などの正しいJSON-RPCにする。形が違うと認証の前に400になる)、D1の`projects`が0行、R2が空であることを確かめる。`wrangler tail`を取りながら合成データで`verify`を実行し、`http_500`にならず、`extra`がすべて0であることも確かめる(読み取りだけで、何も書かない)。
 
 この時点でも、利用者はCloud Runを使い続ける。
+
+2026-12-30に完了した。結果は`docs/cloudflare-poc-results.md` 11.3節に記録した。切替が終わるまで、本番Workerの画面でprojectを作らない(D1の`projects`が0行でなくなり、取り込みが409で止まる)。
 
 ---
 
