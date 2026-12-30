@@ -132,6 +132,10 @@ deployは、ユーザーの許可を得てから行う。Worker URL・UID・data
 
 `.deploy/`と、生成される`wrangler.deploy.staging.json`は`.gitignore`済みである。`AUTH_REQUIRED`と`MCP_OAUTH_ENABLED`は設定項目になく、必ず`1`になる。wranglerはvarsの値を画面に表示するので、出力をissueやPRへ貼らない。
 
+### CPU時間を測る
+
+`cloudflare/`で`wrangler tail <Worker名> --format json > .deploy/tail.json`を動かしながらrequestを送り、止めてから`node scripts/tail-summary.mjs .deploy/tail.json`で集計する。接続に約9秒かかる。tailはeventを間引くので、件数も必ず見る。続けて呼ぶと取得できないことがあるため、requestの間に0.8秒ほど空ける。tailの出力はURLとheaderを含むので、`.deploy/`の外へ置かない。
+
 ## stateとCron
 
 - ローカルのstate(D1・R2・DO)は`cloudflare/.wrangler/state`にある。最初からやり直すときは、`wrangler dev`を止めてからこのdirectoryを消す。

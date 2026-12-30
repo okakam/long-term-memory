@@ -333,19 +333,19 @@ claude mcp add --transport http ltm-staging "$STAGING_URL/api/mcp"
 codex mcp add ltm-staging --url "$STAGING_URL/api/mcp"
 ```
 
-- [ ] **Step 2(ユーザー): 認証する**
+- [x] **Step 2(ユーザー): 認証する**
 
 Claude Codeは`/mcp`の`Authenticate`、Codexは`codex mcp login ltm-staging`で、同意画面からcallbackまで進む。同意画面でCSP違反が出ないことをDevToolsのConsoleで確かめる。
 
-- [ ] **Step 3: 各clientからtoolを呼ぶ**
+- [x] **Step 3: 各clientからtoolを呼ぶ**
 
 `list_projects`、`remember_reference`、`search_memories`、`forget_memory`を`smoke`に対して実行し、4つとも成功することを確かめる。access tokenの期限(15分)を過ぎてからもう一度`list_projects`を呼び、refreshが働くことを確かめる。
 
-- [ ] **Step 4: 失効を確かめる**
+- [x] **Step 4: 失効を確かめる**
 
 `/settings/tokens`でClaude Codeの接続を失効し、次の呼び出しが認証エラーになること、画面を再読み込みしても一覧に戻らないことを確かめる。
 
-- [ ] **Step 5: 登録を外す**
+- [x] **Step 5: 登録を外す**
 
 `claude mcp remove ltm-staging`と`codex mcp remove ltm-staging`を実行し、本番の`long-term-memory`の登録が残っていることを確かめる。
 
@@ -363,7 +363,7 @@ Claude Codeは`/mcp`の`Authenticate`、Codexは`codex mcp login ltm-staging`で
 
 合成したevent(DO、cron、query付きURL、`exceededCpu`)で上の規則を検査する。出力にquery・project名・headerが含まれないことも検査する。
 
-- [ ] **Step 2: MCPの初回CPU時間を測る(USER-DECISION-1)**
+- [x] **Step 2: MCPの初回CPU時間を測る(USER-DECISION-1)**
 
 `initialize`・`tools/list`・`search_memories`のそれぞれについて、「再deploy → 同じrequestを10回」を3回行い、`wrangler tail --format json`の`cpuTime`と`outcome`を集計する。tailはイベントを間引くので、取得できた件数も書く。HTTP側でも503(Error 1102)の件数を数える。
 
@@ -379,7 +379,7 @@ Claude Codeは`/mcp`の`Authenticate`、Codexは`codex mcp login ltm-staging`で
 
 `smoke`へ記憶300件を入れ、記憶一覧・graph・検索・Dashboardを各20回呼ぶ。WorkerとDOの`cpuTime`、D1の読み取り行数(`wrangler d1 insights`)を記録する。Workerのp50が10 msを超えたAPIは、原因と対応案を書いてユーザーに諮る。
 
-- [ ] **Step 4: subrequestの上限を確かめる(CF-9)**
+- [x] **Step 4: subrequestの上限を確かめる(CF-9)**
 
 project`limit-01`〜`limit-26`を作り、`maintenance_list_projects`を呼ぶ(DO呼び出しは2N+1で50を超える)。成功すれば、DO呼び出しは内部サービスの1,000に数えられると判断し、Cronの開始位置を回す処理(CF-13)は作らない。失敗したら、Cronの開始位置を日付で回す修正を別PRで行う。
 

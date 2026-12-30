@@ -170,7 +170,7 @@ Task 3〜5の単体テスト(`cloudflare/test/`)で確認済み。判定は5章�
 - `maintenance_list_projects`は、projectが増えるとDO呼び出しが線形に増える。DO呼び出しがsubrequest上限のどちらに数えられるかは、まだ確かめていない。上限は50/invocationで、Cloudflare内部サービス宛は1,000である。50で見積もると、DO呼び出しだけでproject 25個(2×25+1=51)で上限を超える。現行のproject数(数個)では問題ない。
 - telemetryの書き込み(D1 1文/tool call)は`ctx.waitUntil`で応答の後に行うが、同じinvocationのD1 query数に数える。
 
-### 7.4 判定(ユーザーの判断待ち)
+### 7.4 判定(2026-12-30に解消。10.2節)
 
 初回が10 msを恒常的に超えるため、設計書5.2に従って次の選択肢を記録し、ユーザーの判断を仰ぐ。実装は第一案(WorkerでMCPを処理し、tool定義をisolate単位でcacheする)のまま切り替えていない。
 
@@ -345,3 +345,48 @@ deployせず、`wrangler dev`(wrangler 4.168、ローカルのD1・R2・DO)で�
 | 両方(採用) | 175 ms | 66 ms | 85 ms |
 
 - bundleは878.66 kB(gzip 270.23 kB、`vite build`の表示)である。
+
+## 10. Phase 4のstaging検証(2026-12-30)
+
+実在のCloudflare(Workers Free plan)へdeployしたstagingの結果である。URL・account・projectの実IDは書かない。
+
+### 10.1 smokeと実機のOAuth
+
+- `scripts/cloud-run-smoke.ts`は、変更なしでPASSした。Googleログイン、再読み込み、ログアウトも実際のbrowserで確かめた。Email/Passwordのログインは確かめていない。
+- Claude CodeとCodexの両方で、登録(DCR)・同意画面・loopback callback・tokenの取得と、`list_projects`・`remember_reference`・`search_memories`・`forget_memory`の実行に成功した。
+- Claude Codeでは、access tokenの期限(15分)を過ぎた約19分後の呼び出しで、refreshして続行できた。Codexでは期限切れ後のrefreshを個別には確かめていない。
+- `/settings/tokens`でClaude Codeの接続を失効すると、以後の`/api/mcp`は401、refreshは400になった。画面を再読み込みしても一覧へ戻らず、Codexの接続は影響を受けなかった。
+
+### 10.2 MCPのCPU時間(USER-DECISION-1)
+
+`wrangler tail --format json`の`cpuTime`を`cloudflare/scripts/tail-summary.mjs`で集計した。tailはeventを間引くので、取得できた件数を併記する。「再deploy → 同じrequestを10回」を種別ごとに3回行った。
+
+| 測定 | HTTP | tailで取得 | CPU時間 | `exceededCpu` |
+|---|---|---|---|---|
+| `initialize` | 30件すべて200 | 18件(8・10・0) | 3〜47 ms | 0 |
+| `tools/list` | 30件すべて200 | 22件(7・10・5) | 3〜48 ms | 0 |
+| `search_memories` | 30件すべて200 | 23件(10・5・8) | 5〜60 ms | 0 |
+| `remember_reference`を4並列で連続299件 | 299件すべて200 | 184件 | 中央値7 ms、最大54 ms | 0 |
+
+- **判定: 第一案(WorkerでMCPを処理する)を維持する。** 503(Error 1102)と`exceededCpu`がどちらも0件だったためである。
+- 多くのrequestのCPU時間は、Free planの公称10 msを超えた。7.2節の換算(初回10〜17 ms)より長い。今回は打ち切られなかったが、上限が厳しく適用されると失敗し得る。1102が出たら、7.4節の2(起動時の変換)、3(`McpRouter` DO)の順に検討する。
+
+### 10.3 画面の読み取りAPI
+
+`smoke`に合成した記憶300件(リンク299件)を置き、ログイン済みのbrowserから呼んだ。検索時の対象は、10.4節の空のproject 26個と`__shared__`を含む28個である。
+
+| API | tailで取得 | CPU時間 中央値 / 最大 |
+|---|---|---|
+| 記憶の一覧 | 11件 | 3 ms / 4 ms |
+| graph | 20件 | 3 ms / 7 ms |
+| 検索(28 project) | 20件 | 12 ms / 18 ms |
+| Dashboard(Worker) | 21件 | 1 ms / 16 ms |
+| Dashboard(`DashboardAggregator` DO) | 31件 | 4 ms / 9 ms |
+
+- どの応答も200で、`exceededCpu`は0件だった。graph・検索・Dashboardは、`fetch`の間に800 msを空けて各20回呼んだ値である(Dashboardは別の呼び出しも含む)。
+- `wrangler d1 insights`では、Dashboardの集計の問い合わせが1回あたり平均719行を読んだ。読み取り行数は、期間内の利用履歴の件数に比例する。ほかの主な問い合わせは1〜2行だった。insightsの実行回数は実際より少なく、標本か遅延がある。
+- 検索は基準(中央値10 ms)を超えた。検索はprojectごとにDOを2回(`stats`と検索)呼ぶので、28 projectでは56回になる。
+
+### 10.4 subrequestの上限(CF-9)
+
+空のprojectを26個足し、`maintenance_list_projects`を10回呼んだ。DOの呼び出しは1回あたり55回(2N+1、N=27)で50を超えるが、10回とも200で、約0.2秒だった。DOの呼び出しは50の枠に数えられないと判断する。
