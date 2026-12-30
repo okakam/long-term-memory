@@ -513,7 +513,7 @@ Cloud Runへ戻さないと決めたので、2週間の経過を待たずに、�
 
 ## 12. Next.jsの廃止(Phase 6a)
 
-計画は`docs/superpowers/plans/2026-12-30-remove-nextjs.md`。branchでの実装と、手元での確認まで終えた。developへのmerge、staging、本番への反映はまだである(mergeは2027-01-13以降)。
+計画は`docs/superpowers/plans/2026-12-30-remove-nextjs.md`。branchでの実装と、手元での確認まで終えた。developへのmerge、staging、本番への反映はまだである。Cloud Runを削除して待つ理由がなくなったので、2週間の確認を待たずにmergeする(2026-12-30に決定)。
 
 削除直前のcommitは、2026-12-30時点の`origin/develop`で`8c54f55`である。mergeの直前に、もう一度調べて書き直す。Next.jsアプリやCloud Run用のコンテナが必要になったら、このcommitから作業する。ただし、Cloud RunとGCPの旧データは削除済み(11.5節)なので、codeを戻すだけでは動かない。
 

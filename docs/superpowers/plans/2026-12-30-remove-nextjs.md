@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- **developへのmergeは2027-01-13以降とする。** 条件は、`docs/superpowers/plans/2026-12-30-cloudflare-cutover.md`のTask 9(切替後2週間の確認)と、全PCの再登録の確認が終わっていること。branch上の実装は先に進めてよい。
+- **developへのmergeは、切替後2週間の確認を待たない(2026-12-30に決定)。** 待つのはCloud Runへ戻せるようにするためだったが、Cloud Runは削除した。条件はCIの成功とユーザーの許可だけとする。`docs/superpowers/plans/2026-12-30-cloudflare-cutover.md`のTask 9と全PCの再登録の確認は、並行して続ける。
 - Cloudflareへのdeploy、Cloud Run・GCP・GitHub Environmentの変更は、その都度ユーザーの許可を得てから行う。このplanではGCPのリソースとデータを消さない。
 - publicリポジトリなので、Worker URL、project ID、UID、email、token、記憶名、記憶本文を、コード・文書・commit・PRに書かない。
 - 画面の見た目、URL、APIの応答、認可境界を変えない。
@@ -501,7 +501,7 @@ browserの幅1280pxと390pxで、`/`、`/dashboard`、`/projects`、`/p/<project
 
 - [ ] **Step 3: mergeの条件を確かめる**
 
-2027-01-13以降であること、切替計画のTask 9と全PCの再登録が終わっていることを確かめる。`git rev-parse origin/develop`で削除直前のcommitを調べ、`docs/cloudflare-poc-results.md`の12章へ記録する。`main`へmergeしたあと、使われなくなったrepository variable `CLOUD_RUN_DEPLOY_ENABLED`を、ユーザーの許可を得て削除する。条件を満たさなければPRをdraftのままにする。
+CIが成功していることを確かめる。`git rev-parse origin/develop`で削除直前のcommitを調べ、`docs/cloudflare-poc-results.md`の12章へ記録する。`main`へmergeしたあと、使われなくなったrepository variable `CLOUD_RUN_DEPLOY_ENABLED`を、ユーザーの許可を得て削除する。
 
 - [ ] **Step 4: PRを作り、ユーザーの許可を得てdevelopへmergeする**
 
