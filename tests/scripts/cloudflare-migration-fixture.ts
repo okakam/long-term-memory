@@ -10,7 +10,7 @@ const HASH = 'a'.repeat(64);
 
 export const key = (project: string, name: string, text: string): string => `projects/${project}/memories/${name}/${sha256(text)}.md`;
 
-/** project `alpha`(記憶1、revision1、tombstone1)と共有領域。共有領域のproject文書は本番と同じく存在しない。 */
+/** project `alpha`(記憶1、revision1、tombstone1)と共有領域。本番と同じく、tombstoneが指す本文は削除済み。共有領域のproject文書は本番と同じく存在しない。 */
 export function source(): { documents: SourceDocument[]; objects: Map<string, string>; prefix: string } {
   const text = '本文"引用"\n2行目';
   const oldText = '古い本文';
@@ -20,7 +20,7 @@ export function source(): { documents: SourceDocument[]; objects: Map<string, st
   const revisionKey = `projects/alpha/maintenance/revisions/${HASH}/rev1-${sha256(oldText)}.md`;
   return {
     prefix: 'projects',
-    objects: new Map([[memoryKey, text], [goneKey, goneText], [revisionKey, oldText]]),
+    objects: new Map([[memoryKey, text], [revisionKey, oldText]]),
     documents: [
       { path: 'projects/alpha', data: { project_id: 'alpha', owner_user_id: 'u1', created_at: AT, updated_at: AT, revision: 3 } },
       { path: 'projects/alpha/members/u1', data: { project_id: 'alpha', user_id: 'u1', role: 'owner' } },

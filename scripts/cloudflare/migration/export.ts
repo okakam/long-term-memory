@@ -2,6 +2,7 @@
 // 実行: GOOGLE_CLOUD_PROJECT=... FIREBASE_PROJECT_ID=... LTM_GCS_BUCKET=... LTM_GCS_PREFIX=... \
 //       pnpm exec tsx scripts/cloudflare/migration/export.ts cloudflare/.deploy/migration/<名前>
 // 認証はユーザーの`gcloud auth application-default login`を使う。標準出力には件数だけを出す。
+import { EventEmitter } from 'node:events';
 import { chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -93,6 +94,8 @@ function requiredEnv(name: string): string {
 
 async function readObjects(bucketName: string, prefix: string): Promise<Map<string, string>> {
   const { Storage } = await import('@google-cloud/storage');
+  // Storageのdownloadは1つのstreamへ11個以上のlistenerを付け、本文ごとに警告を出す。件数の表示が埋もれるので上限を上げる。
+  EventEmitter.defaultMaxListeners = 50;
   const [files] = await new Storage().bucket(bucketName).getFiles({ prefix: `${prefix}/` });
   // UTF-8として読めない本文は、変換後のhashがkeyと合わず`object_hash_mismatch`になる。
   const texts = await mapLimited(files, READ_CONCURRENCY, async (file) => (await file.download())[0].toString('utf8'));

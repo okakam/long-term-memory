@@ -24,7 +24,8 @@ it('content_keyからprefixを外す(memories・names・revisions・tombstones)'
     revisions: `alpha/maintenance/revisions/${'a'.repeat(64)}/rev1-${sha256('古い本文')}.md`,
     tombstones: `alpha/memories/gone/${sha256('削除した本文')}.md`,
   });
-  expect(bundle.objects.map((object) => object.key)).toEqual([...new Set(keys.map(([, value]) => value))].sort());
+  const live = keys.filter(([collection]) => collection !== 'tombstones');
+  expect(bundle.objects.map((object) => object.key)).toEqual([...new Set(live.map(([, value]) => value))].sort());
   expect(bundle.objects.every((object) => object.sha256 === sha256(object.text))).toBe(true);
 });
 
@@ -82,7 +83,15 @@ it('参照されない本文は移さず、数だけ残す', () => {
   input.objects.set(key('alpha', 'orphan', 'x'), 'x');
   const bundle = buildBundle(input);
   expect(bundle.unreferencedObjects).toBe(1);
-  expect(bundle.objects).toHaveLength(3);
+  expect(bundle.objects).toHaveLength(2);
+});
+
+it('tombstoneだけが指す本文が残っていても、削除済みの記憶なので移さない', () => {
+  const input = source();
+  input.objects.set(key('alpha', 'gone', '削除した本文'), '削除した本文');
+  const bundle = buildBundle(input);
+  expect(bundle.unreferencedObjects).toBe(1);
+  expect(JSON.stringify(bundle.objects)).not.toContain('削除した本文');
 });
 
 it('利用履歴はts・文書ID順に-N〜-1のidを持ち、expires_atはISO文字列になる', () => {

@@ -18,11 +18,11 @@ export type MigrationTelemetryRow = TelemetryFields & { id: number; expires_at: 
 export interface MigrationBundle {
   /** keyはproject ID(共有領域は`__shared__`)。文書はpath順。 */
   projects: Record<string, MigrationDocument[]>;
-  /** どれかの文書が参照する本文だけ。key順。 */
+  /** 記憶・name・棚卸しのrevisionが参照する本文だけ。key順。 */
   objects: MigrationObject[];
   auth: { projects: ProjectRecord[]; members: MemberRecord[]; tokens: TokenRecord[] };
   telemetry: MigrationTelemetryRow[];
-  /** どの文書も参照しないので移さなかった本文の数。 */
+  /** 記憶からもrevisionからも参照されないので移さなかった本文の数。 */
   unreferencedObjects: number;
 }
 
@@ -152,10 +152,13 @@ export function buildBundle(input: { documents: SourceDocument[]; objects: Map<s
     if (contentKey !== undefined) {
       if (typeof contentKey !== 'string') throw new MigrationError('invalid_record');
       const key = rewriteContentKey(contentKey, prefix, projectId);
-      addObject(contentKey, key, rest.content_hash);
       data = { ...document.data, content_key: key };
-      // tombstoneの文書IDはsha256(content_key)。
-      if (collection === 'tombstones') path = [...segments.slice(0, -1), computeHash(key)].join('/');
+      if (collection === 'tombstones') {
+        // 削除した記憶の印。本文は削除済みなので探さない(残っていても移さない)。文書IDはsha256(content_key)。
+        path = [...segments.slice(0, -1), computeHash(key)].join('/');
+      } else {
+        addObject(contentKey, key, rest.content_hash);
+      }
     }
     if (collection === '') auth.projects.push(pick<ProjectRecord>(data, PROJECT_FIELDS));
     if (collection === 'members') auth.members.push(exact<MemberRecord>(data, MEMBER_FIELDS));

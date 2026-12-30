@@ -38,7 +38,7 @@
 | 利用履歴(`telemetryEvents`) | 1,245 |
 | GCS object | 156(274,283 bytes、1件の最大4,866 bytes)。参照されているのは141、残り15はどの文書も参照しない |
 
-- 参照先のGCS objectが欠けている文書は0件だった。文書1件の最大は約1,600文字である。
+- 記憶・name・revisionの参照先が欠けている文書は0件だった。tombstone 83件が指す本文は、記憶の削除時に消えていて存在しない(正常。移行では本文を探さない)。文書1件の最大は約1,600文字である。
 - JSONにできない値は`telemetryEvents.expires_at`(Timestamp)だけである。
 - GCSのkeyを持つfieldは、memories・names・revisions・tombstonesの`content_key`だけである。GCSのkeyは`<prefix>/<project>/…`、R2のkeyは`<project>/…`なので、書き換えが要る。
 - tombstoneの文書IDは`sha256(content_key)`である(83件すべて一致)。keyを書き換えると、IDも計算し直す必要がある。
@@ -117,7 +117,7 @@ export async function readBundle(directory: string): Promise<MigrationBundle>;
 
 `FirestoreRoot`は`listCollections`・`listDocuments`・`getAll`だけを持つ最小のinterfaceとし、testではfakeを渡す。`MigrationError`のmessageはcodeだけにする。
 
-- [ ] **Step 1: 変換の失敗するtestを書く**
+- [x] **Step 1: 変換の失敗するtestを書く**
 
 `buildBundle`を、prefix `projects`、通常project `alpha`、共有領域`_shared`を持つ小さな入力で確かめる。
 
@@ -132,23 +132,23 @@ export async function readBundle(directory: string): Promise<MigrationBundle>;
 | `OAuthのcollectionは移行しない` | 最上位の`oauth*` 8つは、bundleのどこにも現れない |
 | `content_key以外にGCSのkeyがあれば失敗する` | `data.extra = 'projects/alpha/…'`で`unexpected_object_key` |
 | `別projectのkeyを指す文書は失敗する` | `foreign_object_key` |
-| `参照先の本文がない、又はhashが違えば失敗する` | `object_missing`、`object_hash_mismatch` |
+| `参照先の本文がない、又はhashが違えば失敗する` | `object_missing`、`object_hash_mismatch`。tombstoneは対象外 |
 | `参照されない本文は移さず、数だけ残す` | `unreferencedObjects === 1` |
 | `利用履歴はts順に-N〜-1のidを持つ` | 3件で`-3, -2, -1`。同じtsは文書ID順 |
 | `expires_atのTimestampをISO文字列にする` | `toDate()`を持つ値が`toISOString()`の値になる。ほかの場所にJSONにできない値があれば`unsupported_value` |
 
 知っているcollectionは、`projects`直下の`members`・`memories`・`names`・`tombstones`・`maintenance`・`maintenanceEvents`・`maintenanceOperations`・`maintenanceLinkObservations`・`curationRuns`・`sharedCurationCursors`・`deferredCandidates`・`sharedRestoreRequests`、入れ子の`memories/*/revisions`・`curationRuns/*/pages`、最上位の`mcpTokens`・`telemetryEvents`・`oauthClients`・`oauthAuthorizationTransactions`・`oauthAuthorizationCodes`・`oauthAccessTokens`・`oauthRefreshTokens`・`oauthGrants`・`oauthGrantCredentials`・`oauthRateLimits`とする。
 
-- [ ] **Step 2: 失敗を確かめる**
+- [x] **Step 2: 失敗を確かめる**
 
 Run: `pnpm exec vitest run tests/scripts/cloudflare-migration-transform.test.ts`
 Expected: FAIL(moduleがない)
 
-- [ ] **Step 3: `format.ts`と`transform.ts`を実装する**
+- [x] **Step 3: `format.ts`と`transform.ts`を実装する**
 
 本文のhashは`src/lib/markdown/hash.ts`の`computeHash`を使う。`format.ts`は`src/lib/workers-safe.ts`の一覧へ足す。
 
-- [ ] **Step 4: 書き出しの失敗するtestを書き、実装する**
+- [x] **Step 4: 書き出しの失敗するtestを書き、実装する**
 
 `tests/scripts/cloudflare-migration-export.test.ts`で次を確かめる。
 
@@ -159,7 +159,7 @@ Expected: FAIL(moduleがない)
 
 CLIは`pnpm exec tsx scripts/cloudflare/migration/export.ts <directory>`とし、環境変数は`measure-production-data.ts`と同じ(`GOOGLE_CLOUD_PROJECT`、`FIREBASE_PROJECT_ID`、`LTM_GCS_BUCKET`、`LTM_GCS_PREFIX`)。標準出力は種類別の件数だけにする。GCSは同時に8件まで読む。
 
-- [ ] **Step 5: testを通してcommitする**
+- [x] **Step 5: testを通してcommitする**
 
 Run: `pnpm exec vitest run tests/scripts/cloudflare-migration-transform.test.ts tests/scripts/cloudflare-migration-export.test.ts tests/lib/workers-safe.test.ts`
 Expected: PASS
@@ -189,6 +189,7 @@ git commit -m "feat(cloudflare): 本番データの書き出しと新形式へ�
 | `POST /api/migration/projects/:id/documents` `{ documents: MigrationDocument[] }` | `{ written: number }` |
 | `GET /api/migration/projects/:id/documents?after=` | `{ documents: MigrationDocument[], next: string \| null }`。path順 |
 | `POST /api/migration/projects/:id/reindex` | `{ documents: number, indexed: number }`。記憶の文書数と索引の件数 |
+| `GET /api/migration/projects/:id/index` | 同上(索引を作り直さない。D1へ入れたあとの照合用) |
 
 ```ts
 // ProjectStore
@@ -197,7 +198,7 @@ exportDocuments(projectId: string, after: string | null): Promise<{ documents: M
 rebuildIndex(projectId: string): Promise<{ documents: number; indexed: number }>;
 ```
 
-- [ ] **Step 1: 失敗するtestを書く**
+- [x] **Step 1: 失敗するtestを書く**
 
 | test名 | 期待値 |
 |---|---|
@@ -214,12 +215,12 @@ rebuildIndex(projectId: string): Promise<{ documents: number; indexed: number }>
 | `本文が欠けた記憶があると、indexedがdocumentsより小さい` | `documents: 2, indexed: 1` |
 | `同じpageを2回送っても結果が同じ` | 文書数と索引の件数が変わらない |
 
-- [ ] **Step 2: 失敗を確かめる**
+- [x] **Step 2: 失敗を確かめる**
 
 Run: `pnpm --dir cloudflare build:web && pnpm --dir cloudflare exec vitest run test/migration-routes.test.ts`
 Expected: FAIL(404)
 
-- [ ] **Step 3: 実装する**
+- [x] **Step 3: 実装する**
 
 - tokenの比較は、`src/lib/maintenance/auth.ts`と同じく長さを見てから`timingSafeEqual`で行う。
 - R2へは`put`の`sha256`を指定して入れる。page内の全件のhashを先に検査してから書く。
@@ -227,7 +228,7 @@ Expected: FAIL(404)
 - `exportDocuments`と文書数の集計に使う`page(after, limit)`を、`DoDocumentGateway`へ足す。
 - 応答とlogに、key・path・本文を出さない。
 
-- [ ] **Step 4: testを通してcommitする**
+- [x] **Step 4: testを通してcommitする**
 
 Run(並行): `pnpm --dir cloudflare exec vitest run --shard=1/2`、`--shard=2/2`、`pnpm --dir cloudflare typecheck`
 Expected: すべてPASS
@@ -270,7 +271,7 @@ pnpm exec tsx scripts/cloudflare/migration/verify.ts <bundle> --url <origin> [--
 
 tokenは環境変数`LTM_MIGRATION_TOKEN`で渡す。引数では受け取らない。
 
-- [ ] **Step 1: 失敗するtestを書く**
+- [x] **Step 1: 失敗するtestを書く**
 
 - `renderD1Sql`の出力を`better-sqlite3`のメモリDBで、`0001_auth.sql`と`0002_web.sql`のあとに実行する。読み戻した行が元と一致する。labelは`it's "x"\n日本語; DROP TABLE projects;--`、nullのfieldも含める。
 - 同じSQLを2回実行しても、行数が変わらない(`ON CONFLICT DO NOTHING`)。
@@ -278,19 +279,19 @@ tokenは環境変数`LTM_MIGRATION_TOKEN`で渡す。引数では受け取らな
 - `compare`は、本文・文書・4つの表のそれぞれで、欠け・余分・変更を1件ずつ検出する。objectのkey順の違いは差にしない。`tables: null`なら表を比べない。
 - workerdのtestで、負のIDの行がある`telemetry_events`へ`D1TelemetryStore`が記録すると、移行した行を壊さずに追加され、`rows()`が時刻順になる。
 
-- [ ] **Step 2: 失敗を確かめる**
+- [x] **Step 2: 失敗を確かめる**
 
 Run: `pnpm exec vitest run tests/scripts/cloudflare-migration-d1-sql.test.ts tests/scripts/cloudflare-migration-verify.test.ts`
 Expected: FAIL(moduleがない)
 
-- [ ] **Step 3: 実装する**
+- [x] **Step 3: 実装する**
 
 - `--stage worker`は、R2の本文、projectごとの文書、`reindex`の順に送る。`documents !== indexed`のprojectが1つでもあれば失敗する。通信の失敗と5xxは3回までやり直し、4xxはすぐ止める。
 - `--stage d1`は、先に`verify`と同じ照合をR2とDOに対して行い、差があればD1へ書かない。SQLは`0600`の一時fileに書き、`wrangler d1 execute --file`で流して、終わったら消す。
 - D1の読み取りは`wrangler d1 execute --command … --json`を使い、出力は画面に出さない。
 - `verify`は、対象ごとの件数と差の数だけを表示し、差があればexit 1にする。
 
-- [ ] **Step 4: testを通してcommitする**
+- [x] **Step 4: testを通してcommitする**
 
 Run: `pnpm exec vitest run tests/scripts`と`pnpm --dir cloudflare exec vitest run test/migration-telemetry-id.test.ts`
 Expected: PASS
@@ -306,23 +307,23 @@ git commit -m "feat(cloudflare): 取り込みと全件照合のscriptを追加"
 
 書き出しは本番の読み取りだけで、データはこのPCの外へ出ない。
 
-- [ ] **Step 1: 書き出す**
+- [x] **Step 1: 書き出す**
 
 `cloudflare/.deploy/migration/rehearsal`へ書き出す。Expected: 件数が「事前調査」の表と同じか、その後に増えた分だけ多い。
 
-- [ ] **Step 2: 空の`wrangler dev`を起動する**
+- [x] **Step 2: 空の`wrangler dev`を起動する**
 
 `--persist-to`にscratchの新しいdirectoryを指定し、ローカル用に作った`LTM_MIGRATION_TOKEN`を渡す。`0001`と`0002`のmigrationを適用する。
 
-- [ ] **Step 3: 取り込んで照合する**
+- [x] **Step 3: 取り込んで照合する**
 
 `--stage worker`、`--stage d1`、`verify`の順に実行する。Expected: 差が0で、exit 0。
 
-- [ ] **Step 4: 失敗したときの動きを確かめる**
+- [x] **Step 4: 失敗したときの動きを確かめる**
 
 別の空のdirectoryで`--stage worker`を途中で止め、もう一度実行して`verify`が通ることを確かめる。D1へ入れたあとに`--stage worker`を実行し、409で止まることも確かめる。
 
-- [ ] **Step 5: 片付けて記録する**
+- [x] **Step 5: 片付けて記録する**
 
 `wrangler dev`のstateとリハーサルの書き出しを削除する。件数と結果を`docs/cloudflare-poc-results.md`の11章に書いてcommitする。
 

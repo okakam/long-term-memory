@@ -407,3 +407,28 @@ deployせず、`wrangler dev`(wrangler 4.168、ローカルのD1・R2・DO)で�
 ### 10.6 後片付け
 
 投入した記憶300件、空のproject 26個のD1の行、検証用のPATとOAuth接続を消した。空のprojectのDOには、projectのmetadataだけが残る。PoCのWorker`ltm-poc`は、合成データだけであることと、ほかのWorkerから参照されていないことを確かめて削除した。stagingのWorker・D1・R2は、Phase 5の移行リハーサルに使うので残す。
+
+## 11. 本番移行(Phase 5)
+
+### 11.1 手元でのリハーサル(2026-12-30、本番データ)
+
+本番のFirestoreとGCSを読み取り専用で書き出し、手元の空の`wrangler dev`へ取り込んだ。データはこのPCの外へ出していない。書き出しと取り込み先のstateは、確認後に削除した。
+
+| 対象 | 件数 |
+|---|---|
+| DOの文書(project・member・記憶・name・tombstone・棚卸し・curation) | 402 |
+| 記憶 / 検索indexの件数 | 126 / 126 |
+| R2の本文(記憶126、棚卸しのrevision 15) | 141 |
+| 参照されず、移さなかった本文 | 15 |
+| PAT / 利用履歴 | 8 / 1,247 |
+
+| 確認 | 結果 |
+|---|---|
+| `--stage worker` → `--stage d1` → `verify` | 全対象で差0 |
+| 何も入れずに`--stage d1` | 欠けを検出して停止し、D1へ書かない |
+| D1へ入れたあとに`--stage worker`を再実行 | 409で停止。再度の`verify`も差0 |
+| 本文を送る途中で強制終了(131件の欠け) | `verify`が検出。同じ書き出しからやり直して差0 |
+| 文書を送る途中で強制終了(290件の欠け) | 同上 |
+
+- 計画時の前提の誤りを1つ見つけて直した。tombstoneが指す本文は記憶の削除時に消えているので、存在を求めない(83件とも本文なし)。
+- `wrangler dev`ではWorkers Free planのCPU時間を確かめられない。実際のCloudflareでの確認は、合成データを使うstagingのリハーサル(計画のTask 6)で行う。
