@@ -112,5 +112,11 @@ export function migrationRoutes(): Hono<{ Bindings: Env }> {
     const projectId = c.req.param('id');
     return c.json(await store(c, projectId).rebuildIndex(projectId));
   });
+
+  // 索引の件数。`reindex`はD1へ入れたあとは閉じるので、最後の照合はこちらで行う。
+  routes.get('/api/migration/projects/:id/index', async (c) => {
+    const projectId = c.req.param('id');
+    return c.json(await store(c, projectId).indexCounts(projectId));
+  });
   return routes;
 }

@@ -175,13 +175,20 @@ export class ProjectStore extends DurableObject<Env> {
   }
 
   /**
-   * データ移行の最後に検索indexを作り直し、記憶の文書数とindexの件数を返す。
+   * データ移行の最後に検索indexを作り直し、`indexCounts`の値を返す。
    * `reindex`は本文や項目が合わない記憶を黙って飛ばすので、呼び出し側が2つの数を比べる。
    */
   async rebuildIndex(projectIdInput: string): Promise<{ documents: number; indexed: number }> {
     const { projectId, service } = await this.bind(projectIdInput);
     await service.reindex(projectId);
+    return this.indexCounts(projectId);
+  }
+
+  /** データ移行の照合用。記憶の文書数と検索indexの件数。読むだけなので、未初期化のDOをprojectに結び付けない。 */
+  async indexCounts(projectIdInput: string): Promise<{ documents: number; indexed: number }> {
+    const projectId = assertProjectId(projectIdInput);
     const documents = await this.gateway.list(`${firestoreProjectPath(projectId)}/memories`);
-    return { documents: documents.length, indexed: (await this.stats(projectId)).count };
+    const rows = await this.index.query<{ count: number }>('SELECT COUNT(*) AS count FROM memories WHERE project_id = ?', [projectId]);
+    return { documents: documents.length, indexed: Number(rows[0]?.count ?? 0) };
   }
 }

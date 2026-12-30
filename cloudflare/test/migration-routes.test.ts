@@ -64,6 +64,7 @@ const routes = (project: string): Array<['GET' | 'POST', string, unknown?]> => [
   ['POST', `/api/migration/projects/${project}/documents`, { documents: [{ path: `projects/${project}/names/n`, data: {} }] }],
   ['GET', `/api/migration/projects/${project}/documents`],
   ['POST', `/api/migration/projects/${project}/reindex`],
+  ['GET', `/api/migration/projects/${project}/index`],
 ];
 
 it('LTM_MIGRATION_TOKENがない、又は32文字未満なら、全routeが未定義のAPIと同じ404になる', async () => {
@@ -174,6 +175,9 @@ it('reindexのあと、取得・検索・件数で読める。同じ内容を2�
     expect(await call('POST', `/api/migration/projects/${project}/reindex`)).toEqual({ status: 200, json: { documents: 2, indexed: 2 } });
   }
   await authStore.createProject(project, 'u1');
+  // 索引の作り直しはD1へ入れたあとは閉じるが、件数は確かめられる。
+  expect((await call('POST', `/api/migration/projects/${project}/reindex`)).status).toBe(409);
+  expect(await call('GET', `/api/migration/projects/${project}/index`)).toEqual({ status: 200, json: { documents: 2, indexed: 2 } });
   const router = new DoMemoryRouter(env, authStore, { grantsSharedWrite: false });
   expect((await router.get(project, 'deploy-steps')).body).toContain('本番デプロイ');
   expect((await router.searchAssociative(project, '長期記憶')).map((item) => item.name)).toEqual(['deploy-steps']);
