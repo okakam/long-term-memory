@@ -1,6 +1,6 @@
 # Google Cloud CLI / Firebase / Cloud Run 実行環境セットアップ
 
-> 2026-12-30に本番をCloudflare Workersへ移した。Cloud Run・Firestore・GCS・Artifact Registry・Secret Manager・Workload Identity Federationの手順は、戻す場合と削除のための記録である。
+> 2026-12-30に本番をCloudflare Workersへ移した。Cloud Run・Firestore・GCS・Artifact Registry・Secret Manager・Workload Identity Federationの手順は記録で、対象のリソースは同日に削除した(`docs/cloudflare-poc-results.md` 11.5節)。
 >
 > **Firebase AuthenticationとIdentity Platform、Blocking Functions(`functions/`)の手順は現役である。** Workerも同じFirebaseプロジェクトでログインを確かめるので、変更とdeployはこの文書の手順で行う。
 

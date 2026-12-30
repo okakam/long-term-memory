@@ -496,11 +496,26 @@ CPU時間の最大値は、本文の取り込みが15 ms、本文の一覧が17 
 - 未確認: ほかのPCとCodexの再登録、新環境での日次の棚卸しとCron(初回は2026-12-31)。
 - 棚卸し用のローカルのコピーは`main`より古いが、棚卸しのscriptに違いはない。
 
+### 11.5 Cloud Run関連リソースの削除(2026-12-30)
+
+Cloud Runへ戻さないと決めたので、2週間の経過を待たずに、データを持たないリソースを削除した。続けて、ユーザーの許可を得て旧データも削除した。
+
+| 区分 | 対象 |
+|---|---|
+| 削除 | Cloud Runの`long-term-memory`、`ltm.okakam.net`のdomain mapping、Artifact Registryの`cloud-run-source-deploy`、deploy用source bucket、Secret 2件、WIF pool `github`、`ltm-deploy`・`ltm-runtime`とそのIAM |
+| 維持(使用中) | Firebase Auth、Blocking Functions 2件と、そのimage・source |
+| 削除(旧データ) | Firestoreの`(default)`、GCSの本文bucket(161 object) |
+
+- 旧データを除く削除のあと、Blocking Functions 2件が`ACTIVE`のままであることを確かめた。
+- **解決済み**: Blocking Functionsは認証設定に登録されておらず、呼ばれていなかった(監査ログでは、削除より前の同日01:19 UTCの時点で空)。projectの種別が`FIREBASE_AUTH`で、登録が拒否されていた。ユーザーがIdentity Platformへアップグレードしたあと、11:28 UTCに`beforeCreate`・`beforeSignIn`を登録した。`example.com`のアカウント作成が`email domain is not allowed`で拒否されることを確かめた。登録後に`@okakam.net`でログインできることは、ユーザーが確かめた。`beforeSignIn`による拒否は未確認である。
+- 続けて、Firestoreのrules、認証の承認済みドメイン2件(旧Cloud Runとstaging)、GitHubの`production` Environmentのsecretsとvariables、使われていないrepository secret 2件、Cloudflareのstaging(Worker・D1・R2、合成データだけ)を削除し、Cloud Runのsmoke用PAT 6件を失効した。棚卸し用と`claude.ai`のPATは残した。
+- repository variable `CLOUD_RUN_DEPLOY_ENABLED=0`は、workflowからdeploy jobを消すまで残す。
+
 ## 12. Next.jsの廃止(Phase 6a)
 
 計画は`docs/superpowers/plans/2026-12-30-remove-nextjs.md`。branchでの実装と、手元での確認まで終えた。developへのmerge、staging、本番への反映はまだである(mergeは2027-01-13以降)。
 
-削除直前のcommitは、2026-12-30時点の`origin/develop`で`5b0c7f5`である。mergeの直前に、もう一度調べて書き直す。Next.jsアプリやCloud Run用のコンテナが必要になったら、このcommitから作業する。
+削除直前のcommitは、2026-12-30時点の`origin/develop`で`8c54f55`である。mergeの直前に、もう一度調べて書き直す。Next.jsアプリやCloud Run用のコンテナが必要になったら、このcommitから作業する。ただし、Cloud RunとGCPの旧データは削除済み(11.5節)なので、codeを戻すだけでは動かない。
 
 ### 12.1 cleanなworktreeでの検査(2026-12-30)
 
@@ -533,4 +548,4 @@ CPU時間の最大値は、本文の取り込みが15 ms、本文の一覧が17 
 - 画面の確認では、`.dev.vars`のFirebaseの値にダミーを入れた。空のままだと`GET /api/auth/config`が503になり、console errorが1件出る(`cloudflare/README.md`に記載の挙動)。
 - 開発コンテナのimageは`docker build`で作り、CLIの導入を確かめた。確認に使ったPCに`docker compose`がないため、`docker compose config`とVS Codeでのport転送、`postCreateCommand`は未確認である。
 - レビューで、`/api/auth/config`の取得に一度失敗すると、再試行でログインできてもHeaderが未ログインの表示のまま残る不具合が見つかり、直した。stagingでも、失敗のあとの再試行でpopupが開き、ログアウトできることを確かめる。
-- 実際のFirebaseでのログイン・ログアウトと、OAuthの途中のログインから同意画面への移動は、stagingで確かめる(計画のTask 7 Step 5)。
+- 実際のFirebaseでのログイン・ログアウトと、OAuthの途中のログインから同意画面への移動は、stagingで確かめる(計画のTask 7 Step 5)。stagingは削除した(11.5節)ので、先に作り直し、Firebase Authの承認済みドメインにも登録し直す。

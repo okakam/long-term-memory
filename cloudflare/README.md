@@ -1,6 +1,6 @@
 # cloudflare/(Cloudflare Workers版)
 
-Cloud Run版を置き換えるWorker(Hono、Durable Objects、D1、R2)。2026-12-30から本番で動いている。deployはユーザーの許可を得て行う。Cloud Runは、戻せるように停止したまま2週間残す。設計は`docs/superpowers/specs/2026-11-28-cloudflare-migration-design.md`、計画は`docs/superpowers/plans/2026-11-28-cloudflare-migration.md`(ロードマップ)とその分割計画、計測は`docs/cloudflare-poc-results.md`にある。
+Cloud Run版を置き換えるWorker(Hono、Durable Objects、D1、R2)。2026-12-30から本番で動いている。deployはユーザーの許可を得て行う。Cloud Runは2026-12-30に削除したので、戻せない。設計は`docs/superpowers/specs/2026-11-28-cloudflare-migration-design.md`、計画は`docs/superpowers/plans/2026-11-28-cloudflare-migration.md`(ロードマップ)とその分割計画、計測は`docs/cloudflare-poc-results.md`にある。
 
 ## 構成
 
@@ -157,6 +157,8 @@ deployは、ユーザーの許可を得てから行う。Worker URL・UID・data
 書き出したデータは本番の記憶を含むので、`cloudflare/.deploy/migration/`の外へ置かず、stagingへ入れない。
 
 ### 切替を中止したあと、もう一度移行する
+
+(2026-12-30にCloud Runと旧データを削除したため、この手順はもう使わない。記録として残す。)
 
 取り込みは追加と上書きだけなので、Cloud Runを再開したあとの新しい書き出しは、前回入れたデータが「余分」になって照合で止まる。先に新環境を空へ戻す。どれも本番のリソースの削除なので、ユーザーの許可を得て、対象の名前を確かめてから行う。中止後に新環境へ書いた記憶も消える。
 

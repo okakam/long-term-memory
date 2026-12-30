@@ -24,7 +24,7 @@ Firebase Authenticationの設定とBlocking Functionsのdeployは、`gcloud`とF
 
 Cloudflare Workers Free planだけで動かす。Worker(Hono)、Durable Objects、D1、R2、Static Assets、Cron Triggersを使う。ログインの本人確認だけはFirebase Authentication with Identity Platformを使い続ける。
 
-2026-12-30にCloud Run・Firestore・GCSから切り替えた。Cloud RunとGCPのデータは、戻せるように停止したまま残してあり、削除は別の計画で行う。Next.jsアプリとCloud Run用のコンテナ・CIはリポジトリから削除した。
+2026-12-30にCloud Run・Firestore・GCSから切り替えた。Cloud RunとFirestore・GCSの旧データは同日に削除し、戻せない(`docs/cloudflare-poc-results.md` 11.5節)。Firebase AuthとBlocking Functionsは使い続ける。Next.jsアプリとCloud Run用のコンテナ・CIはリポジトリから削除した。
 
 有料planが必須になったら作業を止め、設計書を改訂する。
 

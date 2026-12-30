@@ -32,7 +32,7 @@
 
 ### Cloud Runへ戻す場合
 
-いまの戻し方は、残してあるCloud Runのrevisionのingressを開けることで、リポジトリのcodeは使わない。このplanをmergeしても、その手順は変わらない。ただし、`main`から新しいrevisionをdeployすることはできなくなる。必要になったら、Task 7で記録する削除直前のcommitから作業する。
+2026-12-30にCloud Runと旧データを削除したので、戻せない(`docs/cloudflare-poc-results.md` 11.5節)。以前のcodeが必要になったら、Task 7で記録する削除直前のcommitを見る。
 
 ## Review Focus
 
@@ -501,13 +501,15 @@ browserの幅1280pxと390pxで、`/`、`/dashboard`、`/projects`、`/p/<project
 
 - [ ] **Step 3: mergeの条件を確かめる**
 
-2027-01-13以降であること、切替計画のTask 9と全PCの再登録が終わっていることを確かめる。`git rev-parse origin/develop`で削除直前のcommitを調べ、`docs/cloudflare-poc-results.md`の12章へ記録する。条件を満たさなければPRをdraftのままにする。
+2027-01-13以降であること、切替計画のTask 9と全PCの再登録が終わっていることを確かめる。`git rev-parse origin/develop`で削除直前のcommitを調べ、`docs/cloudflare-poc-results.md`の12章へ記録する。`main`へmergeしたあと、使われなくなったrepository variable `CLOUD_RUN_DEPLOY_ENABLED`を、ユーザーの許可を得て削除する。条件を満たさなければPRをdraftのままにする。
 
 - [ ] **Step 4: PRを作り、ユーザーの許可を得てdevelopへmergeする**
 
 CIのjob `test`・`functions`・`cloudflare`が、すべて成功していること。
 
 - [ ] **Step 5: ユーザーの許可を得てstagingへdeployし、確かめる**
+
+stagingは2026-12-30に削除したので、先に`cloudflare/README.md`の手順でD1・R2を作り直し、Firebase Authの承認済みドメインへ登録する。
 
 Run: `node cloudflare/scripts/deploy.mjs staging`
 
