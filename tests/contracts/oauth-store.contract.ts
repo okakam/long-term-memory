@@ -14,7 +14,7 @@ import type {
 /** 元は`tests/lib/oauth/sqlite-store.test.ts`。ルート(better-sqlite3)とworkerd(D1)で実行する。openは空のstoreを返す。 */
 export type OAuthStoreOpener = () => Promise<OAuthStoreLike>;
 
-function client(): OAuthClient {
+export function client(): OAuthClient {
   return {
     id: 'client-1',
     client_id: 'client-1',
@@ -47,7 +47,7 @@ function authorizationCode(): OAuthAuthorizationCode {
   };
 }
 
-function tokenSet(overrides: Partial<OAuthTokenSet> = {}): OAuthTokenSet {
+export function tokenSet(overrides: Partial<OAuthTokenSet> = {}): OAuthTokenSet {
   const grant: OAuthGrantSummary = {
     id: 'grant-1',
     user_id: 'user-1',
@@ -206,6 +206,24 @@ export function defineOAuthStoreContract(name: string, open: OAuthStoreOpener): 
       await expect(store.rotateRefreshToken({ ...base, resource: first.grant.resource })).resolves.toMatchObject({ grant: { id: 'grant-1' } });
       await expect(store.findAccessTokenByHash(hashOpaqueSecret('access-next'))).resolves.toMatchObject({ grant_id: 'grant-1' });
       expect((await store.listGrants('user-1'))[0].last_used_at).toBe('2026-09-21T00:02:00.000Z');
+    }));
+
+    test('grantが失効済みなら、失効の付いていないtokenも失効として扱い、rotateしない', () => run(async (store) => {
+      const first = tokenSet();
+      const revokedAt = '2026-09-21T00:01:00.000Z';
+      await store.registerClient(client());
+      await store.createTokenSet({ ...first, grant: { ...first.grant, revoked_at: revokedAt } });
+      await expect(store.findAccessTokenByHash(first.accessToken.token_hash)).resolves.toMatchObject({ id: 'access-1', revoked_at: revokedAt });
+      await expect(store.findRefreshTokenByHash(first.refreshToken.token_hash)).resolves.toMatchObject({ id: 'refresh-1', revoked_at: revokedAt });
+      const next = tokenSet({
+        accessToken: { ...first.accessToken, id: 'access-2', token_hash: hashOpaqueSecret('access-next') },
+        refreshToken: { ...first.refreshToken, id: 'refresh-2', token_hash: hashOpaqueSecret('refresh-next') },
+      });
+      await expect(store.rotateRefreshToken({
+        refreshTokenHash: first.refreshToken.token_hash, clientId: 'client-1', resource: null, now: '2026-09-21T00:02:00.000Z', next,
+      })).resolves.toBeNull();
+      await expect(store.findAccessTokenByHash(hashOpaqueSecret('access-next'))).resolves.toBeNull();
+      await expect(store.findRefreshTokenByHash(hashOpaqueSecret('refresh-next'))).resolves.toBeNull();
     }));
 
     test('authorization transactionはcsrfが一致したときに一回だけ消費する', () => run(async (store) => {

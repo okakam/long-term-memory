@@ -66,6 +66,23 @@ export function tokenSetStatements(value: OAuthTokenSet): SqlStatement[] {
   ];
 }
 
+/**
+ * tokenをgrantの失効も反映して読む。token行に失効が付いていなくても、grantが失効済みなら`revoked_at`を返す。
+ * 失効とtokenの発行が重なって有効な行が残っても、失効した接続のtokenを使わせない。
+ */
+function tokenByHashSql(table: 'oauth_access_tokens' | 'oauth_refresh_tokens', columns: string[]): string {
+  return `SELECT ${columns.map((column) => `t.${column}`).join(', ')}, COALESCE(t.revoked_at, g.revoked_at) AS revoked_at FROM ${table} t ` +
+    'JOIN oauth_grants g ON g.id = t.grant_id WHERE t.token_hash = ?';
+}
+
+const ACCESS_TOKEN_BY_HASH = tokenByHashSql('oauth_access_tokens', [
+  'id', 'token_hash', 'token_prefix', 'user_id', 'client_id', 'grant_id', 'scope', 'resource', 'created_at', 'last_used_at', 'expires_at',
+]);
+const REFRESH_TOKEN_BY_HASH = tokenByHashSql('oauth_refresh_tokens', [
+  'id', 'token_hash', 'token_prefix', 'family_id', 'user_id', 'client_id', 'grant_id', 'scope', 'resource', 'created_at', 'expires_at',
+  'last_used_at', 'replaced_at',
+]);
+
 export function accessTokenStatement(value: OAuthAccessToken): SqlStatement {
   return {
     sql: 'INSERT INTO oauth_access_tokens ' +
@@ -187,18 +204,18 @@ export class SqliteOAuthStore implements OAuthStoreLike {
   }
 
   async findAccessTokenByHash(hash: string): Promise<OAuthAccessToken | null> {
-    const rows = await this.db.query<OAuthAccessToken>('SELECT * FROM oauth_access_tokens WHERE token_hash = ?', [hash]);
+    const rows = await this.db.query<OAuthAccessToken>(ACCESS_TOKEN_BY_HASH, [hash]);
     return rows[0] ?? null;
   }
 
   async findRefreshTokenByHash(hash: string): Promise<OAuthRefreshToken | null> {
-    const rows = await this.db.query<OAuthRefreshToken>('SELECT * FROM oauth_refresh_tokens WHERE token_hash = ?', [hash]);
+    const rows = await this.db.query<OAuthRefreshToken>(REFRESH_TOKEN_BY_HASH, [hash]);
     return rows[0] ?? null;
   }
 
   async rotateRefreshToken(input: RotateRefreshTokenInput): Promise<OAuthRefreshTokenRotation> {
     return this.db.transaction(async (tx) => {
-      const rows = await tx.query<OAuthRefreshToken>('SELECT * FROM oauth_refresh_tokens WHERE token_hash = ?', [input.refreshTokenHash]);
+      const rows = await tx.query<OAuthRefreshToken>(REFRESH_TOKEN_BY_HASH, [input.refreshTokenHash]);
       const current = rows[0];
       if (!current || current.client_id !== input.clientId || current.revoked_at || current.replaced_at
         || Date.parse(current.expires_at) <= Date.parse(input.now)

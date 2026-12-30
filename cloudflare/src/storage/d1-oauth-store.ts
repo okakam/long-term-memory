@@ -1,4 +1,4 @@
-import { SqliteOAuthStore, accessTokenStatement, refreshTokenStatement, tokenSetStatements, transactionHash } from '@/lib/oauth/sqlite-store';
+import { SqliteOAuthStore, accessTokenStatement, refreshTokenStatement, tokenSetStatements, transactionHash, type SqlStatement } from '@/lib/oauth/sqlite-store';
 import type {
   ConsumeAuthorizationCodeInput,
   OAuthAuthorizationCode,
@@ -27,6 +27,17 @@ function revokeGrantStatements(grantId: string, revokedAt: string) {
     },
     { sql: 'UPDATE oauth_grants SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL', args: [revokedAt, grantId] },
   ];
+}
+
+/**
+ * tokenの挿入文(`INSERT … VALUES (?, …)`)を、grantが失効していないときだけ挿入する文に変える。
+ * 挿入した行は`RETURNING id`で返るので、発行できたかどうかを判定できる。
+ */
+function whenGrantActive(statement: SqlStatement, grantId: string): SqlStatement {
+  const conditional = statement.sql.replace(/VALUES \(([?, ]+)\)$/,
+    'SELECT $1 WHERE EXISTS (SELECT 1 FROM oauth_grants WHERE id = ? AND revoked_at IS NULL) RETURNING id');
+  if (conditional === statement.sql) throw new Error('token insert statement has an unexpected shape');
+  return { sql: conditional, args: [...statement.args, grantId] };
 }
 
 /**
@@ -66,22 +77,25 @@ export class D1OAuthStore extends SqliteOAuthStore {
 
   /**
    * 旧refresh tokenを条件付きUPDATEで先に確保し、確保できた1本だけが新tokenを発行する。
+   * 確保とbatchの間にgrantが失効することがあるので、新tokenはgrantが有効なときだけ挿入し、挿入できなければnullを返す。
    * 確保後のbatchが失敗した場合、旧tokenは使用済みのまま残り、clientは再認可が必要になる(安全側)。
    */
   override async rotateRefreshToken(input: RotateRefreshTokenInput): Promise<OAuthRefreshTokenRotation> {
     const claimed = await this.d1.query<{ grant_id: string }>(
       'UPDATE oauth_refresh_tokens SET replaced_at = ?, revoked_at = ? ' +
       'WHERE token_hash = ? AND client_id = ? AND revoked_at IS NULL AND replaced_at IS NULL AND expires_at > ? ' +
-      'AND (? IS NULL OR resource = ?) RETURNING grant_id',
+      'AND (? IS NULL OR resource = ?) ' +
+      'AND EXISTS (SELECT 1 FROM oauth_grants g WHERE g.id = oauth_refresh_tokens.grant_id AND g.revoked_at IS NULL) RETURNING grant_id',
       [input.now, input.now, input.refreshTokenHash, input.clientId, input.now, input.resource, input.resource],
     );
     const current = claimed[0];
     if (!current) return null;
-    await this.d1.batch([
-      { sql: 'UPDATE oauth_grants SET last_used_at = ? WHERE id = ?', args: [input.now, current.grant_id] },
-      accessTokenStatement(input.next.accessToken),
-      refreshTokenStatement(input.next.refreshToken),
+    const [accessRows, refreshRows] = await this.d1.batch([
+      whenGrantActive(accessTokenStatement(input.next.accessToken), current.grant_id),
+      whenGrantActive(refreshTokenStatement(input.next.refreshToken), current.grant_id),
+      { sql: 'UPDATE oauth_grants SET last_used_at = ? WHERE id = ? AND revoked_at IS NULL', args: [input.now, current.grant_id] },
     ]);
+    if (accessRows?.length !== 1 || refreshRows?.length !== 1) return null;
     return { grant: input.next.grant, tokenSet: input.next };
   }
 

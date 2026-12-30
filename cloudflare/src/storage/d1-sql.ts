@@ -42,8 +42,10 @@ export class D1Sql implements IndexStore {
     throw new Error('D1 does not support interactive transactions');
   }
 
-  async batch(statements: readonly D1Statement[]): Promise<void> {
-    if (statements.length === 0) return;
-    await this.db.batch(statements.map((statement) => this.prepare(statement.sql, statement.args)));
+  /** 文ごとの結果行を、渡した順に返す(`RETURNING`のない書き込みは空配列)。 */
+  async batch(statements: readonly D1Statement[]): Promise<object[][]> {
+    if (statements.length === 0) return [];
+    const results = await this.db.batch<object>(statements.map((statement) => this.prepare(statement.sql, statement.args)));
+    return results.map((result) => result.results);
   }
 }
