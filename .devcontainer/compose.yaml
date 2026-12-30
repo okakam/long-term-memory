@@ -19,16 +19,12 @@ services:
     stdin_open: true
     tty: true
     ports:
-      - "3000:3000"
-      - "3939:3939"
       - "127.0.0.1:2222:22"
     environment:
-      AUTH_REQUIRED: "0"
       COREPACK_HOME: /pnpm/.corepack
       CODEX_HOME: /home/node/.codex
       LTM_HOME: /workspace/.long-term-memory
       NODE_ENV: development
-      NEXT_TELEMETRY_DISABLED: "1"
       PATH: /pnpm:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
       PNPM_HOME: /pnpm
     volumes:

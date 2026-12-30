@@ -135,13 +135,13 @@ Firebase Auth / Identity Platform + Blocking Functions (GCP、変更なし)
 - **Web session**: 検証に成功したら、ランダムな256bitのsession IDを`HttpOnly; Secure; SameSite=Lax`のcookieで返し、D1 `web_sessions`にはそのhashを保存する。期限は現行と同じ5日。ログアウトとOAuth grant失効画面から`revoked_at`を設定できる。署名鍵が要らないので、秘密情報を増やさずに済む。
 - **PAT / OAuth access token**: 現行どおりtokenのhashをD1で引く。`LTM_MAINTENANCE_TOKEN`と`LTM_AUTO_MAINTENANCE_TOKEN`はWorkers Secretに置く。
 - Blocking Functions(`functions/`)とIdentity Platformの設定は変更しない。Firebase Hosting等も使わない。
-- サインインは現行と同じく、Googleは`signInWithPopup`、Email/Passwordは`signInWithEmailAndPassword`とする(`src/lib/auth/firebase-client.ts`)。redirect方式と`/__/auth/*`のproxyは使わない。新しい公開originは、Firebase AuthenticationのAuthorized domainsへ追加する。
+- サインインは現行と同じく、Googleは`signInWithPopup`、Email/Passwordは`signInWithEmailAndPassword`とする(`cloudflare/web/src/firebase-client.ts`)。redirect方式と`/__/auth/*`のproxyは使わない。新しい公開originは、Firebase AuthenticationのAuthorized domainsへ追加する。
 - same-origin guard、owner再確認(設定更新・復元の直前にmembershipを再取得)は現行の仕様どおり移植する。
 
 ### 5.7 Web UI (Vite + React SPA)
 
 - 現行のpage(`/`、`/dashboard`、`/projects`、`/search`、`/settings/tokens`、`/p/[slug]/...`、`/sign-in`、`/sign-up`)をclient-side routing(React Router等)で再現する。
-- `src/components/`のReact componentはできるだけ流用する。Server Componentでデータを読んでいた箇所は、`/api/*`のJSON APIを呼ぶ形に書き換える。現行に存在しない読み取りAPI(記憶一覧・詳細、Dashboard集計、KG view、検索)を新設する。
+- `src/components/`のReact componentはできるだけ流用する(Phase 6aで`cloudflare/web/src/components/`へ移し、SPAだけが使う)。Server Componentでデータを読んでいた箇所は、`/api/*`のJSON APIを呼ぶ形に書き換える。現行に存在しない読み取りAPI(記憶一覧・詳細、Dashboard集計、KG view、検索)を新設する。
 - OAuth同意画面(`/oauth/authorize`)は、CSPの`form-action`をtransactionごとに変えるため、SPAにせずWorkerがHTMLを返す。
 
 ### 5.8 出典URL取得(source fetcher)のSSRF対策
@@ -267,7 +267,7 @@ curatorの日次実行は引き続きローカルのtimerで行い、Cloudflare 
     - `GET /api/views/search?q=`(読める全projectの検索)
     - `GET /api/views/dashboard?days=&project=`(利用状況の集計)
   - **Dashboardの集計はDurable Object**(`DashboardAggregator`、利用者ごとに1つ): 数千行の集計はWorkerの10 msに収まらない。実装前の試作で、集計(JSON parseを除く)はNode.jsの中央値で1,000行3.1 ms、5,000行12.5 ms、20,000行54.8 ms、D1応答相当のJSON parseは5,000行で6.3 msだった。DOはD1の`telemetry_events`を読むだけで何も保存しない。認可はWorkerのhandlerが済ませ、DOは受け取った`scope`を信頼するので、`projectIds`と`userId`は`AuthorizedDashboardScope`型で必須にする(`loadDashboard`は省略すると全件を数えるため、省略を型検査で拒否する)。
-  - **画面JSXの共有**: 画面のJSXは`src/components/views/`へ切り出し、Next.jsのpageと`cloudflare/web/`のSPAが同じcomponentを使う。データの取得はpageとSPAのloaderが行う。共有componentが使う`next/link`と`next/navigation`は、Viteのaliasとtsconfigの`paths`で`cloudflare/web/src/shims/`(React Router)へ差し替える。Phase 6でNext.jsを削除するときに、componentのimportを`react-router`へ置き換えてshimを消す。
+  - **画面JSXの共有**: 画面のJSXは`src/components/views/`へ切り出し、Next.jsのpageと`cloudflare/web/`のSPAが同じcomponentを使う。データの取得はpageとSPAのloaderが行う。共有componentが使う`next/link`と`next/navigation`は、Viteのaliasとtsconfigの`paths`で`cloudflare/web/src/shims/`(React Router)へ差し替える。Phase 6でNext.jsを削除するときに、componentのimportを`react-router`へ置き換えてshimを消す。→ Phase 6a(`docs/superpowers/plans/2026-12-30-remove-nextjs.md`)で解消した。componentは`cloudflare/web/src/components/`へ移り、shimはない。
   - **bundleは分割しない**: 1ファイルなら、deploy後に古い画面が消えたchunkを読みに行かない。実装後のJSは878.66 kB(gzip 270.23 kB、`vite build`の表示)である(計画時の試作は703 KBと見積もっていた)。
   - **buildとCSP**: `build:web`は`NODE_ENV=production`に固定する(開発コンテナは`development`を設定しており、そのままではViteが開発用のReactを出力する)。zodの`new Function`の試行がCSP違反になるので、`cloudflare/web/src/zod-jitless.ts`を`main.tsx`の最初のimportにする。
   - **CF-11は解消した**: Static Assetsの応答には`cloudflare/web/public/_headers`でWorkerと同じsecurity headerとCSPを付ける。値の一致は`cloudflare/web/test/headers.test.ts`が検査し、`wrangler dev`のHTMLとJSの応答に付くことを確かめた。

@@ -5,7 +5,7 @@ import type { OAuthStoreLike } from '@/lib/oauth/store-contract';
 import type { TelemetryStoreLike } from '@/lib/telemetry/store-core';
 
 // Workers-safe: `src/lib/http`のhandlerが受け取る依存。
-// Cloud Runの既定配線は`deps-default.ts`、Workerの配線は`cloudflare/src/deps.ts`。
+// Workerの配線は`cloudflare/src/deps.ts`。
 
 /** web API(cookieのweb session)の認証主体。 */
 export interface WebPrincipal {
@@ -13,8 +13,8 @@ export interface WebPrincipal {
 }
 
 /**
- * web session。Cloud RunはFirebase session cookie、WorkerはD1にhashだけを持つランダムIDのsessionで実装する。
- * どちらも`ltm_session` cookieを使い、MCPのBearer credential(PAT・OAuth access token)は扱わない。
+ * web session。WorkerはD1にhashだけを持つランダムIDのsessionで実装する。
+ * `ltm_session` cookieを使い、MCPのBearer credential(PAT・OAuth access token)は扱わない。
  */
 export interface WebSessionPort {
   /**
@@ -24,10 +24,10 @@ export interface WebSessionPort {
   createFromIdToken(idToken: string): Promise<{ cookieValue: string; maxAge: number }>;
   /**
    * requestのcookieから認証主体を返す。cookieがない・無効・確認に失敗したときはnullを返し、例外を投げない。
-   * requestの省略はCloud Run用(Next.jsの現在のrequestのheaderを読む)で、Workerはnullを返す。
+   * requestを省略したときもnullを返す。
    */
   principal(request?: Request): Promise<WebPrincipal | null>;
-  /** requestのsessionをserver側で失効させる。Cloud Run(Firebase session cookie)は何もしない。 */
+  /** requestのsessionをserver側で失効させる。 */
   revoke(request: Request): Promise<void>;
 }
 
@@ -38,7 +38,7 @@ export interface DirectoryUser {
 
 /**
  * member追加・一覧で使うuser台帳。許可domainの登録済みuserだけを返す。
- * Cloud RunはFirebase Authentication、WorkerはWebでログインしたときにupsertするD1の`users`を引く。
+ * WorkerはWebでログインしたときにupsertするD1の`users`を引く。
  */
 export interface UserDirectoryPort {
   findByEmail(email: string): Promise<DirectoryUser | null>;
@@ -58,7 +58,7 @@ export interface HttpDeps {
   oauthStore: OAuthStoreLike;
   /**
    * OAuthの処理(本人のgrantの一覧・失効、authorization server)。requestごとに呼ぶ。
-   * Cloud Runは`OAuthService`(Firebase sessionと既定store)、Workerは`oauthStore`を持つ`OAuthServiceCore`を返す。
+   * Workerは`oauthStore`を持つ`OAuthServiceCore`を返す。
    */
   oauth(): OAuthServiceCore;
   sessions: WebSessionPort;
@@ -68,14 +68,13 @@ export interface HttpDeps {
    * project作成(`authStore.createProject`)のあとに、記憶store側のprojectを用意する。
    * WorkerはProjectStore DOの`ensureProject`(D1とDOは別のstore)。失敗してもproject作成は成功とし、
    * `DoMemoryRouter`が最初の書き込みでD1のownerから補う。
-   * Cloud Runは認証storeと記憶のmetadataが同じ(Firestoreのproject文書、localはSQLite)なので持たない。
    */
   provisionProject?(projectId: string, ownerUserId: string): Promise<void>;
   telemetry: TelemetryStoreLike;
   firebaseWebConfig(): FirebaseWebConfig;
   /** 現在時刻(ISO 8601)。 */
   now(): string;
-  /** session cookieに`Secure`を付けるか。Cloud Runは`NODE_ENV === 'production'`、Workerは常にtrue。 */
+  /** session cookieに`Secure`を付けるか。Workerは常にtrue。 */
   secureCookies: boolean;
   /** Workersの`ctx.waitUntil`。`(p) => ctx.waitUntil(p)`のようにbind済みの関数を渡す。 */
   waitUntil?(promise: Promise<unknown>): void;

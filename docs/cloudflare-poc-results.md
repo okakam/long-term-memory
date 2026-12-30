@@ -510,3 +510,43 @@ Cloud Runへ戻さないと決めたので、2週間の経過を待たずに、�
 - **解決済み**: Blocking Functionsは認証設定に登録されておらず、呼ばれていなかった(監査ログでは、削除より前の同日01:19 UTCの時点で空)。projectの種別が`FIREBASE_AUTH`で、登録が拒否されていた。ユーザーがIdentity Platformへアップグレードしたあと、11:28 UTCに`beforeCreate`・`beforeSignIn`を登録した。`example.com`のアカウント作成が`email domain is not allowed`で拒否されることを確かめた。登録後に`@okakam.net`でログインできることは、ユーザーが確かめた。`beforeSignIn`による拒否は未確認である。
 - 続けて、Firestoreのrules、認証の承認済みドメイン2件(旧Cloud Runとstaging)、GitHubの`production` Environmentのsecretsとvariables、使われていないrepository secret 2件、Cloudflareのstaging(Worker・D1・R2、合成データだけ)を削除し、Cloud Runのsmoke用PAT 6件を失効した。棚卸し用と`claude.ai`のPATは残した。
 - repository variable `CLOUD_RUN_DEPLOY_ENABLED=0`は、workflowからdeploy jobを消すまで残す。
+
+## 12. Next.jsの廃止(Phase 6a)
+
+計画は`docs/superpowers/plans/2026-12-30-remove-nextjs.md`。branchでの実装と、手元での確認まで終えた。developへのmerge、staging、本番への反映はまだである。Cloud Runを削除して待つ理由がなくなったので、2週間の確認を待たずにmergeする(2026-12-30に決定)。
+
+削除直前のcommitは、2026-12-30時点の`origin/develop`で`8c54f55`である。mergeの直前に、もう一度調べて書き直す。Next.jsアプリやCloud Run用のコンテナが必要になったら、このcommitから作業する。ただし、Cloud RunとGCPの旧データは削除済み(11.5節)なので、codeを戻すだけでは動かない。
+
+### 12.1 cleanなworktreeでの検査(2026-12-30)
+
+3つのpackageを`--frozen-lockfile`で入れ直して実行した。
+
+| 対象 | 結果 |
+|---|---|
+| ルート | test 870件、lint、型検査、移行前検査scriptが成功 |
+| Worker | test 638件成功・1件skip、型検査、`wrangler deploy --dry-run`が成功 |
+| SPA | test 98件、本番buildが成功(レビュー後の修正でtestを1件足し、99件) |
+| `functions/` | test 8件、buildが成功 |
+
+ルートのtestは945件から870件へ75件減った。内訳は次のとおり。
+
+| 変化 | 件数 |
+|---|---|
+| Next.jsのroute・pageのtest(`tests/app/`)を削除。HTTPの検証は`cloudflare/test/`、Dashboardの表示は`cloudflare/web/test/`にある | -53 |
+| componentとbrowserのFirebaseログインのtestを`cloudflare/web/test/`へ移動 | -15 |
+| Cloud Run用のコンテナ・CI・起動scriptと、Next.jsのproxy・配線のtestを削除 | -10 |
+| 追加(CSPの中身、Next.jsの依存の禁止、curatorの既定の接続先) | +3 |
+
+### 12.2 手元のWorkerでの確認(2026-12-30)
+
+| 確認 | 結果 |
+|---|---|
+| `scripts/cloud-run-smoke.ts` | PASS |
+| 14のpathを幅1280pxと390pxで、直接開く場合と再読み込み(56通り) | すべて表示。console error・CSP違反・横のはみ出しは0件 |
+| 画面内のリンクで一覧→詳細→編集へ移り、保存する | 両方の幅で成功。ページ全体の再読み込みは起きない |
+
+- 画面の確認では、`.dev.vars`のFirebaseの値にダミーを入れた。空のままだと`GET /api/auth/config`が503になり、console errorが1件出る(`cloudflare/README.md`に記載の挙動)。
+- 開発コンテナのimageは`docker build`で作り、CLIの導入を確かめた。確認に使ったPCに`docker compose`がないため、`docker compose config`とVS Codeでのport転送、`postCreateCommand`は未確認である。
+- レビューで、`/api/auth/config`の取得に一度失敗すると、再試行でログインできてもHeaderが未ログインの表示のまま残る不具合が見つかり、直した。stagingでも、失敗のあとの再試行でpopupが開き、ログアウトできることを確かめる。
+- PRの最初のCIで`functions`のjobだけが失敗した。`functions/`にVitestの設定がなく、ルートの依存がない環境で、ルートの`vitest.config.ts`を読もうとしたためである。12.1の検査はルートの依存も入れていたので見逃した。`functions/vitest.config.ts`を足して直した。
+- 実際のFirebaseでのログイン・ログアウトと、OAuthの途中のログインから同意画面への移動は、stagingで確かめる(計画のTask 7 Step 5)。stagingは削除した(11.5節)ので、先に作り直し、Firebase Authの承認済みドメインにも登録し直す。

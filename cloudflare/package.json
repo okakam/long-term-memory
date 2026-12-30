@@ -17,10 +17,14 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@xyflow/react": "^12.10.2",
+    "d3-force": "^3.0.0",
+    "firebase": "^12.19.0",
     "hono": "^4.13.23",
     "jose": "^6.2.18",
     "react": "19.3.0",
     "react-dom": "19.3.0",
+    "react-markdown": "^10.1.0",
     "react-router": "^8.5.5",
     "zod": "^4.6.7"
   },
@@ -28,6 +32,7 @@
     "@cloudflare/vitest-plugin": "~1.9.2",
     "@cloudflare/workers-types": "5.20261125.1",
     "@testing-library/react": "^16.3.3",
+    "@types/d3-force": "^3.0.10",
     "@types/node": "^24.19.4",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

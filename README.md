@@ -29,18 +29,22 @@ Claude Codeを起動して`/mcp`を開き、`long-term-memory`を選んで`Authe
 
 ## ローカル開発
 
-Node.js 24 (LTS)とpnpmを使います。Node.jsのバージョンは`.nvmrc`（現在`24.22.1`）を正本とし、nvmでは`nvm use`で切り替えます。GitHub Actionsは`node-version-file: .nvmrc`で同じ版を使い、Dockerfile・Dev Containerのimage tagはテストで`.nvmrc`と一致することを検証します。
+Node.js 24 (LTS)とpnpmを使います。Node.jsのバージョンは`.nvmrc`（現在`24.22.1`）を正本とし、nvmでは`nvm use`で切り替えます。GitHub Actionsは`node-version-file: .nvmrc`で同じ版を使い、Dev Containerのimage tagはテストで`.nvmrc`と一致することを検証します。
 
 ```bash
 nvm install
 nvm use
 pnpm install --frozen-lockfile
-cp .env.example .env
-pnpm dev
+pnpm --dir cloudflare install --frozen-lockfile
+cp cloudflare/.dev.vars.example cloudflare/.dev.vars
+pnpm --dir cloudflare dev
 ```
+
+`.dev.vars`の`LTM_MAINTENANCE_TOKEN`と`LTM_AUTO_MAINTENANCE_TOKEN`には、ローカルで生成した乱数を入れます。画面とAPIは`http://localhost:8787`で開きます。別のterminalで`node cloudflare/scripts/dev-bootstrap.mjs`を実行すると、smoke用のprojectとPATができます。詳しい手順は[cloudflare/README.md](cloudflare/README.md)を参照してください。
 
 ## ドキュメント
 
 - [現行再現仕様書](docs/reproduction-spec.md)
-- [Google Cloud / Firebase初期設定](docs/google-cloud-cli-setup.md)
-- [Cloud Run本番デプロイ](docs/cloud-run-production-deployment.md)
+- [Cloudflare Workers版の開発・deploy・移行](cloudflare/README.md)
+- [Google Cloud / Firebase初期設定](docs/google-cloud-cli-setup.md)(Firebase Authenticationの手順は現役。Cloud Runの手順は記録)
+- [Cloud Run本番デプロイ](docs/cloud-run-production-deployment.md)(記録)

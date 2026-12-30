@@ -20,7 +20,9 @@
 | 3. UI | `docs/superpowers/plans/2026-12-29-cloudflare-spa.md` | 完了(2026-12-29。Email/Passwordのログインは未確認。結果は`docs/cloudflare-poc-results.md` 9章) | Vite + React SPAと読み取りAPI。全画面の手動確認 |
 | 4. staging | `docs/superpowers/plans/2026-12-30-cloudflare-staging.md` | 完了(2026-12-30。smokeと、Claude Code・CodexのOAuthがPASS。Email/Passwordのログイン、Codexのtoken更新と失効後の拒否は未確認。結果は`docs/cloudflare-poc-results.md` 10章) | staging Workerでsmokeが通り、Codex・Claude CodeのOAuthも実機でPASS |
 | 5. 本番移行 | `docs/superpowers/plans/2026-12-30-cloudflare-cutover.md` | 切替済み(2026-12-30。照合の差は0、smokeはPASS。全PCの再登録の確認と、切替後2週間の確認が残る。結果は`docs/cloudflare-poc-results.md` 11章) | export/import/verifyが全件一致し、新URLでsmokeがPASS。クライアントの再登録も完了 |
-| 6. 後片付け | `docs/superpowers/plans/YYYY-MM-DD-cloudflare-cleanup.md` | 切替から2週間後に作成 | GCPリソースを削除し、文書とCIが新構成に一致 |
+| 6a. Next.jsの廃止 | `docs/superpowers/plans/2026-12-30-remove-nextjs.md` | branchでの実装済み(結果は`docs/cloudflare-poc-results.md` 12章)。developへのmergeはPhase 5の2週間の確認を待たない(2026-12-30に決定) | Next.jsアプリ・Cloud Run用のコンテナとCI・依存がなくなり、画面が`cloudflare/web/`だけになる |
+| 6b. Node版の整理 | `docs/superpowers/plans/YYYY-MM-DD-node-adapter-cleanup.md` | 6aのあとに作成 | local storage mode、Node版のMCP配線、Firestore・GCS adapterの要否を決めて整理する |
+| 6c. GCPの削除 | なし(PR #128で記録) | 完了(2026-12-30。結果は`docs/cloudflare-poc-results.md` 11.5節。repository variable `CLOUD_RUN_DEPLOY_ENABLED`は6aを`main`へmergeしたあとに消す) | ユーザーの許可を得てGCPリソースとGitHub Environmentの値を削除し、文書が新構成に一致 |
 
 Phase 2〜3は、Phase 1のinterfaceが固まれば並行して進めてもよい。Phase 5以降は直列とする。
 
@@ -31,6 +33,6 @@ Phase 2〜3は、Phase 1のinterfaceが固まれば並行して進めてもよ�
 - 認証はFirebase Auth(Identity Platform + `functions/`のBlocking Functions)を維持する。
 - Markdown本文の唯一の正本はR2とし、DO SQLiteとD1に本文全文を永続保存しない。
 - 現行の認可境界(projectごとのmembership再評価、`__shared__`はread-only、owner専用操作、curator専用の共有昇格)を緩めない。
-- 新しいコードは`cloudflare/`配下に、`functions/`と同じく独立したpackage(`cloudflare/package.json`、`cloudflare/pnpm-lock.yaml`、`cloudflare/pnpm-workspace.yaml`)として置く。ただし`functions/`と違い、pnpm 11では`--ignore-workspace`を付けない(`cloudflare/pnpm-workspace.yaml`の`allowBuilds`が読まれなくなるため)。既存のNext.jsアプリはPhase 6で削除するまで動く状態を保ち、Cloud Runの本番deployを壊さない。
+- 新しいコードは`cloudflare/`配下に、`functions/`と同じく独立したpackage(`cloudflare/package.json`、`cloudflare/pnpm-lock.yaml`、`cloudflare/pnpm-workspace.yaml`)として置く。ただし`functions/`と違い、pnpm 11では`--ignore-workspace`を付けない(`cloudflare/pnpm-workspace.yaml`の`allowBuilds`が読まれなくなるため)。既存のNext.jsアプリはPhase 6aで削除するまで動く状態を保ち、Cloud Runの本番deployを壊さない。
 - 文書は日本語で書く。Git Flowの`feature/*`ブランチを使い、PR経由で統合する。各フェーズで`AGENTS.md`と関連文書を更新する。
 - このリポジトリはpublicである。計測結果や設定に、project ID、email、UID、URL、トークン、記憶本文を書かない。

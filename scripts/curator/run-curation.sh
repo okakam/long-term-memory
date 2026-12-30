@@ -48,7 +48,7 @@ if [[ "$MODE" == "remote" ]]; then
     fi
   done
 else
-  MCP_PUBLIC_URL="${MCP_PUBLIC_URL:-http://localhost:3939}"
+  MCP_PUBLIC_URL="${MCP_PUBLIC_URL:-http://localhost:8787}"
   LTM_MCP_TOKEN="${LTM_MCP_TOKEN:-ltm_local_curator}"
 fi
 

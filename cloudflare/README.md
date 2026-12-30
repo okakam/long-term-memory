@@ -1,16 +1,16 @@
 # cloudflare/(Cloudflare Workers版)
 
-Cloud Run版を置き換えるWorker(Hono、Durable Objects、D1、R2)。2026-12-30から本番で動いている。deployはユーザーの許可を得て行う。Cloud Runは、戻せるように停止したまま2週間残す。設計は`docs/superpowers/specs/2026-11-28-cloudflare-migration-design.md`、計画は`docs/superpowers/plans/2026-11-28-cloudflare-migration.md`(ロードマップ)とその分割計画、計測は`docs/cloudflare-poc-results.md`にある。
+Cloud Run版を置き換えるWorker(Hono、Durable Objects、D1、R2)。2026-12-30から本番で動いている。deployはユーザーの許可を得て行う。Cloud Runは2026-12-30に削除したので、戻せない。設計は`docs/superpowers/specs/2026-11-28-cloudflare-migration-design.md`、計画は`docs/superpowers/plans/2026-11-28-cloudflare-migration.md`(ロードマップ)とその分割計画、計測は`docs/cloudflare-poc-results.md`にある。
 
 ## 構成
 
 - `src/index.ts`: Honoのrouting。security header・same-origin guardのmiddlewareと、`src/routes/*`の配線だけを持つ。
-- `src/routes/*`: route定義。handlerの本体はルートの`src/lib/http/*`をCloud Runと共有し、ここではWorker用の`HttpDeps`(`src/deps.ts`)を渡すだけにする。
+- `src/routes/*`: route定義。handlerの本体はルートの`src/lib/http/*`にあり、ここではWorker用の`HttpDeps`(`src/deps.ts`)を渡すだけにする。
 - `src/routes/deploy-guard.ts`: `AUTH_REQUIRED`が`1`でないWorkerを、loopback以外のhostでは503で止める。
 - `src/routes/assets.ts`: `/assets/*`の配信。存在しないfileを、SPAのHTMLではなく404で返す。
 - `src/routes/views.ts`: SPA用の読み取りAPI(`/api/auth/me`、`/api/views/*`)の配線。handlerは`src/lib/http/view-handlers.ts`。
 - `src/dashboard-aggregator.ts`: `DashboardAggregator` DO。D1の利用履歴を読んでDashboardを集計する。認可はWorkerのhandlerが済ませる。
-- `web/`: Vite + React SPA。`src/routes.tsx`(route)、`src/pages/`(loaderと画面)、`src/shims/`(共有componentの`next/link`・`next/navigation`の代わり)、`public/_headers`(Static Assetsの応答のheader。`test/headers.test.ts`がWorkerとの一致を検査する)、`test/`。画面のJSXはルートの`src/components/`にあり、Next.jsと共有する。
+- `web/`: Vite + React SPA。`src/routes.tsx`(route)、`src/pages/`(loaderと画面)、`src/components/`(画面のcomponent)、`src/navigation.ts`(`useAppRouter`。Workerが返すpathへはページ全体で移る)、`src/firebase-client.ts`(browserのFirebaseログイン)、`src/globals.css`、`public/_headers`(Static Assetsの応答のheader。`test/headers.test.ts`がWorkerとの一致を検査する)、`test/`。
 - `dist/`はWorkerのbuild出力(`build`)、`dist-web/`はSPAのbuild出力(`build:web`、`wrangler.jsonc`のassets directory)。どちらもcommitしない。
 - `src/memory/router.ts`: `DoMemoryRouter`。MCP toolsからの呼び出しを、project IDごとの`ProjectStore` DO(`src/project-store.ts`)へ転送する。
 - `src/storage/*`: D1(認証・OAuth・web session・users・telemetry)、DO SQLite、R2の実装。
@@ -55,7 +55,7 @@ cp cloudflare/.dev.vars.example cloudflare/.dev.vars
 
 ## ローカルsmoke
 
-Cloud Runと同じ`scripts/cloud-run-smoke.ts`を、変更せずに`wrangler dev`へ向ける。
+`scripts/cloud-run-smoke.ts`を`wrangler dev`へ向ける(名前はCloud Runのころのまま)。
 
 1. `wrangler dev`を起動する(別のterminal)。
 
@@ -78,7 +78,7 @@ Cloud Runと同じ`scripts/cloud-run-smoke.ts`を、変更せずに`wrangler dev
    - 接続先は`LTM_DEV_URL`、project名は`LTM_SMOKE_PROJECT_ID`で変えられる。
    - `wrangler dev --persist-to <dir>`で起動したときは、`LTM_DEV_PERSIST_TO=<dir>`も渡す。
 
-3. smokeを実行する(CIと同じ起動方法)。
+3. smokeを実行する。
 
    ```sh
    CLOUD_RUN_URL=http://localhost:8787 LTM_MCP_TOKEN="$PAT" LTM_SMOKE_PROJECT_ID=smoke \
@@ -157,6 +157,8 @@ deployは、ユーザーの許可を得てから行う。Worker URL・UID・data
 書き出したデータは本番の記憶を含むので、`cloudflare/.deploy/migration/`の外へ置かず、stagingへ入れない。
 
 ### 切替を中止したあと、もう一度移行する
+
+(2026-12-30にCloud Runと旧データを削除したため、この手順はもう使わない。記録として残す。)
 
 取り込みは追加と上書きだけなので、Cloud Runを再開したあとの新しい書き出しは、前回入れたデータが「余分」になって照合で止まる。先に新環境を空へ戻す。どれも本番のリソースの削除なので、ユーザーの許可を得て、対象の名前を確かめてから行う。中止後に新環境へ書いた記憶も消える。
 

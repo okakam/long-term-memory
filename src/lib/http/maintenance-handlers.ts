@@ -12,8 +12,7 @@ import { assertProjectId, SHARED_PROJECT_ID, SlugError } from '@/lib/slug';
 import type { HttpDeps, WebPrincipal } from './deps';
 import { localUserId, requirePrincipal } from './web-auth';
 
-// Workers-safe: `/api/projects/:id/maintenance/*`のhandler。Cloud Runのroute.tsとWorkerのHono routeが同じ関数を呼ぶ。
-// status・header・bodyはCloud Runの旧route.tsと同じにする。
+// Workers-safe: `/api/projects/:id/maintenance/*`のhandler。WorkerのHono routeが呼ぶ。
 // - 自動棚卸しの設定・履歴・archive復元はproject ownerだけ。設定の更新と復元は、書き込みの直前にmembershipを読み直す。
 // - `__shared__`の履歴はcurator UIDだけが読める。shared復元はここでは行わず、復元requestの作成だけを許す
 //   (次のcurator実行が同じgateを再検証して処理する)。

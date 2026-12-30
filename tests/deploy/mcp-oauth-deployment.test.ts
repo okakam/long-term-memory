@@ -5,11 +5,6 @@ import { expect, test } from 'vitest';
 const root = resolve(import.meta.dirname, '../..');
 const read = (relativePath: string) => readFileSync(resolve(root, relativePath), 'utf8');
 
-test('Cloud Run deployはOAuth feature flagをEnvironment variableから注入する', () => {
-  const workflow = read('.github/workflows/cloud-run.yml');
-  expect(workflow).toContain('MCP_OAUTH_ENABLED=${{ vars.MCP_OAUTH_ENABLED }}');
-});
-
 test('Codex手順はOAuth loginを案内し、curator PAT運用を維持する', () => {
   const setup = read('docs/post-mcp-setup.md');
   expect(setup).toContain('codex mcp remove long-term-memory');

@@ -8,8 +8,7 @@ import { SESSION_COOKIE_NAME } from '@/lib/auth/session-cookie';
 import type { HttpDeps } from './deps';
 import { requirePrincipal } from './web-auth';
 
-// Workers-safe: `/api/auth/*`のhandler。Cloud Runのroute.tsとWorkerのHono routeが同じ関数を呼ぶ。
-// status・header・bodyはCloud Runの旧route.tsと同じにする。
+// Workers-safe: `/api/auth/*`のhandler。WorkerのHono routeが呼ぶ。
 
 const SessionInput = z.object({ idToken: z.string().min(1) }).strict();
 
@@ -60,7 +59,7 @@ export async function postSession(request: Request, deps: HttpDeps): Promise<Res
 /**
  * `DELETE /api/auth/session`: sessionを失効させ、cookieを消す。
  * 失効(WorkerのD1)に失敗しても、browserにcookieを確実に消させるため、204とcookieを消すheaderを返す。
- * logにはerrorのnameだけを出す(messageにはemail・IDが含まれうる)。Cloud Runの`revoke`は何もしない。
+ * logにはerrorのnameだけを出す(messageにはemail・IDが含まれうる)。
  */
 export async function deleteSession(request: Request, deps: HttpDeps): Promise<Response> {
   if (hasQuery(request)) return new Response('query parameters are not allowed', { status: 400 });

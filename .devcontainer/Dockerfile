@@ -14,8 +14,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     CODEX_HOME=/home/node/.codex \
     PNPM_HOME=/pnpm \
     PATH=/pnpm:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-    NODE_ENV=development \
-    NEXT_TELEMETRY_DISABLED=1
+    NODE_ENV=development
 
 # ネイティブ npm パッケージ（better-sqlite3 など）とGoogle Cloud CLIを使える開発ツールを入れる。
 RUN apt-get update \

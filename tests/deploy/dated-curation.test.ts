@@ -17,3 +17,11 @@ test('curatorはGitHub Actionsで実行せずlocal timerだけで定期実行す
   const wrapper = readFileSync(resolve(root, 'scripts/curator/run-curation.sh'), 'utf8');
   expect(wrapper).toContain('run.lock');
 });
+
+test('ローカルの既定の接続先はwrangler devである', () => {
+  for (const path of ['scripts/curator/run-curation.sh', 'scripts/curator/run-dated-curation.ts', 'scripts/curator/env.example']) {
+    const text = readFileSync(resolve(root, path), 'utf8');
+    expect(text).toContain('http://localhost:8787');
+    expect(text).not.toContain('localhost:3939');
+  }
+});
