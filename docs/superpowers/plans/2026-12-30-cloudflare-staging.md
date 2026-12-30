@@ -65,7 +65,7 @@
 **Interfaces:**
 - Produces: `export const deployGuard: MiddlewareHandler`。`securityHeaders`の直後、他の全routeより前に登録する。
 
-- [ ] **Step 1: 失敗するtestを書く**
+- [x] **Step 1: 失敗するtestを書く**
 
 `vi.stubEnv('AUTH_REQUIRED', value)`で`process.env`を変え、`createApp().fetch`を呼ぶ。
 
@@ -93,24 +93,24 @@ test('localhostで始まる別のhostは公開hostとして扱う', async () => 
 });
 ```
 
-- [ ] **Step 2: 失敗を確かめる**
+- [x] **Step 2: 失敗を確かめる**
 
 Run: `pnpm --dir cloudflare build:web && pnpm --dir cloudflare exec vitest run test/deploy-guard.test.ts`
 Expected: 503を期待するtestが、200・401等で失敗する
 
-- [ ] **Step 3: `deployGuard`を実装する**
+- [x] **Step 3: `deployGuard`を実装する**
 
 判定は共有コードと同じ`authRequired()`(`src/lib/auth/config.ts`、`process.env`を読む)で行う。`src/lib/workers-safe.ts`にない場合は追加する。hostは`new URL(c.req.url).hostname`が`localhost`か`127.0.0.1`と完全一致するときだけ許す。
 
-- [ ] **Step 4: 既存testの期待値を更新する**
+- [x] **Step 4: 既存testの期待値を更新する**
 
 `oauth-routes.test.ts`の「`MCP_OAUTH_ENABLED=1`かつ`AUTH_REQUIRED=0`」は、公開hostでは500ではなく503 `server_misconfigured`になる。ほかに`AUTH_REQUIRED`を外すtestが失敗したら、意図した変更かを1件ずつ確かめる。
 
-- [ ] **Step 5: 検索語をlogに残さない**
+- [x] **Step 5: 検索語をlogに残さない**
 
 `wrangler.jsonc`の`observability`を`{ "enabled": true, "logs": { "invocation_logs": false } }`にする。invocation logにはrequest URLが入り、`/api/views/search?q=`の検索語が残るため。コードが出す`console.*`は従来どおり残る。`pnpm --dir cloudflare build`が警告なしで通ることを確かめる。
 
-- [ ] **Step 6: 全testを通してcommitする**
+- [x] **Step 6: 全testを通してcommitする**
 
 Run: `pnpm --dir cloudflare test`、`pnpm --dir cloudflare typecheck`、`pnpm test`(並行可)
 Expected: すべてPASS
@@ -129,7 +129,7 @@ git commit -m "feat(cloudflare): AUTH_REQUIREDが1でない公開Workerを503で
 **Interfaces:**
 - Produces: `export function assetRoutes(): Hono<{ Bindings: Env }>`(`GET /assets/*`)
 
-- [ ] **Step 1: 失敗するtestを書く**
+- [x] **Step 1: 失敗するtestを書く**
 
 `routing.test.ts`の既存の「`/assets/*.js`を返す」testに`cache-control`が`public, max-age=31536000, immutable`であることを足し、次を加える。
 
@@ -144,20 +144,20 @@ it('存在しない/assets/*は、HTMLではなくcacheしない404を返す', a
 
 `headers.test.ts`は、`_headers`のruleが`/*`だけであることを期待する形に変える。
 
-- [ ] **Step 2: 失敗を確かめる**
+- [x] **Step 2: 失敗を確かめる**
 
 Run: `pnpm --dir cloudflare build:web && pnpm --dir cloudflare exec vitest run test/routing.test.ts`
 Expected: 404を期待するtestが200で失敗する
 
-- [ ] **Step 3: 実装する**
+- [x] **Step 3: 実装する**
 
 `run_worker_first`へ`"/assets/*"`を足し、`_headers`から`/assets/*`のruleを消す。handlerは`ASSETS.fetch`の応答の`content-type`が`text/html`で始まれば404(本文`Not Found`、`text/plain`、`no-store`)、それ以外は応答を複製して長期の`Cache-Control`を付ける。304もそのまま返す。画面を開くたびのWorker requestはJSとCSSの2件増えるが、2回目以降はbrowserのcacheが効く。
 
-- [ ] **Step 4: `wrangler dev`で確かめる**
+- [x] **Step 4: `wrangler dev`で確かめる**
 
 `curl -sI`で、実在するJS(200・immutable)、存在しないJS(404・no-store)、`/p/x/memories`(200・HTML・security header)を確かめる。
 
-- [ ] **Step 5: 全testを通してcommitする**
+- [x] **Step 5: 全testを通してcommitする**
 
 ```bash
 git commit -m "fix(cloudflare): 存在しない/assets/*をHTMLではなく404で返す"
@@ -172,7 +172,7 @@ git commit -m "fix(cloudflare): 存在しない/assets/*をHTMLではなく404�
 **Interfaces:**
 - Produces: `private summaries(...)`の戻り値の型と順序は変えない。`listSummaries`・`searchByTagSummaries`・`searchSummaries`・`readKgGraph`がそのまま恩恵を受ける。
 
-- [ ] **Step 1: 失敗するtestを書く**
+- [x] **Step 1: 失敗するtestを書く**
 
 契約testへ、記憶30件(タグ・リンクの0件、1件、複数件を混ぜる)を保存し、`IndexStore.query`の呼び出し回数を数えるtestを足す。
 
@@ -184,12 +184,12 @@ expect(queryCount).toBeLessThanOrEqual(3); // 一覧・tags・links
 expect(await service.listSummaries('empty-project')).toEqual([]);
 ```
 
-- [ ] **Step 2: 失敗を確かめる**
+- [x] **Step 2: 失敗を確かめる**
 
 Run: `pnpm vitest run tests/lib/memory`、`pnpm --dir cloudflare exec vitest run test/cloud-memory-service.test.ts`
 Expected: `queryCount`だけが61で失敗する
 
-- [ ] **Step 3: 実装する**
+- [x] **Step 3: 実装する**
 
 tagsとlinksをそれぞれ1文で読み、`memory_id`ごとの`Map`へまとめる。0件ならSQLを実行しない。
 
@@ -198,11 +198,11 @@ SELECT memory_id, tag FROM tags WHERE memory_id IN (SELECT value FROM json_each(
 SELECT src_id, dst_name FROM links WHERE src_id IN (SELECT value FROM json_each(?)) ORDER BY rowid
 ```
 
-- [ ] **Step 4: 通ることと、速くなったことを確かめる**
+- [x] **Step 4: 通ることと、速くなったことを確かめる**
 
-`docs/cloudflare-poc-results.md` 9.7節と同じ方法で、記憶2,500件の一覧を`wrangler dev`で測り直す(変更前の中央値は1,382 ms)。結果はTask 7で文書へ書く。
+`docs/cloudflare-poc-results.md` 9.7節と同じ方法で、記憶2,500件の一覧を`wrangler dev`で測り直す(変更前の中央値は1,382 ms)。結果は9.7節へ書いた。測定で、主因は`supersededByMap`の総当たりJOINと分かったため、結合順の固定もこのTaskで行った。
 
-- [ ] **Step 5: 全testを通してcommitする**
+- [x] **Step 5: 全testを通してcommitする**
 
 ```bash
 git commit -m "perf(memory): 一覧のtags・linksをまとめて読む"
@@ -232,7 +232,7 @@ interface DeploySettings {
 }
 ```
 
-- [ ] **Step 1: 失敗するtestを書く**
+- [x] **Step 1: 失敗するtestを書く**
 
 ```ts
 test('stagingの値を重ね、認証とOAuthを必ず有効にする', () => {
@@ -262,12 +262,12 @@ test('baseのAUTH_REQUIREDが0でも、出力は1になる', () => { /* baseのv
 
 最後のtestは`renderDeployConfig({ ...base, vars: { ...base.vars, AUTH_REQUIRED: '0' } }, settings).vars.AUTH_REQUIRED`が`'1'`であることを検査する。`base`は実際の`cloudflare/wrangler.jsonc`を読んで使う。
 
-- [ ] **Step 2: 失敗を確かめる**
+- [x] **Step 2: 失敗を確かめる**
 
 Run: `pnpm vitest run tests/scripts/cloudflare-deploy-config.test.ts`
 Expected: moduleがなく失敗する
 
-- [ ] **Step 3: `deploy-config.mjs`と`deploy.mjs`を実装する**
+- [x] **Step 3: `deploy-config.mjs`と`deploy.mjs`を実装する**
 
 `deploy.mjs <env>`は次の順に実行し、どこかで失敗したら止まる。`<env>`は`staging`だけを受ける(本番はPhase 5で足す)。
 
@@ -278,11 +278,11 @@ Expected: moduleがなく失敗する
 
 secretsファイルはJSONにする(dotenv形式は環境変数を展開するため)。keyは`LTM_MAINTENANCE_TOKEN`と`LTM_AUTO_MAINTENANCE_TOKEN`の2つで、どちらかがない・空ならdeploy前に失敗させる。`--dry-run`を付けたら1・2のあと`wrangler deploy --dry-run`だけを行う。
 
-- [ ] **Step 4: 生成物がcommitされないことを確かめる**
+- [x] **Step 4: 生成物がcommitされないことを確かめる**
 
 見本の値で`.deploy/staging.json`を作り、`node cloudflare/scripts/deploy.mjs staging --dry-run`を実行する。`git status --short`に`.deploy/`と`wrangler.deploy.staging.json`が出ないことを確かめる。
 
-- [ ] **Step 5: READMEに手順を書き、全testを通してcommitする**
+- [x] **Step 5: READMEに手順を書き、全testを通してcommitする**
 
 ```bash
 git commit -m "feat(cloudflare): stagingのdeploy設定を非公開の値から生成する"

@@ -322,6 +322,8 @@ deployせず、`wrangler dev`(wrangler 4.168、ローカルのD1・R2・DO)で�
 
 `/assets/*`のJSには、これらに加えて`Cache-Control: public, max-age=31536000, immutable`が付く。HTMLは`public, max-age=0, must-revalidate`である。
 
+2026-12-30に、`/assets/*`はWorkerを通す形へ変えた。`Cache-Control`は`_headers`ではなく`cloudflare/src/routes/assets.ts`が付け、存在しないfileは404(`no-store`)になる。実在するJS・存在しないJS・`/p/x/memories`の3つを`curl -sI`で確かめた。
+
 ### 9.7 読み取りAPIの応答時間(ローカル)
 
 `wrangler dev`で測ったwall時間で、本番の値ではない。CPU時間は分けて測っていない。同じrequestを21回送り、初回と、残り20回の中央値・最大を示す。
@@ -332,5 +334,14 @@ deployせず、`wrangler dev`(wrangler 4.168、ローカルのD1・R2・DO)で�
 | `GET /api/views/dashboard`(30日) | 呼び出し5,038件 | 85 ms | 70 ms | 81 ms |
 | `GET /api/views/dashboard?days=7` | 呼び出し3,167件 | 52 ms | 52 ms | 68 ms |
 
-- 一覧は、時間のほぼすべてがDOの呼び出しだった。1 requestでDO SQLiteの文を約4,200回実行している(記憶ごとの追加の問い合わせ)。DOにはWorkerの10 msの制限はないが、Phase 4でDOのCPU時間と読み取り行数を確かめ、必要ならまとめて読む。
+- 一覧は、時間のほぼすべてがDOの呼び出しだった。当初は記憶ごとの追加の問い合わせ(約4,200回)が原因と考えたが、2026-12-30に測り直したところ、主因は置き換え済みの対応表(`supersededByMap`)だった。SQLiteのplannerが記憶同士を総当たりし(2,500件で約625万組)、置き換えが0件でも約1.7秒かかっていた。全文検索も同じ対応表を読む。
+- 新しく作った同じ2,500件(応答は約54万文字)で、変更前後を測った。応答の内容は4通りとも一致した。
+
+| 実装 | 初回 | 中央値 | 最大 |
+|---|---|---|---|
+| 変更前 | 2,328 ms | 2,155 ms | 2,186 ms |
+| tags・linksのまとめ読みだけ | 1,850 ms | 1,714 ms | 1,728 ms |
+| 対応表の結合順の固定だけ | 653 ms | 479 ms | 509 ms |
+| 両方(採用) | 175 ms | 66 ms | 85 ms |
+
 - bundleは878.66 kB(gzip 270.23 kB、`vite build`の表示)である。
