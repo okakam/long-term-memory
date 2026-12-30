@@ -548,4 +548,5 @@ Cloud Runへ戻さないと決めたので、2週間の経過を待たずに、�
 - 画面の確認では、`.dev.vars`のFirebaseの値にダミーを入れた。空のままだと`GET /api/auth/config`が503になり、console errorが1件出る(`cloudflare/README.md`に記載の挙動)。
 - 開発コンテナのimageは`docker build`で作り、CLIの導入を確かめた。確認に使ったPCに`docker compose`がないため、`docker compose config`とVS Codeでのport転送、`postCreateCommand`は未確認である。
 - レビューで、`/api/auth/config`の取得に一度失敗すると、再試行でログインできてもHeaderが未ログインの表示のまま残る不具合が見つかり、直した。stagingでも、失敗のあとの再試行でpopupが開き、ログアウトできることを確かめる。
+- PRの最初のCIで`functions`のjobだけが失敗した。`functions/`にVitestの設定がなく、ルートの依存がない環境で、ルートの`vitest.config.ts`を読もうとしたためである。12.1の検査はルートの依存も入れていたので見逃した。`functions/vitest.config.ts`を足して直した。
 - 実際のFirebaseでのログイン・ログアウトと、OAuthの途中のログインから同意画面への移動は、stagingで確かめる(計画のTask 7 Step 5)。stagingは削除した(11.5節)ので、先に作り直し、Firebase Authの承認済みドメインにも登録し直す。
