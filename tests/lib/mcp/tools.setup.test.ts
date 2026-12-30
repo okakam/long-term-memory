@@ -1,18 +1,16 @@
 import { createHash } from 'node:crypto';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test } from 'vitest';
 
-import type { MemoryService } from '@/lib/memory/service';
-import { resetSessionState } from '@/lib/mcp/session';
-import { handleMcpRequest } from '@/lib/mcp/transport';
+import { handleMcpPost } from '@/lib/mcp/session-core';
 import { SETUP_MANIFEST } from '@/lib/mcp/setup-manifest.generated';
-import { resetTelemetryStore } from '@/lib/telemetry/store';
 
+import { createMcpTestDeps, mcpRequest, stubService, type McpTestDeps } from '../../support/mcp';
+
+let env: McpTestDeps;
+
+/** 記憶serviceのmethodを1つも持たない依存で呼ぶ。setupが記憶を読めばtool errorになる。 */
 async function request(method: string, params: object) {
-  const response = await handleMcpRequest(new Request('https://example.test/api/mcp', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-  }), { service: {} as MemoryService });
+  const response = await handleMcpPost(mcpRequest({ jsonrpc: '2.0', id: 1, method, params }), { ...env.deps, svc: stubService({}) });
   expect(response.status).toBe(200);
   return response.json();
 }
@@ -21,15 +19,16 @@ function setup(args: object) {
   return request('tools/call', { name: 'setup_client_environment', arguments: args });
 }
 
-afterEach(async () => {
-  await resetSessionState();
-  resetTelemetryStore();
-  vi.unstubAllEnvs();
+beforeEach(async () => {
+  env = await createMcpTestDeps();
+});
+
+afterEach(() => {
+  env.close();
 });
 
 for (const client of ['claude-code', 'codex'] as const) {
   test(`${client} setup はprojectやmemory dataを使わず正本manifestを返す`, async () => {
-    vi.stubEnv('AUTH_REQUIRED', '0');
     const response = await setup({ client });
     expect(response.error, 'setup_client_environment must be registered').toBeUndefined();
     expect(response.result.isError).not.toBe(true);
@@ -72,7 +71,6 @@ for (const client of ['claude-code', 'codex'] as const) {
 
 for (const args of [{}, { client: 'unknown' }, { client: 'codex', project_id: 'example' }, { client: 'codex', unexpected: true }]) {
   test(`setup は不正な引数 ${JSON.stringify(args)} を拒否する`, async () => {
-    vi.stubEnv('AUTH_REQUIRED', '0');
     const response = await setup(args);
     // A missing tool is not evidence of input validation.
     expect(response.error).toBeUndefined();
@@ -82,7 +80,6 @@ for (const args of [{}, { client: 'unknown' }, { client: 'codex', project_id: 'e
 }
 
 test('tools/list のsetup schemaはclientだけを必須にする', async () => {
-  vi.stubEnv('AUTH_REQUIRED', '0');
   const response = await request('tools/list', {});
   const tool = response.result.tools.find((item: { name: string }) => item.name === 'setup_client_environment');
   expect(tool, 'setup_client_environment must be registered').toBeDefined();

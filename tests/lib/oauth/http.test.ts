@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 
 import { oauthErrorResponse, oauthInsufficientScopeResponse, oauthUnauthorizedResponse } from '@/lib/oauth/http';
-import { OAuthProtocolError } from '@/lib/oauth/service';
+import { OAuthProtocolError } from '@/lib/oauth/service-core';
 
 test('OAuth HTTP helperはno-store challengeと標準errorだけを返す', async () => {
   const metadata = new URL('https://ltm.okakam.net/.well-known/oauth-protected-resource/api/mcp');

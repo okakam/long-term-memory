@@ -1,10 +1,8 @@
-import { afterEach, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 
-import type { MemoryService } from '@/lib/memory/service';
-import { resetSessionState } from '@/lib/mcp/session';
-import { handleMcpRequest } from '@/lib/mcp/transport';
+import { handleMcpPost } from '@/lib/mcp/session-core';
 
-const service = { listProjects: () => [] } as unknown as MemoryService;
+import { createMcpTestDeps, mcpRequest } from '../../support/mcp';
 
 function collectNamedDescriptions(schema: Record<string, unknown>, result: string[] = []): string[] {
   const properties = schema.properties;
@@ -28,9 +26,9 @@ function collectNamedDescriptions(schema: Record<string, unknown>, result: strin
 }
 
 test('全 MCP tool の description と named input field description が配信される', async () => {
-  const response = await handleMcpRequest(new Request('https://example.test/api/mcp', {
-    method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
-  }), { mode: 'stateless', service });
+  const env = await createMcpTestDeps();
+  const response = await handleMcpPost(mcpRequest({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }), env.deps);
+  env.close();
   const tools = (await response.json()).result.tools as Array<{ name: string; description: string; inputSchema: Record<string, unknown> }>;
   expect(tools).toHaveLength(17);
   expect(tools.every((tool) => tool.description.length > 0)).toBe(true);
@@ -52,5 +50,3 @@ test('全 MCP tool の description と named input field description が配信�
   expect(byName.get('remember_feedback')!.inputSchema.required).toEqual(expect.arrayContaining(['why', 'how_to_apply']));
   expect(byName.get('remember_project_fact')!.description).toContain('remember_session_summary');
 });
-
-afterEach(async () => { await resetSessionState(); });
