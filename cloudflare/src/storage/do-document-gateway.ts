@@ -109,14 +109,6 @@ export class DoDocumentGateway implements FirestoreGateway {
       .filter((key): key is string => typeof key === 'string');
   }
 
-  /** 全文書をpath順に、`after`の次から`limit`件返す(データ移行の照合用)。 */
-  page(after: string, limit: number): Array<{ path: string; data: Record<string, unknown> }> {
-    return this.storage.sql
-      .exec<{ path: string; data: string }>('SELECT path, data FROM ltm_documents WHERE path > ? ORDER BY path LIMIT ?', after, limit)
-      .toArray()
-      .map((row) => ({ path: row.path, data: JSON.parse(row.data) as Record<string, unknown> }));
-  }
-
   private read(path: string): FirestoreDocument {
     assertPath(path, 'document');
     const row = this.storage.sql.exec<{ data: string }>('SELECT data FROM ltm_documents WHERE path = ?', path).toArray()[0];

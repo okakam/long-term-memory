@@ -172,18 +172,12 @@ describe('assertDeploySecrets', () => {
   });
 });
 
-describe('assertDeploySecretsの移行用secret', () => {
+test.each(['x'.repeat(40), '', null])('終わったデータ移行のtokenがsecrets fileに残っていれば(%j)、deployを止める', (value) => {
   const secrets = { LTM_MAINTENANCE_TOKEN: 'm'.repeat(40), LTM_AUTO_MAINTENANCE_TOKEN: 'n'.repeat(40) };
-
-  test('移行の間だけ置けて、32文字以上の独自の値なら通す', () => {
-    expect(() => assertDeploySecrets({ ...secrets, LTM_MIGRATION_TOKEN: 'x'.repeat(32) })).not.toThrow();
-  });
-
-  test.each(['', 'x'.repeat(31), `${'x'.repeat(32)}\n`, 1, null, secrets.LTM_MAINTENANCE_TOKEN, secrets.LTM_AUTO_MAINTENANCE_TOKEN])('%jを拒否し、値をmessageに出さない', (value) => {
-    const message = failure(() => assertDeploySecrets({ ...secrets, LTM_MIGRATION_TOKEN: value }));
-    expect(message).toContain('LTM_MIGRATION_TOKEN');
-    expect(message).not.toMatch(/x{31}|m{40}|n{40}/);
-  });
+  expect(() => assertDeploySecrets(secrets)).not.toThrow();
+  const message = failure(() => assertDeploySecrets({ ...secrets, LTM_MIGRATION_TOKEN: value }));
+  expect(message).toContain('LTM_MIGRATION_TOKENは使わなくなったので');
+  expect(message).not.toMatch(/x{40}/);
 });
 
 describe('assertDatabaseMatches', () => {

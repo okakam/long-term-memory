@@ -17,9 +17,6 @@ const POC_WORKER_NAME = 'ltm-poc';
 const PRODUCTION_WORKER_NAME = 'ltm';
 const DUMMY_DATABASE_ID = '00000000-0000-0000-0000-000000000000';
 const SECRET_NAMES = ['LTM_MAINTENANCE_TOKEN', 'LTM_AUTO_MAINTENANCE_TOKEN'];
-// 移行の間だけ置くsecret。Workerは32文字未満なら取り込みAPIを開かない(src/routes/migration.ts)。
-const MIGRATION_SECRET_NAME = 'LTM_MIGRATION_TOKEN';
-const MIN_MIGRATION_TOKEN_LENGTH = 32;
 
 /**
  * @param {string} text
@@ -134,10 +131,7 @@ export function assertDeploySecrets(secrets) {
   if (secrets.LTM_MAINTENANCE_TOKEN === secrets.LTM_AUTO_MAINTENANCE_TOKEN) {
     throw new Error('LTM_AUTO_MAINTENANCE_TOKENには、LTM_MAINTENANCE_TOKENと別の値を使ってください');
   }
-  if (!(MIGRATION_SECRET_NAME in secrets)) return;
-  const token = required(secrets[MIGRATION_SECRET_NAME], MIGRATION_SECRET_NAME);
-  if (token.length < MIN_MIGRATION_TOKEN_LENGTH) throw new Error(`${MIGRATION_SECRET_NAME}は${MIN_MIGRATION_TOKEN_LENGTH}文字以上にしてください`);
-  if (SECRET_NAMES.some((name) => secrets[name] === token)) throw new Error(`${MIGRATION_SECRET_NAME}には、ほかのsecretと別の値を使ってください`);
+  if ('LTM_MIGRATION_TOKEN' in secrets) throw new Error('LTM_MIGRATION_TOKENは使わなくなったので、secrets fileから消してください');
 }
 
 /**
