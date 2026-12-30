@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, test } from 'vitest';
 
-import { assertDeploySecrets, parseJsonc, renderDeployConfig } from '../../cloudflare/scripts/deploy-config.mjs';
+import { assertDatabaseMatches, assertDeploySecrets, parseJsonc, renderDeployConfig } from '../../cloudflare/scripts/deploy-config.mjs';
 
 const base = parseJsonc(readFileSync('cloudflare/wrangler.jsonc', 'utf8'));
 const settings = {
@@ -113,5 +113,23 @@ describe('assertDeploySecrets', () => {
     const message = failure(() => assertDeploySecrets({ ...secrets, LTM_AUTO_MAINTENANCE_TOKEN: secrets.LTM_MAINTENANCE_TOKEN }));
     expect(message).toContain('LTM_AUTO_MAINTENANCE_TOKEN');
     expect(message).not.toContain('secret-value');
+  });
+});
+
+describe('assertDatabaseMatches', () => {
+  const other = { name: 'another-app', uuid: '99999999-2222-4333-8444-555555555555' };
+  const staging = { name: settings.d1DatabaseName, uuid: settings.d1DatabaseId };
+
+  test('d1DatabaseNameとd1DatabaseIdが同じD1を指すときだけ通す', () => {
+    expect(() => assertDatabaseMatches([other, staging], settings)).not.toThrow();
+  });
+
+  test('別のD1のIDや、存在しない名前を拒否し、値をmessageに出さない', () => {
+    const wrongId = failure(() => assertDatabaseMatches([other, staging], { ...settings, d1DatabaseId: other.uuid }));
+    const missing = failure(() => assertDatabaseMatches([other], settings));
+    for (const message of [wrongId, missing]) {
+      expect(message).toContain('d1DatabaseId');
+      expect(message).not.toMatch(/9999|1111|another-app/);
+    }
   });
 });

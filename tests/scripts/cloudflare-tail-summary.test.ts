@@ -1,3 +1,8 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { expect, test } from 'vitest';
 
 import { parseTail, summarizeTail } from '../../cloudflare/scripts/tail-summary.mjs';
@@ -41,4 +46,22 @@ test('wrangler tailの出力(整形されたJSONの連なり)を読み、途中�
   const one = JSON.stringify(http('GET', 'https://worker.example/api/health', 1), null, 4);
   expect(parseTail(`${one}\n${one}\n{\n    "wallTime": 1,`)).toHaveLength(2);
   expect(parseTail('')).toEqual([]);
+});
+
+test('CLIは、eventを1件も読めない入力と引数なしを、超過0件と誤読されないように失敗させる', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tail-summary-'));
+  const run = (...args: string[]) => spawnSync(process.execPath, ['cloudflare/scripts/tail-summary.mjs', ...args], { encoding: 'utf8' });
+  try {
+    const event = http('GET', 'https://worker.example/api/health', 1);
+    writeFileSync(join(dir, 'ok.json'), JSON.stringify(event, null, 4));
+    writeFileSync(join(dir, 'one-line.json'), JSON.stringify(event));
+    writeFileSync(join(dir, 'empty.json'), '');
+    expect(run(join(dir, 'ok.json'))).toMatchObject({ status: 0, stdout: expect.stringContaining('GET /api/health') });
+    for (const name of ['one-line.json', 'empty.json']) {
+      expect(run(join(dir, name))).toMatchObject({ status: 1, stdout: '', stderr: expect.stringContaining('eventを1件も読めません') });
+    }
+    expect(run()).toMatchObject({ status: 1, stderr: expect.stringMatching(/^使い方: [^\n]*\n$/) });
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
 });

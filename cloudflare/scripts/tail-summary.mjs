@@ -56,5 +56,15 @@ export function summarizeTail(events) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  console.table(summarizeTail(parseTail(readFileSync(process.argv[2], 'utf8'))));
+  const file = process.argv[2];
+  const events = file ? parseTail(readFileSync(file, 'utf8')) : [];
+  if (events.length > 0) {
+    console.table(summarizeTail(events));
+  } else {
+    // 空の表を出すと「超過0件」と誤読されるので、失敗として終える。
+    process.stderr.write(file
+      ? 'eventを1件も読めません。`wrangler tail --format json`の出力をそのまま渡してください\n'
+      : '使い方: node cloudflare/scripts/tail-summary.mjs <tailの出力ファイル>\n');
+    process.exitCode = 1;
+  }
 }

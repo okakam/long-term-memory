@@ -105,6 +105,18 @@ export function renderDeployConfig(base, settings) {
   };
 }
 
+/**
+ * wranglerは設定に`database_id`があると名前を照合しないので、別アプリのD1のIDを貼るとそこへmigrationが流れる。
+ * @param {Array<{ name: string, uuid: string }>} databases `wrangler d1 list --json`の結果
+ * @param {Pick<DeploySettings, 'd1DatabaseName' | 'd1DatabaseId'>} settings
+ */
+export function assertDatabaseMatches(databases, settings) {
+  const database = databases.find((item) => item.name === settings.d1DatabaseName);
+  if (database?.uuid.toLowerCase() !== settings.d1DatabaseId.toLowerCase()) {
+    throw new Error('d1DatabaseNameとd1DatabaseIdが、同じD1を指していません');
+  }
+}
+
 /** @param {Record<string, unknown>} secrets `.deploy/<env>.secrets.json`の内容。 */
 export function assertDeploySecrets(secrets) {
   for (const name of SECRET_NAMES) required(secrets[name], name);
