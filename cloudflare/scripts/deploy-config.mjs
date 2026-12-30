@@ -34,6 +34,8 @@ export function parseJsonc(text) {
  */
 function required(value, key) {
   if (typeof value !== 'string' || value.trim() === '') throw new Error(`${key}が空です`);
+  // 貼り付けで混ざった空白や改行は、UIDやtokenが黙って一致しない原因になる。
+  if (value !== value.trim()) throw new Error(`${key}の前後に空白か改行があります`);
   return value;
 }
 

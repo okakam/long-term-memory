@@ -71,6 +71,8 @@ describe('renderDeployConfig', () => {
     ['workerName', 'ltm-poc'],
     ['workerName', 'Bad Name'],
     ['curatorUserId', ''],
+    ['curatorUserId', ' curator-uid'],
+    ['r2BucketName', 'ltm-markdown-staging\n'],
   ])('%s=%jを拒否し、値をmessageに出さない', (key, value) => {
     const message = failure(() => renderDeployConfig(base, { ...settings, [key]: value } as typeof settings));
     expect(message).toContain(key);
@@ -97,7 +99,7 @@ describe('assertDeploySecrets', () => {
   });
 
   test.each(['LTM_MAINTENANCE_TOKEN', 'LTM_AUTO_MAINTENANCE_TOKEN'])('%sがない・空なら拒否し、値をmessageに出さない', (key) => {
-    for (const value of [undefined, '', '  ']) {
+    for (const value of [undefined, '', '  ', 'secret-value-c\n']) {
       const message = failure(() => assertDeploySecrets({ ...secrets, [key]: value }));
       expect(message).toContain(key);
       expect(message).not.toContain('secret-value');
