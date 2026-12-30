@@ -300,7 +300,7 @@ Cloudflare DashboardのR2で申し込み手続きを行う。支払い方法の�
 
 - [ ] **Step 2: リソースを作る**
 
-`wrangler d1 create ltm-core-staging`と`wrangler r2 bucket create ltm-markdown-staging`を実行する。出力のIDは`cloudflare/.deploy/staging.json`だけに書く。maintenance token 2つは`openssl rand -hex 32`で作り、`.deploy/staging.secrets.json`(mode 600)へ直接書く。画面には出さない。
+`wrangler d1 create ltm-core-staging --update-config=false`と`wrangler r2 bucket create ltm-markdown-staging --update-config=false`を実行する(`wrangler.jsonc`へ実在のIDを書き込ませない)。出力のIDは`cloudflare/.deploy/staging.json`だけに書く。maintenance token 2つは`openssl rand -hex 32`で作り、`.deploy/staging.secrets.json`(mode 600)へ直接書く。画面には出さない。
 
 - [ ] **Step 3: deployする**
 

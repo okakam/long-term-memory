@@ -124,7 +124,7 @@ SPAを`wrangler dev`で確かめる。結果は`docs/cloudflare-poc-results.md`�
 
 deployは、ユーザーの許可を得てから行う。Worker URL・UID・database IDなどの識別子とsecretは、publicリポジトリへ書かない。
 
-1. D1とR2を作る(初回だけ): `wrangler d1 create ltm-core-staging`、`wrangler r2 bucket create ltm-markdown-staging`。
+1. D1とR2を作る(初回だけ): `pnpm --dir cloudflare exec wrangler d1 create ltm-core-staging --update-config=false`、`pnpm --dir cloudflare exec wrangler r2 bucket create ltm-markdown-staging --update-config=false`。`--update-config=false`を外すと、実在のIDがcommit対象の`wrangler.jsonc`へ書き込まれうる。
 2. `cloudflare/deploy-settings.example.json`を`cloudflare/.deploy/staging.json`へ複製し、実値を入れる。`publicUrl`は`https://<workerName>.<subdomain>.workers.dev`で、末尾に`/`を付けない。
 3. `cloudflare/.deploy/staging.secrets.json`に、`LTM_MAINTENANCE_TOKEN`と`LTM_AUTO_MAINTENANCE_TOKEN`を持つJSONを置く。staging用に別々の乱数を作り、本番の値を流用しない。
 4. `node cloudflare/scripts/deploy.mjs staging --dry-run`で、設定の生成とbuildを確かめる(Cloudflareへは送らない)。
