@@ -20,6 +20,8 @@ PR作成・PRブランチpush
   -> Cloud Run smoke
 ```
 
+repository variable `CLOUD_RUN_DEPLOY_ENABLED`を`0`にすると、deployだけを止められる(検証は続く)。未設定ならdeployする。Cloudflareへの切替時に使う。
+
 `.github/workflows/cloud-run.yml` は次のイベントを処理する。
 
 - `pull_request` の `opened`、`synchronize`、`reopened`、`ready_for_review`：verifyだけを実行

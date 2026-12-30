@@ -24,6 +24,9 @@ import {
   type SaveInput,
   type UpdateInput,
 } from '@/lib/memory/types';
+import {
+  SUMMARY_LINKS_SQL, SUMMARY_TAGS_SQL, summaryIds, toSummaries, type SummaryLinkRow, type SummaryTagRow,
+} from '@/lib/memory/summary-rows';
 import { assertMemoryName, assertProjectId, SHARED_PROJECT_ID } from '@/lib/slug';
 import { reconcile, reindex } from '@/lib/memory/reconcile';
 import { DEFAULT_MAINTENANCE_SETTINGS, reviewSchedule } from '@/lib/maintenance/policy';
@@ -143,25 +146,12 @@ export class MemoryService implements MaintenanceMemorySource {
     return readMemoryFile(row.file_path);
   }
 
-  private summary(row: MemoryRow): MemorySummary {
-    const tags = this.db.prepare('SELECT tag FROM tags WHERE memory_id = ? ORDER BY rowid').all(row.id)
-      .map((item) => (item as { tag: string }).tag);
-    const links = this.db.prepare('SELECT dst_name FROM links WHERE src_id = ? ORDER BY rowid').all(row.id)
-      .map((item) => (item as { dst_name: string }).dst_name);
-    return {
-      id: row.id,
-      name: row.name,
-      type: row.type,
-      description: row.description,
-      body_chars: row.body_chars,
-      updated_at: row.updated_at,
-      tags,
-      links,
-    };
-  }
-
   private summaries(rows: MemoryRow[]): MemorySummary[] {
-    return rows.map((row) => this.summary(row));
+    if (rows.length === 0) return [];
+    const ids = summaryIds(rows);
+    const tags = this.db.prepare(SUMMARY_TAGS_SQL).all(ids) as SummaryTagRow[];
+    const links = this.db.prepare(SUMMARY_LINKS_SQL).all(ids) as SummaryLinkRow[];
+    return toSummaries(rows, tags, links);
   }
 
   save(projectId: string, input: SaveInput): Memory {
@@ -659,9 +649,10 @@ export class MemoryService implements MaintenanceMemorySource {
 
   supersededByMap(projectId: string): Map<string, string> {
     const project = this.requireProject(projectId);
+    // CROSS JOINで結合順を固定する。plannerに任せると、記憶同士を総当たりしてからsupersedesを引く。
     const rows = this.db.prepare(`SELECT s.dst_name AS dst, src.name AS src FROM supersedes s
-      JOIN memories src ON src.id = s.src_id
-      JOIN memories dst_memory ON dst_memory.project_id = src.project_id AND dst_memory.name = s.dst_name
+      CROSS JOIN memories src ON src.id = s.src_id
+      CROSS JOIN memories dst_memory ON dst_memory.project_id = src.project_id AND dst_memory.name = s.dst_name
       WHERE src.project_id = ? AND src.status = 'active' AND dst_memory.status = 'active' AND s.dst_name != src.name
       ORDER BY src.updated_at ASC, src.name ASC`).all(project) as Array<{ dst: string; src: string }>;
     return new Map(rows.map((row) => [row.dst, row.src]));

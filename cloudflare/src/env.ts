@@ -31,4 +31,6 @@ export interface Env {
   LTM_MAINTENANCE_TOKEN?: string;
   /** 通常projectの自動棚卸し専用のBearer。 */
   LTM_AUTO_MAINTENANCE_TOKEN?: string;
+  /** データ移行の間だけ設定する。あるときだけ`/api/migration/*`が開く(`routes/migration.ts`)。 */
+  LTM_MIGRATION_TOKEN?: string;
 }

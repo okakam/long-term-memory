@@ -41,10 +41,10 @@ Codex CLIは通常`~/.codex/config.toml`（`CODEX_HOME`を設定している場�
 
 ### MCPサーバーを登録する
 
-次の例は、OAuth認証でprojectを固定しないMCP接続を登録します。`MCP_PUBLIC_URL`は末尾の`/`を除いたCloud RunベースURLです。
+次の例は、OAuth認証でprojectを固定しないMCP接続を登録します。`<公開URL>`は実際のhost名に置き換えます。公開URLは管理者に確認してください。`MCP_PUBLIC_URL`の末尾には`/`を付けません。
 
 ```bash
-export MCP_PUBLIC_URL='https://ltm.okakam.net'
+export MCP_PUBLIC_URL='https://<公開URL>'
 
 codex mcp remove long-term-memory
 
@@ -67,10 +67,10 @@ codex mcp get long-term-memory
 
 ## Claude Codeの設定
 
-Claude Codeの通常利用もOAuthで接続します。user scopeへheaderなしのHTTP MCPサーバーを登録し、Claude Codeの`/mcp`からブラウザログインします。
+Claude Codeの通常利用もOAuthで接続します。user scopeへheaderなしのHTTP MCPサーバーを登録し、Claude Codeの`/mcp`からブラウザログインします。`<公開URL>`は、Codexの設定と同じ値に置き換えます。
 
 ```bash
-export MCP_PUBLIC_URL='https://ltm.okakam.net'
+export MCP_PUBLIC_URL='https://<公開URL>'
 
 claude mcp add --transport http --scope user long-term-memory \
   "${MCP_PUBLIC_URL%/}/api/mcp"

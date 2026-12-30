@@ -13,7 +13,7 @@
 1. **無料枠に収めたい**。Cloudflare Workers Free planだけで本番を運用する。
 2. **Cloudflareの使い方を学びたい**。Workers、Durable Objects、D1、R2、Cron Triggers、Static Assetsを抽象化レイヤ越しではなく直接使う。
 
-利用規模は個人(`@okakam.net`の数名)、project数は現状3、MCP呼び出しは1日数百〜数千件を想定する。
+利用規模は個人(`@okakam.net`の数名)、project数は現状6(共有領域を含む。2026-12-30)、MCP呼び出しは1日数百〜数千件を想定する。
 
 ## 2. ゴール / 非ゴール / アンチゴール
 
@@ -93,14 +93,14 @@ Firebase Auth / Identity Platform + Blocking Functions (GCP、変更なし)
 ### 5.1 Worker (Hono)
 
 - 担当: routing、CORS/Origin検証、security headers・CSP、認証(principalの解決)、D1上のmembership/role判定、telemetry記録、Static Assetsのfallback。
-- `wrangler.jsonc`の`assets`で`not_found_handling: "single-page-application"`とし、`run_worker_first`で`/api/*`、`/oauth/*`、`/.well-known/*`をWorkerへ通す。
+- `wrangler.jsonc`の`assets`で`not_found_handling: "single-page-application"`とし、`run_worker_first`で`/api/*`、`/oauth/*`、`/.well-known/*`、`/assets/*`をWorkerへ通す。
 - Web UI routeのログイン必須判定(現行`src/proxy.ts`)は、SPA側のrouterと`/api/*`側の401で行う。静的ファイル自体は秘密を含まないため公開してよい。
 - project指定のあるtool callは、Workerでmembershipとtool別権限を確認したあと`ProjectStore` DOのRPCメソッドを呼ぶ。DOは呼び出し元を信頼し、認可を二重に実装しない。ただし`__shared__`のwrite可否はWorkerが判定した`grantsSharedWrite`をDOへ引数で渡し、DO側でも拒否する(防御の二重化)。
 
 ### 5.2 MCP処理の置き場所
 
-- 第一案(PoCの結果、採用): WorkerでMCP SDKのWeb標準Streamable HTTP transport(stateless)を動かし、tool実装からDO RPCを呼ぶ。PoCのCPU時間は定常1〜3msだったが、新しいisolateの初回requestは9〜11msで上限付近だった(`docs/cloudflare-poc-results.md` 4章)。Phase 2では`McpServer`の構築とtool定義(zod→JSON Schema変換)をisolate単位でcacheし、17 toolsで再計測する。初回が恒常的に10msを超える場合は、次の代替を採る。
-- PoCでWorkerのCPU時間が10msに収まらない場合の代替: MCP JSON-RPCの処理全体を`McpRouter` DO(singleton又はUIDごと)へ移す。DOにはWorkersの10ms制限がかからない。
+- 第一案(PoCの結果、採用): WorkerでMCP SDKのWeb標準Streamable HTTP transport(stateless)を動かし、tool実装からDO RPCを呼ぶ。PoCのCPU時間は定常1〜3msだったが、新しいisolateの初回requestは9〜11msで上限付近だった(`docs/cloudflare-poc-results.md` 4章)。Phase 2では`McpServer`の構築とtool定義(zod→JSON Schema変換)をisolate単位でcacheし、17 toolsで再計測する。stagingの実測では初回が10msを超えたが、Error 1102と`exceededCpu`は0件だったので、第一案を維持する。どちらかが出たら、tool定義の変換を起動時へ移し、それでも出る場合に次の代替を採る(`docs/cloudflare-poc-results.md` 10.2節)。
+- CPU時間の上限で実際に失敗する場合の代替: MCP JSON-RPCの処理全体を`McpRouter` DO(singleton又はUIDごと)へ移す。DOにはWorkersの10ms制限がかからない。
 - 代替案を採る場合、`McpRouter`はsingletonにせず、認証済みprincipal(UID、又はPAT/maintenance token単位)ごとに`idFromName`で分ける。これで利用者間の直列化を避ける。DOリクエストは1回のMCP呼び出しにつき最大2回(router + ProjectStore)消費するが、想定規模では10万/日に十分収まる。
 - 現行の`Mcp-Session-Id`(telemetry集計専用のUUID)は、`initialize`応答で発行してtelemetryに記録する挙動を維持する。sessionは認可に使わない。
 
@@ -166,8 +166,8 @@ curatorの日次実行は引き続きローカルのtimerで行い、Cloudflare 
 旧Vercel→GCP移行時の「fresh start」方針は今回適用しない。本番データを移す。
 
 1. **export**(GCP側、ローカルから実行): GCSの全Markdown object、Firestoreの全collection(projects/members/memories/names/tombstones/revisions/maintenance/curation/mcpTokens/telemetryEvents。OAuth関連は対象外)をJSONLとMarkdownファイルへ書き出す。ユーザーの`gcloud`認証で実行し、SA鍵は作らない。
-2. **import**: R2へ本文をupload、D1へ共通データを投入、各`ProjectStore` DOへはWorkerのmaintenance-only import endpoint(`LTM_MAINTENANCE_TOKEN`必須、移行完了後に無効化)からpage単位で投入する。
-3. **verify**: project別の記憶件数、name一覧、content hash、tombstone、membership、PAT件数、telemetry件数を旧新で比較し、全一致で合格とする。
+2. **import**: R2の本文、各`ProjectStore` DOの文書、D1の共通データの順に入れる。R2とDOへは、専用のsecret `LTM_MIGRATION_TOKEN`だけを受け付ける取り込みAPI(`/api/migration/*`)からpage単位で入れる。既存のmaintenance tokenでは開かず、secretを消すとAPIは404になる。D1へはwranglerで直接入れる。D1に`projects`が1件でもあれば書き込みは409になるので、D1を最後に入れた時点で取り込みは閉じ、切替後に古いデータで上書きできない。D1へ入れる前に、R2とDOの内容を書き出しと照合する。
+3. **verify**: project別の記憶件数、name一覧、content hash、tombstone、membership、PAT件数、telemetry件数を旧新で比較し、全一致で合格とする。どこからも参照されていないGCS objectは移さず、件数だけを記録する。削除済みの記憶(tombstone)の本文は削除時に消えているので、存在を求めない。
 4. telemetryは移行対象とする(400日保存の方針を維持)。PoC時点の件数は326件で、D1の書き込み上限(10万行/日)に対して1日で投入できる。切替時点で10万行に近づいている場合だけ、数日に分けて投入する。
 
 ### 6.1 公開URLの変更(ユーザー決定)
@@ -182,7 +182,7 @@ curatorの日次実行は引き続きローカルのtimerで行い、Cloudflare 
 
 ### 6.2 停止時間と巻き戻し(ユーザー決定)
 
-- 切替時は数時間の書き込み停止を許容する。差分同期や二重書き込みは作らない。
+- 切替時は数時間の書き込み停止を許容する。差分同期や二重書き込みは作らない。停止は、アプリのmaintenanceモードではなく、Cloud Runのingressを`internal`にして行う。読み取りも止まるが、本番コードを変えずに済み、切替後に古いURLへ書き込む事故も防げる。自動deployで戻らないように、先にrepository variable `CLOUD_RUN_DEPLOY_ENABLED`を`0`にする。
 - telemetryは移行する。D1の書き込み上限(10万行/日)に当たる件数の場合は、切替後に古いものから数日に分けて投入する。投入が終わるまでDashboardの過去分が欠けることを許容する。
 - 切替後にCloud Runへ戻す場合、切替後に新環境へ書き込まれた記憶は捨てる。逆移行の仕組みは作らない。巻き戻しは切替後数日以内の重大障害に限り、失われた記憶は新環境のexport(R2のMarkdown)を見て手作業で再登録する。
 
@@ -195,10 +195,10 @@ curatorの日次実行は引き続きローカルのtimerで行い、Cloudflare 
 | 2. API・MCP・認証 | Hono routes、MCP 17 tools、OAuth、session、PAT、telemetry | `cloud-run-smoke.ts`相当のsmokeがローカル(`wrangler dev`)で通る |
 | 3. UI | Vite + React SPAと新設の読み取りAPI | 全画面の手動確認 |
 | 4. staging | staging Worker(別名、別D1/R2/DO namespace)へdeployし、Codex・Claude CodeのOAuth同意とcallbackを実機で確認 | smokeと実機のOAuthがPASS |
-| 5. 本番移行 | 書き込み停止(Cloud Runをmaintenanceモード)→ export → import → verify → DNS切替 → smoke | verifyが全一致、smokeがPASS |
+| 5. 本番移行 | Cloud Runの停止(ingressを`internal`)→ export → import(R2 → DO → 照合 → D1)→ verify → smoke → 新URLの案内 | verifyが全一致、smokeがPASS |
 | 6. 後片付け | 2週間問題がなければCloud Run、GCS bucket、Firestoreの非認証データ、WIF、Artifact Registry、関連Secretを削除。`AGENTS.md`、`docs/reproduction-spec.md`、`docs/`配下のデプロイ文書、`.devcontainer`(`wrangler`追加)、GitHub Actions(`wrangler deploy`)を更新 | 文書とCIが新構成に一致 |
 
-Phase 5のDNS切替は、新しい`workers.dev` URLの案内に読み替える。具体的には、Codex・Claude Codeの再登録と再認証、curatorの接続先URL差し替えを行う。
+新URLの案内では、Codex・Claude Codeの再登録と再認証、curatorの接続先URL差し替えを行う。
 
 ロールバック: Phase 5の後2週間はCloud RunとGCP上のデータを残す。切替後の書き込みは捨てる(6.2)。
 
@@ -248,7 +248,7 @@ Phase 5のDNS切替は、新しい`workers.dev` URLの案内に読み替える�
   - **D1の新しい表**(`cloudflare/migrations/0002_web.sql`): `users`(一度Webでログインしたuser。emailは小文字でUNIQUE)、`web_sessions`(cookie値のSHA-256の小文字hexだけを`id_hash`に持つ。IDは32 byteの乱数のbase64url)、`telemetry_events`(集計fieldと`expires_at`だけ)。自動棚卸しの設定・履歴・revisionはD1に置かず、projectごとのDO(`maintenanceStore`)とR2に置く。
   - **telemetryの停止範囲**(R6): 書き込みに失敗したstoreを以後使わない仕組みは、module全体ではなくstore instance単位にする。Cloud Runはstoreが1つなので従来どおりprocessの寿命の間止まる。Workerはrequestごとに`D1TelemetryStore`を作るので、D1の一時的な失敗はそのrequestの記録だけを止める。書き込みは`ctx.waitUntil`へ渡し、2秒で打ち切る。
   - **CPU時間**(Task 5): `tools/list`のzod→JSON Schema変換はisolate単位でcacheする(`src/lib/mcp/tool-list-cache.ts`)。`McpServer`はrequestごとに作る。`wrangler dev`では、新しいisolateの初回requestが21〜34 msで、10 msを恒常的に超えた。後続は中央値3 ms・最大5 msである。PoCのローカル/本番比(約2倍)で換算すると、本番の初回は約10〜17 msの見込みになる。
-  - **5.2の扱いはユーザーの判断待ち**(USER-DECISION-1)。選択肢は`docs/cloudflare-poc-results.md` 7.4節のとおりで、(1) 第一案のまま本番で`wrangler tail`の`cpuTime`を確かめる、(2) tool定義の変換をglobal scope(起動時)へ移す(ローカルで34→16 ms)、(3) `McpRouter` DOの代替案へ移す、の3つである。推奨は(1)で、Phase 4のstaging deployで初回の実測値を確かめてから決める。それまでは第一案のまま実装を切り替えない。
+  - **5.2は第一案(WorkerでMCPを処理する)を維持する**(USER-DECISION-1、2026-12-30に解消)。stagingの実測で、Error 1102と`exceededCpu`が0件だったためである。ただし初回のCPU時間は公称の10 msを超える(`docs/cloudflare-poc-results.md` 10.2節)。1102が出たら、(1) tool定義の変換を起動時へ移す、(2) `McpRouter` DOへ移す、の順に検討する。
   - Workerは、`handleMcpPost`が認証と`canWriteShared`の判定を終えてから、`svc`をfactoryとして呼ぶ。判定結果は、そのまま`DoMemoryRouter`の`grantsSharedWrite`になる。
   - MCPの設定はvars(`AUTH_REQUIRED`、`MCP_OAUTH_ENABLED`、`MCP_PUBLIC_URL`、`MCP_ALLOWED_ORIGINS`、`LTM_CURATOR_USER_ID`、`FIREBASE_*`等)とsecrets(`LTM_MAINTENANCE_TOKEN`、`LTM_AUTO_MAINTENANCE_TOKEN`)で渡す。どちらも`nodejs_compat`で`process.env`に入り、共有codeはそこから読む。`wrangler.jsonc`には空値かdummyだけを書き、ローカルは`cloudflare/.dev.vars`(`.dev.vars.example`から作る。commitしない)で渡す。
   - **出典URL取得**(5.8): Content-Typeの検査・charsetの復号・HTMLのテキスト化は`src/lib/maintenance/source-text.ts`をCloud RunとWorkerで共有し、同じ応答から同じcontent hashにする。Workerだけの規則は`cloudflare/src/maintenance/source-fetcher.ts`に置く。
@@ -326,20 +326,20 @@ Next.jsと共有するcomponent・CSSの不具合(両方で起きうる)は、`d
 
 ### 後続Phaseへの持ち越し(Phase 3で判明)
 
-- 記憶2,500件の一覧のCPU時間(Phase 4): WorkerとDOの両方を実測する。DOは記憶ごとの追加の問い合わせでSQLiteの文を約4,200回実行し、ローカルのwall時間は約1.4秒だった(`docs/cloudflare-poc-results.md` 9.7節)。必要ならまとめて読む。
-- `/graph`とtagで絞り込んだ一覧には、行数の上限がない(Phase 4)。
-- Dashboard(Phase 4): DOのCPU時間とD1の読み取り行数を実測する。
-- 検索は、読めるprojectごとにDOを呼ぶので、project数に比例して呼び出しが増える(Phase 4)。
-- 存在しない`/assets/*.js`は、SPAのHTMLを200で返し、`_headers`の1年の`immutable`も付く(`wrangler dev`で確認)。最初のdeployの前に扱いを決める。
+- 記憶の一覧のCPU時間(Phase 4で一部確認): stagingの300件で、Workerは中央値3 msだった。DOは、graph・検索と合わせた値(最大7 ms)だけがある(`docs/cloudflare-poc-results.md` 10.3節)。2,500件はstagingでは測っていない。Phase 4のTask 3で、置き換え済みの対応表の結合順の固定と、tags・linksのまとめ読みを行い、ローカルのwall時間は同じデータで約2.2秒から約66 msになった(`docs/cloudflare-poc-results.md` 9.7節)。
+- `/graph`とtagで絞り込んだ一覧には、行数の上限がない(未対応)。300件のgraphのCPU時間は、Workerで中央値3 msだった。
+- Dashboard(Phase 4で確認済み): DOのCPU時間は中央値4 ms、D1の読み取りは1回あたり平均719行だった。読み取り行数は利用履歴の件数に比例する(`docs/cloudflare-poc-results.md` 10.3節)。
+- 検索は、読めるprojectごとにDOを2回呼ぶ(Phase 4で確認、現状維持)。WorkerのCPU時間は2 projectで中央値3 ms、28 projectで12 msだった。20 projectに近づいたら、`stats`の呼び出しを省く(`docs/cloudflare-poc-results.md` 10.3節)。
+- 存在しない`/assets/*`は404(`no-store`)で返す(Phase 4で対応済み)。`/assets/*`だけは`run_worker_first`でWorkerを通し、`cloudflare/src/routes/assets.ts`がSPA fallbackのHTMLを404へ置き換え、実在するfileに1年の`immutable`を付ける。assetの読み込みもWorkerのrequest数に数えられる。
 
 ### 後続Phaseへの持ち越し(Phase 2で判明)
 
-- CF-8(Phase 4): Firebaseの公開鍵(JWKS)のcacheに使うCache APIは、`workers.dev`では効かない可能性がある。isolate内メモリのcacheは効く。stagingで確かめる。
-- CF-9・CF-13(Phase 4): subrequest数。`maintenance_list_projects`はDO呼び出しが2N+1(Nはproject数)、Cronはprojectごとに約3回(R2 list・DO・delete)になる。Free planの50/invocationに数えると、Cronでは名前順で後ろのprojectが毎回飛ばされうる。stagingで実測し、必要なら開始位置を回す。
-- CF-10(Phase 4): `MCP_OAUTH_ENABLED`は既定`0`である。deploy時に`1`とし、portなしのHTTPSの`MCP_PUBLIC_URL`を設定する。
+- CF-8(Phase 4で判断、未測定。対応なし): Firebaseの公開鍵(JWKS)のcacheに使うCache APIは、`workers.dev`では効かない可能性がある。公式資料に明記がなく、stagingでも効いているかは測っていない。効かなくても、新しいisolateが公開鍵を1回取り直すだけで、stagingのログインは成功している。
+- CF-9・CF-13(Phase 4で確認、対応なし): `maintenance_list_projects`はDO呼び出しが2N+1(Nはproject数)、Cronは本文のあるprojectごとに最大約3回(R2 list・DO・delete)になる。stagingで、1回に55件と56件のDO呼び出しが成功したので、Free planの50/invocationには数えられないと判断し、Cronの開始位置を回す処理は作らない。多数のprojectを巡回するCronは実機では通していない(`docs/cloudflare-poc-results.md` 10.4・10.5節)。
+- CF-10(Phase 4で対応済み): `MCP_OAUTH_ENABLED`は既定`0`だが、deploy用の設定では必ず`1`になる。`MCP_PUBLIC_URL`には、portなしのHTTPSの`publicUrl`を入れる。
 - CF-11(Phase 3、解消済み): Static AssetsのSPAの応答には、`cloudflare/web/public/_headers`でsecurity header・CSPを付ける。
 - CF-12(Phase 5): データ取り込みの順序。R2へ本文をuploadしてからDOへmetadataを取り込むまでに24時間を超えると、D1に登録済み・DO初期化済みのprojectでは本文が孤立objectとしてCronに消される。取り込み中はCronを止めるか、D1とDOを先に揃えてからR2を入れる。また、Cronの`referencedContentKeys`呼び出しは、一度も使われていないprojectのDOにも空のstorageを作る。
-- T7-M4(Phase 4のdeploy gate): 上記のとおり`AUTH_REQUIRED`が`1`でないWorkerは、`/api/mcp`(`MCP_OAUTH_ENABLED=0`のとき)と`PUT`・`DELETE /api/memories/:id`(OAuthの設定によらない)を認証なしで開く。誤った値で本番・stagingへdeployしないよう、`AUTH_REQUIRED !== '1'`のときはloopbackのhost(`localhost`・`127.0.0.1`)以外へのrequestをWorkerが処理前に拒否するか、deploy CIで`wrangler.jsonc`とEnvironmentの`AUTH_REQUIRED`が`1`であることを検査する。どちらかが入るまで公開環境へdeployしない。
+- T7-M4(Phase 4で対応済み): 上記のとおり`AUTH_REQUIRED`が`1`でないWorkerは一部のAPIを認証なしで開く。そこで`cloudflare/src/routes/deploy-guard.ts`が、`AUTH_REQUIRED`が`1`でないときは、hostが`localhost`・`127.0.0.1`でないrequestを503(`server_misconfigured`)で止める。`cloudflare/scripts/deploy-config.mjs`も、deploy用の設定の`AUTH_REQUIRED`と`MCP_OAUTH_ENABLED`を必ず`1`にする。
 - 既存の不具合(USER-NOTE-1、Cloud Runにもある): `last_checked_at`のないURL出典を持つ記憶を、bodyを変えずに書き直す(`update_memory`、棚卸しのarchive等)とYAMLExceptionになっていた。`parseMemoryString`が未確認の出典に`last_checked_at: undefined`を付けていたのが原因で、keyを付けないように直した(`bugfix/url-source-yaml-undefined`)。
 
 ### builderに任せること

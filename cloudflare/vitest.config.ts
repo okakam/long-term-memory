@@ -56,6 +56,11 @@ function workers(bindings: Record<string, string> = {}) {
         LTM_CURATOR_USER_ID: 'curator-1',
         LTM_MAINTENANCE_TOKEN: 'test-maintenance-token',
         LTM_AUTO_MAINTENANCE_TOKEN: 'test-auto-maintenance-token',
+        // 開発者の.dev.varsの値がtestへ入らないよう、wrangler.jsoncと同じ空値で上書きする。
+        FIREBASE_PROJECT_ID: '',
+        FIREBASE_API_KEY: '',
+        FIREBASE_AUTH_DOMAIN: '',
+        FIREBASE_APP_ID: '',
         ...bindings,
       },
     },

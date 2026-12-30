@@ -53,7 +53,9 @@ jobs:
             http://127.0.0.1:8080/api/health
 
   deploy:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    # Cloudflareへの切替時に、repository variable CLOUD_RUN_DEPLOY_ENABLEDを0にして止める。未設定なら今までどおりdeployする。
+    # format()で文字列にするのは、未設定がnullだと`null != '0'`が偽になり、deployが黙って止まるため。
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && format('{0}', vars.CLOUD_RUN_DEPLOY_ENABLED) != '0'
     needs: verify
     runs-on: ubuntu-latest
     concurrency:
