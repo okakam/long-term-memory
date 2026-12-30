@@ -11,7 +11,8 @@
     "directory": "./dist-web",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/oauth/*", "/.well-known/*"]
+    // /assets/*は、存在しないfileをSPA fallbackのHTMLではなく404にするために通す(src/routes/assets.ts)。
+    "run_worker_first": ["/api/*", "/oauth/*", "/.well-known/*", "/assets/*"]
   },
   // Markdown本文の正本(設計書5.5)。keyは<project_id>/memories/<name>/<sha256>.md。
   "r2_buckets": [{ "binding": "MARKDOWN", "bucket_name": "ltm-markdown" }],

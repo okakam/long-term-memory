@@ -23,13 +23,13 @@ function rules(): Record<string, string[]> {
 }
 
 // Static Assetsの応答はWorkerを通らず、`securityHeaders` middlewareが効かない。値の正本はWorkerとCSPのmoduleである(CF-11)。
-test('/* はWorkerと同じsecurity headerとCSPだけを、/assets/* は長期cacheだけを付ける', () => {
+// /assets/* はWorkerを通り、cache headerも`src/routes/assets.ts`が付ける。
+test('/* にWorkerと同じsecurity headerとCSPだけを付け、他のruleを持たない', () => {
   expect(rules()).toEqual({
     '/*': [
       ...Object.entries(COMMON_SECURITY_HEADERS).map(([name, value]) => `${name}: ${value}`),
       `Content-Security-Policy: ${buildContentSecurityPolicy()}`,
     ].sort(),
-    '/assets/*': ['Cache-Control: public, max-age=31536000, immutable'],
   });
 });
 

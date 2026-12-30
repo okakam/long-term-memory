@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import { handleScheduled } from './cron';
 import { workerHttpDeps, workerMcpDeps, type WorkerDepsOptions } from './deps';
 import type { Env } from './env';
+import { assetRoutes } from './routes/assets';
 import { authRoutes, type WorkerContext } from './routes/auth';
 import { deployGuard } from './routes/deploy-guard';
 import { mcpRoutes } from './routes/mcp';
@@ -43,6 +44,7 @@ export function createApp(options: WorkerDepsOptions = {}): Hono<{ Bindings: Env
   app.route('/', memoryRoutes(deps));
   app.route('/', viewRoutes(deps));
   app.route('/', oauthRoutes(deps));
+  app.route('/', assetRoutes());
 
   // run_worker_firstでWorkerへ来た未定義pathは、SPAのindex.htmlではなくJSONの404にする。
   // それ以外のpathはStatic Assets(SPA fallback)へ渡す。
