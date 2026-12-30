@@ -17,6 +17,9 @@ import {
   type SaveInput,
   type UpdateInput,
 } from '@/lib/memory/types';
+import {
+  SUMMARY_LINKS_SQL, SUMMARY_TAGS_SQL, summaryIds, toSummaries, type SummaryLinkRow, type SummaryTagRow,
+} from '@/lib/memory/summary-rows';
 import { assertMemoryName, assertProjectId, SHARED_PROJECT_ID } from '@/lib/slug';
 import { memoryObjectKey as gcsMemoryObjectKey, gcsStoragePrefix } from '@/lib/storage/object-key';
 import type { IndexStore, MarkdownStore } from '@/lib/storage/contracts';
@@ -252,25 +255,14 @@ export class CloudMemoryService implements MaintenanceMemorySource {
     return parseMemoryString(await this.markdown.read(row.file_path));
   }
 
-  private async summary(store: IndexStore, row: MemoryRow): Promise<MemorySummary> {
-    const [tags, links] = await Promise.all([
-      store.query<{ tag: string }>('SELECT tag FROM tags WHERE memory_id = ? ORDER BY rowid', [row.id]),
-      store.query<{ dst_name: string }>('SELECT dst_name FROM links WHERE src_id = ? ORDER BY rowid', [row.id]),
-    ]);
-    return {
-      id: row.id,
-      name: row.name,
-      type: row.type,
-      description: row.description,
-      body_chars: Number(row.body_chars),
-      updated_at: row.updated_at,
-      tags: tags.map((item) => item.tag),
-      links: links.map((item) => item.dst_name),
-    };
-  }
-
   private async summaries(store: IndexStore, rows: MemoryRow[]): Promise<MemorySummary[]> {
-    return Promise.all(rows.map((row) => this.summary(store, row)));
+    if (rows.length === 0) return [];
+    const ids = summaryIds(rows);
+    const [tags, links] = await Promise.all([
+      store.query<SummaryTagRow>(SUMMARY_TAGS_SQL, [ids]),
+      store.query<SummaryLinkRow>(SUMMARY_LINKS_SQL, [ids]),
+    ]);
+    return toSummaries(rows, tags, links);
   }
 
   async save(projectId: string, input: SaveInput): Promise<Memory> {

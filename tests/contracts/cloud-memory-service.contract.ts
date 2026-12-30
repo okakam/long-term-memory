@@ -592,6 +592,50 @@ export function defineCloudMemoryServiceContract(name: string, env: CloudMemoryS
       .toEqual(limited.map((item) => item.name));
     }));
 
+    test('一覧はtags・linksを記憶ごとに問い合わせず、並び順と空配列を保つ', () => env.run(async (deps) => {
+    vi.useFakeTimers();
+    const index = await deps.newIndex();
+    const metadata = new FirestoreMetadataStore(deps.newGateway());
+    await metadata.createProject('demo', 'owner');
+    await metadata.createProject('empty-project', 'owner');
+    const service = new CloudMemoryService(Promise.resolve(index), new FakeMarkdownStore(), metadata, new KeyedMutex(), 'projects');
+    // iを3で割った余りごとに、タグ・リンクを0件・1件・2件にする。
+    const names = Array.from({ length: 30 }, (_, i) => `note-${String(i).padStart(2, '0')}`);
+    for (const [i, name] of names.entries()) {
+      vi.setSystemTime(new Date(Date.UTC(2026, 9, 1, 0, i)));
+      await service.save('demo', {
+        name, description: 'architecture', type: 'reference', body: 'Note.',
+        tags: ['zeta', 'alpha'].slice(0, i % 3), links: ['target-b', 'target-a'].slice(0, i % 3),
+      });
+    }
+    const newestFirst = [...names].reverse();
+    const query = vi.spyOn(index, 'query');
+    const counted = async <T>(read: () => Promise<T>): Promise<{ result: T; queries: number }> => {
+      query.mockClear();
+      const result = await read();
+      return { result, queries: query.mock.calls.length };
+    };
+
+    const listed = await counted(() => service.listSummaries('demo'));
+    expect(listed.result.map((item) => item.name)).toEqual(newestFirst);
+    const byName = new Map(listed.result.map((item) => [item.name, item]));
+    expect(byName.get('note-00')).toMatchObject({ tags: [], links: [] });
+    expect(byName.get('note-01')).toMatchObject({ tags: ['zeta'], links: ['target-b'] });
+    expect(byName.get('note-02')).toMatchObject({ tags: ['zeta', 'alpha'], links: ['target-b', 'target-a'] });
+    expect(listed.queries).toBeLessThanOrEqual(3);
+
+    const tagged = await counted(() => service.searchByTagSummaries('demo', ['alpha']));
+    expect(tagged.result.map((item) => item.name)).toEqual(newestFirst.filter((_, i) => (29 - i) % 3 === 2));
+    for (const item of tagged.result) expect(item.tags).toEqual(['zeta', 'alpha']);
+    expect(tagged.queries).toBeLessThanOrEqual(3);
+
+    const graph = await counted(() => service.readKgGraph('demo'));
+    expect(graph.result.memories.map((item) => item.name)).toEqual(names);
+    expect(graph.queries).toBeLessThanOrEqual(7);
+
+    expect(await service.listSummaries('empty-project')).toEqual([]);
+    }));
+
     test('countByType は active の記憶だけを数え、0件の種別も返す', () => env.run(async (deps) => {
     const markdown = new FakeMarkdownStore();
     const metadata = new FirestoreMetadataStore(deps.newGateway());

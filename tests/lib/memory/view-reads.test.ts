@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 
 import { openDb } from '@/lib/db/connection';
 import { DEFAULT_MAINTENANCE_SETTINGS } from '@/lib/maintenance/policy';
@@ -21,7 +21,7 @@ function openService() {
   const storage = resolveStorage();
   const db = openDb(storage.indexDb);
   databases.push(db);
-  return { service: MemoryService.open(db, storage), storage };
+  return { service: MemoryService.open(db, storage), storage, db };
 }
 
 /** 本文のfileを消し、以後の読み取りが本文に触れれば失敗するようにする。 */
@@ -53,6 +53,28 @@ test('searchSummaries は searchFulltext と同じ順で、本文を含めずに
   for (const item of summaries) expect(item).not.toHaveProperty('body');
   expect(service.searchSummaries('project', 'architecture', { limit: 2 }).map((item) => item.name))
     .toEqual(limited.map((item) => item.name));
+});
+
+test('一覧はtags・linksを記憶ごとに問い合わせず、保存した順と空配列を保つ', () => {
+  const { service, db } = openService();
+  for (let i = 0; i < 30; i += 1) {
+    service.save('project', {
+      name: `note-${String(i).padStart(2, '0')}`, description: 'note', type: 'reference', body: 'Note.',
+      tags: ['zeta', 'alpha'].slice(0, i % 3), links: ['target-b', 'target-a'].slice(0, i % 3),
+    });
+  }
+  const prepare = vi.spyOn(db, 'prepare');
+  const summaries = service.listSummaries('project');
+  const statements = prepare.mock.calls.length;
+  prepare.mockRestore();
+
+  const byName = new Map(summaries.map((item) => [item.name, item]));
+  expect(byName.size).toBe(30);
+  expect(byName.get('note-00')).toMatchObject({ tags: [], links: [] });
+  expect(byName.get('note-01')).toMatchObject({ tags: ['zeta'], links: ['target-b'] });
+  expect(byName.get('note-02')).toMatchObject({ tags: ['zeta', 'alpha'], links: ['target-b', 'target-a'] });
+  expect(statements).toBeLessThanOrEqual(3);
+  expect(service.listSummaries('empty-project')).toEqual([]);
 });
 
 test('countByType は active の記憶だけを数え、0件の種別も返す', async () => {
