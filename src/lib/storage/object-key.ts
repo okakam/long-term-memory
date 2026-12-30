@@ -1,6 +1,6 @@
 import { assertMemoryName, assertProjectId } from '@/lib/slug';
 
-// Markdown本文のobject keyの規則。GCS(Cloud Run)とR2(Workers)で共有する。
+// Markdown本文のobject key(R2)の規則。
 
 export function validateRelativePath(value: string, allowEmpty = false): void {
   if ((!allowEmpty && value.length === 0) || value.startsWith('/') || value.includes('\\') || value.includes('\0')) {
@@ -16,10 +16,6 @@ export function normalizePrefix(prefix: string, allowEmpty = false): string {
   const normalized = prefix.replace(/^\/+|\/+$/g, '');
   validateRelativePath(normalized, allowEmpty);
   return normalized;
-}
-
-export function gcsStoragePrefix(): string {
-  return normalizePrefix(process.env.LTM_GCS_PREFIX ?? 'projects');
 }
 
 /** `<prefix>/<project>/memories/[<name>/]`。prefixが空なら`<project>/memories/…`(R2の形式)。 */

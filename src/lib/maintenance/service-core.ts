@@ -24,7 +24,7 @@ export interface MaintenanceServiceOptions {
   fetchSource?: FetchSource;
 }
 
-/** Workers-safe: 出典URLの取得関数を呼び出し側が必ず渡す(Cloud Runの既定は`service.ts`)。 */
+/** Workers-safe: 出典URLの取得関数を呼び出し側が必ず渡す。 */
 export type MaintenanceServiceCoreOptions = MaintenanceServiceOptions & { fetchSource: FetchSource };
 interface EvidenceText {
   evidence: MaintenanceEvidence;

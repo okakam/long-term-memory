@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 import type { AuthStoreLike, TokenRecord } from './sql-store';
 
-// Workers-safe: PATの発行・一覧・失効・検証。storeは呼び出し側が必ず渡す。Cloud Runの既定storeを補う層は`pat.ts`。
+// Workers-safe: PATの発行・一覧・失効・検証。storeは呼び出し側が必ず渡す。
 
 export class UnauthorizedMcpError extends Error {
   readonly status = 401;

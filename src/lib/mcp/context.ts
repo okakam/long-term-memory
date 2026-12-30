@@ -10,7 +10,7 @@ import type { TelemetryStoreLike } from '@/lib/telemetry/store-core';
 import { grantsSharedWrite } from './auth';
 import type { McpPrincipal } from './principal-core';
 
-// Workers-safe: MCP toolsへ渡す依存はすべてここで注入する。Cloud Runの既定配線は`transport.ts`・`session.ts`。
+// Workers-safe: MCP toolsへ渡す依存はすべてここで注入する(Workerの配線は`cloudflare/src/deps.ts`)。
 
 export type RequireProjectAccess = (projectId: string, action: ProjectAction) => Promise<void>;
 
@@ -26,7 +26,7 @@ export interface ToolContext {
   svc: MemoryServicePort;
   /** `list_projects`のmembership一覧に使う。 */
   authStore: AuthStoreLike;
-  /** 自動棚卸しの出典URL取得。Cloud Runは`fetchPublicSource`。 */
+  /** 自動棚卸しの出典URL取得。 */
   fetchSource: FetchSource;
   /** tool callとconnectの記録先。集計fieldだけを書く。 */
   telemetry: TelemetryStoreLike;

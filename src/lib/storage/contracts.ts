@@ -1,4 +1,3 @@
-export type StorageMode = 'local' | 'cloud';
 export interface StoredObject {
   key: string;
   size: number;
@@ -24,9 +23,4 @@ export interface IndexStore {
   query<T extends object>(sql: string, args?: readonly SqlValue[]): Promise<T[]>;
   transaction<T>(fn: (store: IndexStore) => Promise<T>): Promise<T>;
   close?(): void | Promise<void>;
-}
-export function resolveStorageMode(): StorageMode {
-  const mode = process.env.LTM_STORAGE_DRIVER ?? 'local';
-  if (mode === 'local' || mode === 'cloud') return mode;
-  throw new Error('LTM_STORAGE_DRIVER must be local or cloud');
 }

@@ -18,7 +18,7 @@ import type {
   UpdateInput,
 } from '@/lib/memory/types';
 
-/** 同期の`MemoryService`と非同期の`CloudMemoryService`の両方が満たせるよう、呼び出し側は常に`await`する。 */
+/** 同期の実装(testのstub等)も非同期の実装も満たせるよう、呼び出し側は常に`await`する。 */
 type Awaitable<T> = T | Promise<T>;
 
 export interface MemorySearchOptions {

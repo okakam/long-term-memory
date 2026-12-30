@@ -21,7 +21,7 @@
 | 4. staging | `docs/superpowers/plans/2026-12-30-cloudflare-staging.md` | 完了(2026-12-30。smokeと、Claude Code・CodexのOAuthがPASS。Email/Passwordのログイン、Codexのtoken更新と失効後の拒否は未確認。結果は`docs/cloudflare-poc-results.md` 10章) | staging Workerでsmokeが通り、Codex・Claude CodeのOAuthも実機でPASS |
 | 5. 本番移行 | `docs/superpowers/plans/2026-12-30-cloudflare-cutover.md` | 切替済み(2026-12-30。照合の差は0、smokeはPASS。全PCの再登録の確認と、切替後2週間の確認が残る。結果は`docs/cloudflare-poc-results.md` 11章) | export/import/verifyが全件一致し、新URLでsmokeがPASS。クライアントの再登録も完了 |
 | 6a. Next.jsの廃止 | `docs/superpowers/plans/2026-12-30-remove-nextjs.md` | 完了(2026-12-30に本番へ反映。結果は`docs/cloudflare-poc-results.md` 12章。翌日の棚卸しとCronの確認が残る) | Next.jsアプリ・Cloud Run用のコンテナとCI・依存がなくなり、画面が`cloudflare/web/`だけになる |
-| 6b. Node版の整理 | `docs/superpowers/plans/YYYY-MM-DD-node-adapter-cleanup.md` | 6aのあとに作成 | local storage mode、Node版のMCP配線、Firestore・GCS adapterの要否を決めて整理する |
+| 6b. Node版の整理 | `docs/superpowers/plans/2026-12-30-node-adapter-cleanup.md` | 実装済み(2026-12-30。本番へは未反映) | Workerが使わないNode版の配線・adapter・script・依存を削除し、testを本番と同じ実装で動かす |
 | 6c. GCPの削除 | なし(PR #128で記録) | 完了(2026-12-30。結果は`docs/cloudflare-poc-results.md` 11.5節) | ユーザーの許可を得てGCPリソースとGitHub Environmentの値を削除し、文書が新構成に一致 |
 
 Phase 2〜3は、Phase 1のinterfaceが固まれば並行して進めてもよい。Phase 5以降は直列とする。

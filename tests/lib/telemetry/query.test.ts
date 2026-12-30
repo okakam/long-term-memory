@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import { TOOL_CATALOG } from '@/lib/telemetry/catalog';
 import { dailySeries, perProject, perTool, summarize, visibleRows } from '@/lib/telemetry/query';
-import type { TelemetryRow } from '@/lib/telemetry/store';
+import type { TelemetryRow } from '@/lib/telemetry/store-core';
 import { resolveTelemetryWindow } from '@/lib/telemetry/window';
 
 const rows: TelemetryRow[] = [

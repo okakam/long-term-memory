@@ -1,6 +1,7 @@
 // Workers-safe: 出典URLの応答本文をテキストへ変換する。
-// Cloud Runの`source-fetcher.ts`とWorkerのfetcher(`cloudflare/src/maintenance/source-fetcher.ts`)が共有し、
-// 同じ応答から同じtextとcontent hashを作る(棚卸しの出典確認で、移行前後のhashを比べられるようにする)。
+// curatorのrunnerのfetcher(`source-fetcher.ts`)とWorkerのfetcher(`cloudflare/src/maintenance/source-fetcher.ts`)が
+// 共有し、同じ応答から同じtextとcontent hashを作る。Workerはrunnerが送ったhashを取り直した結果と比べるので、
+// 両者の変換がずれると、その出典を根拠にした提案は反映されない。
 
 import { FetchFailure } from '@/lib/maintenance/source-policy';
 

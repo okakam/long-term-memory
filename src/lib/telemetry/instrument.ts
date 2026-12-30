@@ -91,7 +91,7 @@ export function instrumentRegistrar(
   record?: RecordToolCall,
   ctx: InstrumentContext = {},
 ): () => void {
-  // ctxのfieldはgetterでもよい(local-sessionではrequestごとに差し替わる)ので、記録のたびに読む。
+  // ctxのfieldはgetterでもよいので、記録のたびに読む。
   const submit = async (event: ToolCallRecord): Promise<void> => {
     const telemetry = ctx.telemetry;
     const pending = record ? record(event) : telemetry ? recordToolCallTo(telemetry, event) : Promise.resolve();

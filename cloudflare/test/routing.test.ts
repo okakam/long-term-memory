@@ -1,5 +1,7 @@
-import { exports } from 'cloudflare:workers';
+import { env, exports } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
+
+import { createApp } from '../src/index';
 
 const fetchWorker = (path: string, init?: RequestInit) => exports.default.fetch(new Request(`https://example.com${path}`, init));
 
@@ -58,6 +60,16 @@ describe('routing', () => {
     const res = await fetchWorker('/api/views/unknown');
     expect(res.status).toBe(404);
     expect(res.headers.get('content-type')).toMatch(/application\/json/);
+    expect(await res.json()).toEqual({ error: 'not_found' });
+  });
+
+  it.each(['GET', 'POST'])('終わったデータ移行のAPIは、tokenが設定されていても%sに404を返す', async (method) => {
+    const token = 'x'.repeat(40);
+    // same-origin guardを通る形で送り、403ではなく404になることを見る。
+    const res = await createApp().request('https://example.com/api/migration/projects/alpha/documents', {
+      method, headers: { host: 'example.com', origin: 'https://example.com', authorization: `Bearer ${token}` },
+    }, { ...env, LTM_MIGRATION_TOKEN: token });
+    expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: 'not_found' });
   });
 });

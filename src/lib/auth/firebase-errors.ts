@@ -1,4 +1,4 @@
-// Workers-safe: Firebaseの本人確認で使う例外。Cloud Run(`firebase.ts`)とWorkerのweb sessionが同じclassを投げ、
+// Workers-safe: Firebaseの本人確認で使う例外。Workerのweb sessionが投げ、
 // `POST /api/auth/session`のhandlerが403と401を見分ける。
 
 export class UnauthorizedFirebaseError extends Error {
