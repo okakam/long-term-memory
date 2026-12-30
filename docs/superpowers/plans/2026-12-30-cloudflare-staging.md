@@ -298,16 +298,16 @@ git commit -m "feat(cloudflare): stagingのdeploy設定を非公開の値から�
 
 Cloudflare DashboardのR2で申し込み手続きを行う。支払い方法の登録を求められたら、登録するかはユーザーが判断する。登録しない場合はこのtaskで止まり、本文の置き場所を設計から見直す。
 
-- [ ] **Step 2: リソースを作る**
+- [x] **Step 2: リソースを作る**
 
 `wrangler d1 create ltm-core-staging --update-config=false`と`wrangler r2 bucket create ltm-markdown-staging --update-config=false`を実行する(`wrangler.jsonc`へ実在のIDを書き込ませない)。出力のIDは`cloudflare/.deploy/staging.json`だけに書く。maintenance token 2つは`openssl rand -hex 32`で作り、`.deploy/staging.secrets.json`(mode 600)へ直接書く。画面には出さない。
 
-- [ ] **Step 3: deployする**
+- [x] **Step 3: deployする**
 
 Run: `pnpm --dir cloudflare deploy:staging`
 Expected: deploy成功。`/api/health`が200、`/api/views/projects`が401、`/assets/index-missing.js`が404、tokenなしの`POST /api/mcp`が401、`/.well-known/oauth-authorization-server`の`issuer`が`publicUrl`と一致
 
-- [ ] **Step 4: FirebaseのAuthorized domainsへstagingのhostを追加する**
+- [x] **Step 4: FirebaseのAuthorized domainsへstagingのhostを追加する**
 
 本番と共有する設定なので、変更前の一覧を控え、1件の追加だけを行う。追加後の一覧が「変更前+1件」であることを確かめる。
 
