@@ -1,5 +1,9 @@
 # Google Cloud CLI / Firebase / Cloud Run 実行環境セットアップ
 
+> 2026-12-30に本番をCloudflare Workersへ移した。Cloud Run・Firestore・GCS・Artifact Registry・Secret Manager・Workload Identity Federationの手順は、戻す場合と削除のための記録である。
+>
+> **Firebase AuthenticationとIdentity Platform、Blocking Functions(`functions/`)の手順は現役である。** Workerも同じFirebaseプロジェクトでログインを確かめるので、変更とdeployはこの文書の手順で行う。
+
 この文書は、開発コンテナから gcloud と Firebase CLI を使って、Cloud Run・Firebase Authentication・Firestore・Google Cloud Storage（GCS）・GitHub Actions の本番実行環境を初期設定する手順です。
 
 今回の環境構築では、旧 Vercel、Turso、Vercel Blob、Redis、Clerk のデータを移行せず、空のプロジェクトから開始します。Firebase Storage は使用せず、Markdown 本文は Cloud Run から GCS API で保存・取得します。

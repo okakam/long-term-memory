@@ -36,10 +36,9 @@ test('環境変数サンプルはCloud Run/Firebase/GCSのキーだけを含み�
   const env = read('.env.example');
   for (const name of [
     'LTM_STORAGE_DRIVER', 'AUTH_REQUIRED', 'LTM_LOCAL_USER_ID', 'LTM_GCS_BUCKET', 'LTM_GCS_PREFIX',
-    'FIREBASE_PROJECT_ID', 'NEXT_PUBLIC_FIREBASE_API_KEY', 'NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN',
-    'NEXT_PUBLIC_FIREBASE_PROJECT_ID', 'NEXT_PUBLIC_FIREBASE_APP_ID', 'MCP_PUBLIC_URL',
-    'MCP_ALLOWED_ORIGINS', 'LTM_CURATOR_USER_ID', 'LTM_MAINTENANCE_TOKEN',
+    'FIREBASE_PROJECT_ID', 'MCP_PUBLIC_URL', 'MCP_ALLOWED_ORIGINS', 'LTM_CURATOR_USER_ID', 'LTM_MAINTENANCE_TOKEN',
   ]) expect(env).toMatch(new RegExp('^' + name + '=', 'm'));
+  expect(env).not.toMatch(/^NEXT_PUBLIC_/m);
   expect(env).not.toMatch(/^(?:TURSO|BLOB|UPSTASH|CLERK|VERCEL).*=[^\s]+/m);
   expect(env).not.toMatch(/^(?:AWS_|LTM_S3_).*=[^\s]+/m);
 });

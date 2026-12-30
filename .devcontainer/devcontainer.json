@@ -9,18 +9,14 @@
   },
   "shutdownAction": "none",
   "overrideCommand": false,
-  "forwardPorts": [3000, 3939],
+  "forwardPorts": [8787],
   "portsAttributes": {
-    "3000": {
-      "label": "Next.js 開発サーバー",
-      "onAutoForward": "notify"
-    },
-    "3939": {
-      "label": "MCP サーバー",
+    "8787": {
+      "label": "Worker(wrangler dev)",
       "onAutoForward": "notify"
     }
   },
-  "postCreateCommand": "bash -lc 'if [ -f package.json ]; then pnpm install; fi; codex --version'",
+  "postCreateCommand": "bash -lc 'if [ -f package.json ]; then pnpm install && pnpm --dir cloudflare install; fi; codex --version'",
   "customizations": {
     "vscode": {
       "settings": {
