@@ -580,3 +580,40 @@ PR #131で`main`へmergeし、`origin/main`と同じcommit(`739d705`)から`depl
 - 棚卸し用のローカルのコピーを`main`へ更新し、`install.sh --check`が最新と報告した。
 - 使われなくなったrepository variable `CLOUD_RUN_DEPLOY_ENABLED`、stagingのWorker・D1・R2、Firebase Authの承認済みドメインのうちstagingの1件を削除した。
 - 未確認: 更新後の日次の棚卸しとCron(初回は2026-12-31)。
+
+## 13. Node版の整理(Phase 6b)
+
+計画は`docs/superpowers/plans/2026-12-30-node-adapter-cleanup.md`。Workerが使わないNode版の配線・adapter・script・依存を削除し、testを本番と同じ実装で動かすようにした。Workerの動作、D1とDurable Objectsのschemaは変えていない。本番へは未反映である。
+
+削除直前のdevelopのcommitは`1e40e30`である。
+
+### 13.1 検査(2026-12-30)
+
+| 対象 | 結果 |
+|---|---|
+| ルート | test 760件、lint、型検査が成功 |
+| Worker | test 684件成功・1件skip、型検査、`wrangler deploy --dry-run`が成功 |
+| SPA | test 99件、本番buildが成功 |
+| `functions/` | test 8件、buildが成功 |
+
+ルートのtestは870件から760件へ110件減り、Workerは638件から684件へ46件増えた。段階ごとの増減は次のとおり。
+
+| 変化 | ルート | Worker |
+|---|---|---|
+| 終わったデータ移行のAPIとscriptのtestを削除 | -63 | -9 |
+| 記憶・棚卸し・共有集約のtestを契約testへ移し、ルートとworkerdの両方で実行 | -6 | +55 |
+| MCPと認証のtestを`handleMcpPost`で実行し、Node版の配線だけのtestを削除 | -7 | 0 |
+| Node版の実装のtestを削除し、到達性の検査を追加 | -33 | 0 |
+| `.env.example`のtestを削除 | -1 | 0 |
+
+- 依存は、ルートの`dependencies`が4つになり、lockfileから138のpackageの版が消えた。新しく入った版はない。
+- `pnpm audit`は、highとcriticalが0件、moderateが2件(minimatch)である。
+- 未確認: `docker compose config`(確認に使ったPCにpluginがない。`compose.yaml`はYAMLの構文だけを確かめた)。
+
+### 13.2 手元のWorkerでの確認(2026-12-30)
+
+| 確認 | 結果 |
+|---|---|
+| `scripts/cloud-run-smoke.ts` | PASS |
+| `/api/migration/*`(GET、same-originのPOST) | 404 |
+| 通常棚卸しのrunner(`DRY_RUN=1`) | 1 projectを読み、失敗0件 |
