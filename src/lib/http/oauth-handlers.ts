@@ -101,7 +101,7 @@ function authorizationInput(request: Request, configuration: OAuthConfiguration)
   };
 }
 
-/** 同意画面。CSPの`form-action`には、transactionに保存済みで再検証したloopback callbackのoriginだけを加える。 */
+/** 同意画面。CSPの`form-action`には、transactionに保存済みで再検証したcallbackのoriginだけを加える。 */
 function renderAuthorizationPage(start: OAuthAuthorizationStart): Response {
   const markup = renderOAuthAuthorizationPage(start);
   return new Response(`<!doctype html>${markup}`, {
@@ -134,8 +134,8 @@ export async function getProtectedResourceMetadata(): Promise<Response> {
 }
 
 /**
- * `POST /oauth/register`(DCR)。public clientとloopback callback 1つだけを登録する。
- * `scope`は省略可能で指定時は`mcp:access`だけ、`application_type`は省略可能で指定時は`native`だけを受け付ける。
+ * `POST /oauth/register`(DCR)。public clientと、loopback又はClaudeコネクタのcallback 1つだけを登録する。未知のfieldは無視する。
+ * `scope`は省略可能で指定時は`mcp:access`だけ、`application_type`は省略可能で指定時はcallbackの種類と一致する値(loopbackは`native`、Claudeコネクタは`web`)だけを受け付ける。
  * 応答の`scope`は常に`mcp:access`で、`application_type`は指定したときだけ返す。
  */
 export async function postRegister(request: Request, deps: Pick<HttpDeps, 'oauth'>): Promise<Response> {
@@ -199,7 +199,7 @@ export async function getAuthorize(request: Request, deps: OAuthDeps): Promise<R
 }
 
 /**
- * `POST /oauth/authorize`。同意画面のform(approve/deny)を受け、loopback callbackへ302する。
+ * `POST /oauth/authorize`。同意画面のform(approve/deny)を受け、transactionに保存済みのcallbackへ302する。
  * formとcookieのtransaction・CSRF tokenの一致を確かめ、認証主体がなければcodeを発行せずsign-inへ戻す。
  */
 export async function postAuthorize(request: Request, deps: OAuthDeps): Promise<Response> {

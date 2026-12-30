@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { getOAuthConfiguration, getOAuthRateLimitKey, getOAuthRateLimitPolicy, type OAuthRateLimitBucket } from './config';
 import { constantTimeEqual, hashOpaqueSecret, newOpaqueSecret, secretPrefix } from './crypto';
-import { redirectUriMatches, validateDcrRedirectUri } from './redirect';
+import { applicationTypeForRedirectUri, redirectUriMatches, validateDcrRedirectUri } from './redirect';
 import type { OAuthIdentityProvider } from './identity';
 import type { OAuthStoreLike } from './store-contract';
 import { MCP_OAUTH_SCOPE, type OAuthClient, type OAuthCredentialPrincipal, type OAuthGrantSummary, type OAuthTokenSet } from './types';
@@ -68,7 +68,7 @@ export type OAuthTokenResponse = {
 
 export type DcrClientRegistrationInput = {
   clientName: string | null;
-  applicationType?: 'native';
+  applicationType?: 'native' | 'web';
   redirectUris: [string];
   grantTypes: ['authorization_code', 'refresh_token'];
   responseTypes: ['code'];
@@ -78,15 +78,16 @@ export type DcrClientRegistrationInput = {
 const allowedGrantTypes = ['authorization_code', 'refresh_token'] as const;
 const allowedResponseTypes = ['code'] as const;
 
+// 未知のmetadataは無視する(RFC 7591 section 2)。検証済みの値だけを登録し、未知の値は保存も応答もしない。
 export const DcrClientRegistrationSchema = z.object({
   client_name: z.string().trim().min(1).max(200).nullable().optional(),
   redirect_uris: z.array(z.string().min(1)).length(1),
   grant_types: z.array(z.string()).optional(),
   response_types: z.array(z.string()).optional(),
   scope: z.string().optional(),
-  application_type: z.literal('native').optional(),
+  application_type: z.enum(['native', 'web']).optional(),
   token_endpoint_auth_method: z.string().optional(),
-}).strict().superRefine((value, context) => {
+}).superRefine((value, context) => {
   const grantTypes = value.grant_types ?? [...allowedGrantTypes];
   const responseTypes = value.response_types ?? [...allowedResponseTypes];
   const authMethod = value.token_endpoint_auth_method ?? 'none';
@@ -106,6 +107,9 @@ export const DcrClientRegistrationSchema = z.object({
     validateDcrRedirectUri(value.redirect_uris[0]);
   } catch {
     context.addIssue({ code: 'custom', path: ['redirect_uris'], message: 'invalid_client_metadata' });
+  }
+  if (value.application_type !== undefined && value.application_type !== applicationTypeForRedirectUri(value.redirect_uris[0])) {
+    context.addIssue({ code: 'custom', path: ['application_type'], message: 'invalid_client_metadata' });
   }
 }).transform((value): DcrClientRegistrationInput => ({
   clientName: value.client_name ?? null,

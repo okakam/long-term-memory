@@ -18,7 +18,16 @@ describe('OAuth authorization page CSP', () => {
     expect(csp).not.toContain('/callback');
   });
 
+  test('Claudeコネクタのcallbackはhttps://claude.aiだけをform-actionへ加える', () => {
+    const csp = getOAuthAuthorizationPageCsp('https://claude.ai/api/mcp/auth_callback');
+
+    expect(csp.split(';').map((part) => part.trim())).toContain("form-action 'self' https://claude.ai");
+    expect(csp).not.toContain('auth_callback');
+  });
+
   test.each([
+    'https://claude.ai/other',
+    'https://claude.com/api/mcp/auth_callback',
     'http://localhost:0/callback/codex',
     'http://localhost.example/callback/codex',
     'http://[::1]/callback/codex',
