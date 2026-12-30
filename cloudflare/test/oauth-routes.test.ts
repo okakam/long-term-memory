@@ -291,8 +291,9 @@ describe('vars', () => {
     vi.stubEnv('AUTH_REQUIRED', '0');
     for (const path of ['/.well-known/oauth-authorization-server', '/oauth/token']) {
       const response = await call(path, { method: path.startsWith('/oauth') ? 'POST' : 'GET' });
-      expect(response.status, path).toBe(500);
-      expect(await response.text()).toBe('OAuth configuration is invalid');
+      // 公開hostでは、handlerの設定検査(500)より前にdeploy guardが止める。
+      expect(response.status, path).toBe(503);
+      expect(await response.json()).toEqual({ error: 'server_misconfigured' });
     }
   });
 });

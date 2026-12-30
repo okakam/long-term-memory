@@ -23,6 +23,7 @@ export const WORKERS_SAFE_MODULES = [
   'src/lib/graph/kg-view.ts',
   'src/lib/memory/port.ts',
   'src/lib/auth/access-core.ts',
+  'src/lib/auth/config.ts',
   'src/lib/auth/pat-core.ts',
   'src/lib/auth/firebase-errors.ts',
   'src/lib/auth/session-cookie.ts',

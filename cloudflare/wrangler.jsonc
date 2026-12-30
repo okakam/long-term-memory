@@ -33,7 +33,8 @@
     { "tag": "v1", "new_sqlite_classes": ["ProjectStore"] },
     { "tag": "v2", "new_sqlite_classes": ["DashboardAggregator"] }
   ],
-  "observability": { "enabled": true },
+  // invocation logはrequestのURLを含み、検索語(/api/views/search?q=)が残るので止める。console.*のlogは残る。
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
   // 日次の掃除(設計書5.9、src/cron.ts): D1の期限切れ行と、作成から24時間以上経ったR2の孤立object(1回1,000件まで)。
   // curatorの日次実行はローカルのtimerのまま(Cloudflare Cronは使わない)。
   "triggers": { "crons": ["17 3 * * *"] },
