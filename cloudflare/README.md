@@ -1,6 +1,6 @@
 # cloudflare/(Cloudflare Workers版)
 
-Cloud Run版を置き換えるWorker(Hono、Durable Objects、D1、R2)。移行完了(Phase 5)まではCloud Runが本番であり、このpackageは許可を得てからdeployする。設計は`docs/superpowers/specs/2026-11-28-cloudflare-migration-design.md`、計画は`docs/superpowers/plans/2026-11-28-cloudflare-migration.md`(ロードマップ)とその分割計画、計測は`docs/cloudflare-poc-results.md`にある。
+Cloud Run版を置き換えるWorker(Hono、Durable Objects、D1、R2)。2026-12-30から本番で動いている。deployはユーザーの許可を得て行う。Cloud Runは、戻せるように停止したまま2週間残す。設計は`docs/superpowers/specs/2026-11-28-cloudflare-migration-design.md`、計画は`docs/superpowers/plans/2026-11-28-cloudflare-migration.md`(ロードマップ)とその分割計画、計測は`docs/cloudflare-poc-results.md`にある。
 
 ## 構成
 

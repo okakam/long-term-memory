@@ -19,7 +19,7 @@
 | 2. API・MCP・認証 | `docs/superpowers/plans/2026-12-20-cloudflare-api-mcp-auth.md` | 完了(2026-12-20。`wrangler dev`で`scripts/cloud-run-smoke.ts`がPASS、結果は`docs/cloudflare-poc-results.md` 8章。初回requestのCPU時間は、Phase 4の実測で第一案の維持に決めた) | Hono routes、MCP 17 tools、OAuth、web session、PAT、telemetry、source fetcher(設計書5.8)、Cron。`cloud-run-smoke.ts`相当のsmokeが`wrangler dev`で通る |
 | 3. UI | `docs/superpowers/plans/2026-12-29-cloudflare-spa.md` | 完了(2026-12-29。Email/Passwordのログインは未確認。結果は`docs/cloudflare-poc-results.md` 9章) | Vite + React SPAと読み取りAPI。全画面の手動確認 |
 | 4. staging | `docs/superpowers/plans/2026-12-30-cloudflare-staging.md` | 完了(2026-12-30。smokeと、Claude Code・CodexのOAuthがPASS。Email/Passwordのログイン、Codexのtoken更新と失効後の拒否は未確認。結果は`docs/cloudflare-poc-results.md` 10章) | staging Workerでsmokeが通り、Codex・Claude CodeのOAuthも実機でPASS |
-| 5. 本番移行 | `docs/superpowers/plans/2026-12-30-cloudflare-cutover.md` | 進行中(移行scriptと本番deployの設定を実装し、手元での本番データと、stagingでの合成データのリハーサルを終えた。データのない本番Worker・D1・R2を作った。切替は未実施) | export/import/verifyが全件一致し、新URLでsmokeがPASS。クライアントの再登録も完了 |
+| 5. 本番移行 | `docs/superpowers/plans/2026-12-30-cloudflare-cutover.md` | 切替済み(2026-12-30。照合の差は0、smokeはPASS。全PCの再登録の確認と、切替後2週間の確認が残る。結果は`docs/cloudflare-poc-results.md` 11章) | export/import/verifyが全件一致し、新URLでsmokeがPASS。クライアントの再登録も完了 |
 | 6. 後片付け | `docs/superpowers/plans/YYYY-MM-DD-cloudflare-cleanup.md` | 切替から2週間後に作成 | GCPリソースを削除し、文書とCIが新構成に一致 |
 
 Phase 2〜3は、Phase 1のinterfaceが固まれば並行して進めてもよい。Phase 5以降は直列とする。

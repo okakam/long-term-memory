@@ -410,30 +410,30 @@ Expected: すべて成功
 
 **ここでユーザーの許可を得る**: 開始の日時と、Cloud Runの停止。UTC 01:00(日次の棚卸し)と03:17(Cron)の前後を避ける。Codex・Claude Codeの再登録はユーザーが行うので、立ち会える時間に始める。
 
-- [ ] **Step 1: 書き込みを止める**
+- [x] **Step 1: 書き込みを止める**
 
 1. `systemctl --user stop ltm-curator.timer`を実行し、`ltm-curator.service`が動いていないことを確かめる。
 2. repository variable `CLOUD_RUN_DEPLOY_ENABLED`を`0`にする。
 3. Cloud Runのingressを`internal`にする(`gcloud run services update long-term-memory --ingress internal --region asia-northeast1`)。
 4. 独自ドメインと`run.app`の両方で、`/api/health`と`POST /api/mcp`がアプリへ届かないことを確かめる。届く場合は先へ進まず、ingressを`all`へ戻す。
 
-- [ ] **Step 2: 書き出す**
+- [x] **Step 2: 書き出す**
 
 `cloudflare/.deploy/migration/cutover`へ書き出し、続けてもう一度別のdirectoryへ書き出す。Expected: 2つの`bundle.json`が`cmp`で一致する(書き込みが止まっている証拠)。
 
-- [ ] **Step 3: 取り込んで照合する**
+- [x] **Step 3: 取り込んで照合する**
 
 `--stage worker` → `--stage d1` → `verify`。Expected: 差が0。
 
-- [ ] **Step 4: 取り込みAPIを閉じる**
+- [x] **Step 4: 取り込みAPIを閉じる**
 
 `LTM_MIGRATION_TOKEN`をWorkerとsecrets fileから消し、`/api/migration/objects`が404になることを確かめる。
 
-- [ ] **Step 5: 画面を確かめる(ユーザー)**
+- [x] **Step 5: 画面を確かめる(ユーザー)**
 
 Googleでログインし、project一覧、記憶の詳細、検索、Dashboardの過去の履歴、プロジェクト管理が見えることを確かめる。続けて、次のStepで使うsmoke用のPATを発行する。
 
-- [ ] **Step 6: smokeを通す**
+- [x] **Step 6: smokeを通す**
 
 移行したPATがそのまま使えることを、curatorのPATの`list_projects`で確かめる。smokeには、Step 5で発行したPATを使い、`scripts/cloud-run-smoke.ts`を本番Workerへ向ける。Expected: `Cloud Run smoke: PASS`。使ったPATは失効させる。
 
@@ -441,13 +441,18 @@ Googleでログインし、project一覧、記憶の詳細、検索、Dashboard�
 
 Claude Codeは`claude mcp remove`・`claude mcp add`のあと`/mcp`で認証する。Codexは`codex mcp remove`・`codex mcp add`・`codex mcp login`を行う。使っている全PCで、`list_projects`と、既存の記憶の検索が通ることを確かめる。
 
-- [ ] **Step 8: curatorを切り替える**
+- [x] **Step 8: curatorを切り替える**
 
 `~/.config/ltm-curator/env`を控えてから`MCP_PUBLIC_URL`だけを変える。`DRY_RUN=1`で1回実行し、通常棚卸しと共有集約の両方が成功したら、timerを再開する。
 
-- [ ] **Step 9: 記録する**
+- [x] **Step 9: 記録する**
 
 件数、照合の結果、停止していた時間を`docs/cloudflare-poc-results.md`の11章に書く。`AGENTS.md`の「移行完了まではCloud Runが本番」等を新しい状態に直し、PRを作る。
+
+2026-12-30に実施した。結果は`docs/cloudflare-poc-results.md` 11.4節に記録した。計画との違いは次のとおり。
+
+- Step 6のsmokeは、`smoke` projectのmemberがcurator用アカウントだけなので、ユーザーの承認を得てcuratorのPATで行った。PATは発行も失効もしていない。
+- Step 7は、この作業に使ったPCのClaude Codeだけを確かめた。ほかのPCとCodexの再登録は未確認なので、完了にしていない。
 
 **中止の条件**: Step 7より前に、照合の差、smokeの失敗、ログインの失敗のどれかが解決できなければ、Cloud Runへ戻す。
 
