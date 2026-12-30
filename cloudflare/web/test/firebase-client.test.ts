@@ -126,3 +126,31 @@ test.each([
   expect(config).toHaveBeenCalledTimes(2);
   expect(mocks.signInWithPopup).toHaveBeenCalledOnce();
 });
+
+test('Firebase設定の取得に失敗した購読も、次の操作で取れたらログイン状態を受け取る', async () => {
+  const config = vi.fn(async () => Response.json(CONFIG)).mockImplementationOnce(async () => new Response(null, { status: 500 }));
+  stubFetch(async () => new Response(null, { status: 204 }), config);
+  const listeners = new Set<(user: object | null) => void>();
+  const onAuthStateChanged = vi.fn((listener: (user: object | null) => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  });
+  mocks.getAuth.mockReturnValue({ onAuthStateChanged });
+  const { signInWithGoogle, subscribeFirebaseAuth } = await client();
+
+  const header = vi.fn();
+  const unmounted = vi.fn();
+  const unsubscribe = subscribeFirebaseAuth(header);
+  subscribeFirebaseAuth(unmounted)();
+  await vi.waitFor(() => expect(header).toHaveBeenCalledExactlyOnceWith(false));
+
+  await signInWithGoogle();
+  await signInWithGoogle();
+  expect(onAuthStateChanged).toHaveBeenCalledOnce();
+  for (const listener of listeners) listener({ uid: 'u' });
+  expect(header).toHaveBeenLastCalledWith(true);
+  expect(unmounted).not.toHaveBeenCalled();
+
+  unsubscribe();
+  expect(listeners.size).toBe(0);
+});

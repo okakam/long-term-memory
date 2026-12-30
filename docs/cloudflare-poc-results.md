@@ -510,7 +510,7 @@ CPU時間の最大値は、本文の取り込みが15 ms、本文の一覧が17 
 |---|---|
 | ルート | test 870件、lint、型検査、移行前検査scriptが成功 |
 | Worker | test 638件成功・1件skip、型検査、`wrangler deploy --dry-run`が成功 |
-| SPA | test 98件、本番buildが成功 |
+| SPA | test 98件、本番buildが成功(レビュー後の修正でtestを1件足し、99件) |
 | `functions/` | test 8件、buildが成功 |
 
 ルートのtestは945件から870件へ75件減った。内訳は次のとおり。
@@ -532,4 +532,5 @@ CPU時間の最大値は、本文の取り込みが15 ms、本文の一覧が17 
 
 - 画面の確認では、`.dev.vars`のFirebaseの値にダミーを入れた。空のままだと`GET /api/auth/config`が503になり、console errorが1件出る(`cloudflare/README.md`に記載の挙動)。
 - 開発コンテナのimageは`docker build`で作り、CLIの導入を確かめた。確認に使ったPCに`docker compose`がないため、`docker compose config`とVS Codeでのport転送、`postCreateCommand`は未確認である。
+- レビューで、`/api/auth/config`の取得に一度失敗すると、再試行でログインできてもHeaderが未ログインの表示のまま残る不具合が見つかり、直した。stagingでも、失敗のあとの再試行でpopupが開き、ログアウトできることを確かめる。
 - 実際のFirebaseでのログイン・ログアウトと、OAuthの途中のログインから同意画面への移動は、stagingで確かめる(計画のTask 7 Step 5)。

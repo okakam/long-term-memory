@@ -41,10 +41,16 @@ async function clientConfig(): Promise<FirebaseClientConfig> {
   return configPromise;
 }
 
+/** 設定を取れるまで待っている購読。取得に失敗しても残し、あとの操作で取れたときにつなぐ。 */
+const waitingSubscribers = new Set<(auth: Auth) => void>();
+
 async function clientAuth(): Promise<Auth> {
   const config = await clientConfig();
   const app = getApps()[0] ?? initializeApp(config);
-  return getAuth(app);
+  const auth = getAuth(app);
+  for (const attach of waitingSubscribers) attach(auth);
+  waitingSubscribers.clear();
+  return auth;
 }
 
 export async function signInWithPassword(email: string, password: string): Promise<UserCredential> {
@@ -90,18 +96,16 @@ export async function signOutFirebase(): Promise<void> {
 }
 
 export function subscribeFirebaseAuth(callback: (signedIn: boolean) => void): () => void {
-  let active = true;
   let unsubscribe: () => void = () => undefined;
-  void clientAuth()
-    .then((auth) => {
-      if (!active) return;
-      unsubscribe = auth.onAuthStateChanged((user) => callback(Boolean(user)));
-    })
-    .catch(() => {
-      if (active) callback(false);
-    });
+  const attach = (auth: Auth) => {
+    unsubscribe = auth.onAuthStateChanged((user) => callback(Boolean(user)));
+  };
+  waitingSubscribers.add(attach);
+  void clientAuth().catch(() => {
+    if (waitingSubscribers.has(attach)) callback(false);
+  });
   return () => {
-    active = false;
+    waitingSubscribers.delete(attach);
     unsubscribe();
   };
 }
