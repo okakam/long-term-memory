@@ -4,11 +4,11 @@ Markdownを正本にする長期記憶アプリケーションです。Cloud Run
 
 ## Codexから接続する
 
-次のURLを一度だけ登録してOAuthログインします。利用可能なプロジェクトは`list_projects`で確認し、各tool callのtop-level `project_id`で対象を選びます。projectの作成とmember管理はプロジェクト管理画面(`/projects`)で行います。
+次のURLを一度だけ登録してOAuthログインします。`<公開URL>`は実際のhost名に置き換えます。公開URLは管理者に確認してください。利用可能なプロジェクトは`list_projects`で確認し、各tool callのtop-level `project_id`で対象を選びます。projectの作成とmember管理はプロジェクト管理画面(`/projects`)で行います。
 
 ```bash
 codex mcp add long-term-memory \
-  --url 'https://ltm.okakam.net/api/mcp'
+  --url 'https://<公開URL>/api/mcp'
 codex mcp login long-term-memory
 ```
 
@@ -20,7 +20,7 @@ Claude CodeもCodexと同じくOAuthで接続します。PAT本文を入力す�
 
 ```bash
 claude mcp add --transport http --scope user long-term-memory \
-  'https://ltm.okakam.net/api/mcp'
+  'https://<公開URL>/api/mcp'
 ```
 
 Claude Codeを起動して`/mcp`を開き、`long-term-memory`を選んで`Authenticate`を実行します。ブラウザでFirebaseログインと接続の同意を完了すると、Claude Codeがtokenを管理します。登録状態は`claude mcp list`又は`/mcp`で確認でき、接続は`/settings/tokens`の`OAuth 接続（Claude Code / Codex）`から失効できます。以前PAT付きで登録していた場合は、`claude mcp remove --scope user long-term-memory`で削除してから再登録してください。

@@ -191,3 +191,12 @@ test('接続後setupは17-tool契約とクライアント側適用を案内す�
     expect(doc).toContain('15 tools');
   }
 });
+
+test('利用者向けの案内に、移行で変わる公開URLを固定で書かない', () => {
+  for (const path of ['docs/post-mcp-setup.md', 'README.md', 'src/lib/mcp/setup-manifest.generated.ts']) {
+    const text = read(path);
+    expect(text, path).not.toContain('ltm.okakam.net');
+    expect(text, path).toContain('https://<公開URL>');
+    expect(text, path).toContain('公開URLは管理者に確認');
+  }
+});

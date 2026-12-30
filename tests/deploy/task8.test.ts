@@ -237,3 +237,13 @@ test('Cloud Run smokeのhealth checkは起動中の429/503だけを再試行す�
   vi.stubGlobal('fetch', async () => new Response(null, { status: 429 }));
   await expect(waitForHealth('https://smoke.example', 2, 0)).rejects.toThrow('health HTTP 429');
 });
+
+test('CLOUD_RUN_DEPLOY_ENABLED=0でCloud Runへのdeployだけを止め、検証は続ける', () => {
+  const workflow = read('.github/workflows/cloud-run.yml');
+  const deployAt = workflow.indexOf('\n  deploy:');
+  const condition = /^    if: (.*)$/m.exec(workflow.slice(deployAt))?.[1];
+  // 未設定(空文字)では今までどおりdeployする。
+  expect(condition).toContain("&& vars.CLOUD_RUN_DEPLOY_ENABLED != '0'");
+  expect(condition).toContain("github.ref == 'refs/heads/main'");
+  expect(workflow.slice(0, deployAt)).not.toContain('CLOUD_RUN_DEPLOY_ENABLED');
+});

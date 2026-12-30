@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, test } from 'vitest';
 
-import { assertDatabaseMatches, assertDeploySecrets, parseJsonc, renderDeployConfig } from '../../cloudflare/scripts/deploy-config.mjs';
+import { assertDatabaseMatches, assertDeploySecrets, assertReleaseCommit, parseJsonc, renderDeployConfig } from '../../cloudflare/scripts/deploy-config.mjs';
 
 const base = parseJsonc(readFileSync('cloudflare/wrangler.jsonc', 'utf8'));
 const settings = {
@@ -26,7 +26,7 @@ function failure(fn: () => unknown): string {
 
 describe('renderDeployConfig', () => {
   test('stagingの値を重ね、認証とOAuthを必ず有効にする', () => {
-    const config = renderDeployConfig(base, settings);
+    const config = renderDeployConfig(base, settings, 'staging');
     expect(config).toMatchObject({
       name: 'ltm-staging',
       d1_databases: [{ binding: 'DB', database_name: 'ltm-core-staging', database_id: settings.d1DatabaseId, migrations_dir: 'migrations' }],
@@ -52,7 +52,7 @@ describe('renderDeployConfig', () => {
   });
 
   test('baseに認証を切る値があっても、出力は必ず有効にする', () => {
-    const config = renderDeployConfig({ ...base, vars: { ...base.vars, AUTH_REQUIRED: '0', MCP_OAUTH_ENABLED: '0' } }, settings);
+    const config = renderDeployConfig({ ...base, vars: { ...base.vars, AUTH_REQUIRED: '0', MCP_OAUTH_ENABLED: '0' } }, settings, 'staging');
     expect(config.vars).toMatchObject({ AUTH_REQUIRED: '1', MCP_OAUTH_ENABLED: '1' });
   });
 
@@ -77,20 +77,76 @@ describe('renderDeployConfig', () => {
     ['curatorUserId', ' curator-uid'],
     ['r2BucketName', 'ltm-markdown-staging\n'],
   ])('%s=%jを拒否し、値をmessageに出さない', (key, value) => {
-    const message = failure(() => renderDeployConfig(base, { ...settings, [key]: value } as typeof settings));
+    const message = failure(() => renderDeployConfig(base, { ...settings, [key]: value } as typeof settings, 'staging'));
     expect(message).toContain(key);
     if (value) expect(message).not.toContain(value);
   });
 
+  test('本番のWorker名は、publicUrlと一致していても拒否する', () => {
+    const message = failure(() => renderDeployConfig(base, { ...settings, workerName: 'ltm', publicUrl: 'https://ltm.example.workers.dev' }, 'staging'));
+    expect(message).toContain('workerName');
+    expect(message).not.toContain('publicUrl');
+  });
+
   test.each(['projectId', 'apiKey', 'authDomain', 'appId'])('firebase.%sが空なら拒否する', (key) => {
-    expect(() => renderDeployConfig(base, { ...settings, firebase: { ...settings.firebase, [key]: '' } })).toThrow(`firebase.${key}`);
+    expect(() => renderDeployConfig(base, { ...settings, firebase: { ...settings.firebase, [key]: '' } }, 'staging')).toThrow(`firebase.${key}`);
   });
 
   test('見本の設定は、書き換えないままでは使えない', () => {
     const example = JSON.parse(readFileSync('cloudflare/deploy-settings.example.json', 'utf8'));
     expect(Object.keys(example).sort()).toEqual(Object.keys(settings).sort());
     expect(Object.keys(example.firebase).sort()).toEqual(Object.keys(settings.firebase).sort());
-    expect(() => renderDeployConfig(base, example)).toThrow();
+    expect(() => renderDeployConfig(base, example, 'staging')).toThrow();
+  });
+});
+
+describe('productionのrenderDeployConfig', () => {
+  const production = {
+    ...settings,
+    workerName: 'ltm',
+    publicUrl: 'https://ltm.example.workers.dev',
+    d1DatabaseName: 'ltm-core',
+    r2BucketName: 'ltm-markdown',
+  };
+
+  test('本番の名前だけを受け付け、認証とOAuthを有効にする', () => {
+    expect(renderDeployConfig(base, production, 'production')).toMatchObject({
+      name: 'ltm',
+      d1_databases: [{ binding: 'DB', database_name: 'ltm-core', database_id: settings.d1DatabaseId }],
+      r2_buckets: [{ binding: 'MARKDOWN', bucket_name: 'ltm-markdown' }],
+      vars: { AUTH_REQUIRED: '1', MCP_OAUTH_ENABLED: '1', MCP_PUBLIC_URL: production.publicUrl, MCP_ALLOWED_ORIGINS: production.publicUrl },
+    });
+  });
+
+  test.each([
+    ['workerName', { workerName: 'ltm-staging', publicUrl: settings.publicUrl }],
+    ['d1DatabaseName', { d1DatabaseName: 'ltm-core-staging' }],
+    ['r2BucketName', { r2BucketName: 'ltm-markdown-staging' }],
+  ])('stagingの%sを拒否する', (key, override) => {
+    const message = failure(() => renderDeployConfig(base, { ...production, ...override }, 'production'));
+    expect(message).toContain(key);
+    expect(message).not.toContain('staging');
+  });
+
+  test('知らない環境名を拒否する', () => {
+    expect(() => renderDeployConfig(base, production, 'prod' as 'production')).toThrow('環境');
+  });
+});
+
+describe('assertReleaseCommit', () => {
+  const release = { clean: true, head: 'a'.repeat(40), main: 'a'.repeat(40) };
+
+  test('変更がなく、HEADがorigin/mainと同じときだけ通す', () => {
+    expect(() => assertReleaseCommit(release)).not.toThrow();
+  });
+
+  test.each([
+    ['未commitの変更', { clean: false }],
+    ['origin/main', { head: 'b'.repeat(40) }],
+    // gitの出力を取れなかったときに、空どうしの一致で通さない。
+    ['origin/main', { head: '', main: '' }],
+  ])('%sの条件を満たさなければ拒否する', (reason, override) => {
+    expect(() => assertReleaseCommit({ ...release, ...override })).toThrow(reason);
   });
 });
 
@@ -113,6 +169,20 @@ describe('assertDeploySecrets', () => {
     const message = failure(() => assertDeploySecrets({ ...secrets, LTM_AUTO_MAINTENANCE_TOKEN: secrets.LTM_MAINTENANCE_TOKEN }));
     expect(message).toContain('LTM_AUTO_MAINTENANCE_TOKEN');
     expect(message).not.toContain('secret-value');
+  });
+});
+
+describe('assertDeploySecretsの移行用secret', () => {
+  const secrets = { LTM_MAINTENANCE_TOKEN: 'm'.repeat(40), LTM_AUTO_MAINTENANCE_TOKEN: 'n'.repeat(40) };
+
+  test('移行の間だけ置けて、32文字以上の独自の値なら通す', () => {
+    expect(() => assertDeploySecrets({ ...secrets, LTM_MIGRATION_TOKEN: 'x'.repeat(32) })).not.toThrow();
+  });
+
+  test.each(['', 'x'.repeat(31), `${'x'.repeat(32)}\n`, 1, null, secrets.LTM_MAINTENANCE_TOKEN, secrets.LTM_AUTO_MAINTENANCE_TOKEN])('%jを拒否し、値をmessageに出さない', (value) => {
+    const message = failure(() => assertDeploySecrets({ ...secrets, LTM_MIGRATION_TOKEN: value }));
+    expect(message).toContain('LTM_MIGRATION_TOKEN');
+    expect(message).not.toMatch(/x{31}|m{40}|n{40}/);
   });
 });
 

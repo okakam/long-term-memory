@@ -166,8 +166,8 @@ curatorの日次実行は引き続きローカルのtimerで行い、Cloudflare 
 旧Vercel→GCP移行時の「fresh start」方針は今回適用しない。本番データを移す。
 
 1. **export**(GCP側、ローカルから実行): GCSの全Markdown object、Firestoreの全collection(projects/members/memories/names/tombstones/revisions/maintenance/curation/mcpTokens/telemetryEvents。OAuth関連は対象外)をJSONLとMarkdownファイルへ書き出す。ユーザーの`gcloud`認証で実行し、SA鍵は作らない。
-2. **import**: R2へ本文をupload、D1へ共通データを投入、各`ProjectStore` DOへはWorkerのmaintenance-only import endpoint(`LTM_MAINTENANCE_TOKEN`必須、移行完了後に無効化)からpage単位で投入する。
-3. **verify**: project別の記憶件数、name一覧、content hash、tombstone、membership、PAT件数、telemetry件数を旧新で比較し、全一致で合格とする。
+2. **import**: R2の本文、各`ProjectStore` DOの文書、D1の共通データの順に入れる。R2とDOへは、専用のsecret `LTM_MIGRATION_TOKEN`だけを受け付ける取り込みAPI(`/api/migration/*`)からpage単位で入れる。既存のmaintenance tokenでは開かず、secretを消すとAPIは404になる。D1へはwranglerで直接入れる。D1に`projects`が1件でもあれば書き込みは409になるので、D1を最後に入れた時点で取り込みは閉じ、切替後に古いデータで上書きできない。D1へ入れる前に、R2とDOの内容を書き出しと照合する。
+3. **verify**: project別の記憶件数、name一覧、content hash、tombstone、membership、PAT件数、telemetry件数を旧新で比較し、全一致で合格とする。どこからも参照されていないGCS objectは移さず、件数だけを記録する。削除済みの記憶(tombstone)の本文は削除時に消えているので、存在を求めない。
 4. telemetryは移行対象とする(400日保存の方針を維持)。PoC時点の件数は326件で、D1の書き込み上限(10万行/日)に対して1日で投入できる。切替時点で10万行に近づいている場合だけ、数日に分けて投入する。
 
 ### 6.1 公開URLの変更(ユーザー決定)
@@ -182,7 +182,7 @@ curatorの日次実行は引き続きローカルのtimerで行い、Cloudflare 
 
 ### 6.2 停止時間と巻き戻し(ユーザー決定)
 
-- 切替時は数時間の書き込み停止を許容する。差分同期や二重書き込みは作らない。
+- 切替時は数時間の書き込み停止を許容する。差分同期や二重書き込みは作らない。停止は、アプリのmaintenanceモードではなく、Cloud Runのingressを`internal`にして行う。読み取りも止まるが、本番コードを変えずに済み、切替後に古いURLへ書き込む事故も防げる。自動deployで戻らないように、先にrepository variable `CLOUD_RUN_DEPLOY_ENABLED`を`0`にする。
 - telemetryは移行する。D1の書き込み上限(10万行/日)に当たる件数の場合は、切替後に古いものから数日に分けて投入する。投入が終わるまでDashboardの過去分が欠けることを許容する。
 - 切替後にCloud Runへ戻す場合、切替後に新環境へ書き込まれた記憶は捨てる。逆移行の仕組みは作らない。巻き戻しは切替後数日以内の重大障害に限り、失われた記憶は新環境のexport(R2のMarkdown)を見て手作業で再登録する。
 
@@ -195,10 +195,10 @@ curatorの日次実行は引き続きローカルのtimerで行い、Cloudflare 
 | 2. API・MCP・認証 | Hono routes、MCP 17 tools、OAuth、session、PAT、telemetry | `cloud-run-smoke.ts`相当のsmokeがローカル(`wrangler dev`)で通る |
 | 3. UI | Vite + React SPAと新設の読み取りAPI | 全画面の手動確認 |
 | 4. staging | staging Worker(別名、別D1/R2/DO namespace)へdeployし、Codex・Claude CodeのOAuth同意とcallbackを実機で確認 | smokeと実機のOAuthがPASS |
-| 5. 本番移行 | 書き込み停止(Cloud Runをmaintenanceモード)→ export → import → verify → DNS切替 → smoke | verifyが全一致、smokeがPASS |
+| 5. 本番移行 | Cloud Runの停止(ingressを`internal`)→ export → import(R2 → DO → 照合 → D1)→ verify → smoke → 新URLの案内 | verifyが全一致、smokeがPASS |
 | 6. 後片付け | 2週間問題がなければCloud Run、GCS bucket、Firestoreの非認証データ、WIF、Artifact Registry、関連Secretを削除。`AGENTS.md`、`docs/reproduction-spec.md`、`docs/`配下のデプロイ文書、`.devcontainer`(`wrangler`追加)、GitHub Actions(`wrangler deploy`)を更新 | 文書とCIが新構成に一致 |
 
-Phase 5のDNS切替は、新しい`workers.dev` URLの案内に読み替える。具体的には、Codex・Claude Codeの再登録と再認証、curatorの接続先URL差し替えを行う。
+新URLの案内では、Codex・Claude Codeの再登録と再認証、curatorの接続先URL差し替えを行う。
 
 ロールバック: Phase 5の後2週間はCloud RunとGCP上のデータを残す。切替後の書き込みは捨てる(6.2)。
 

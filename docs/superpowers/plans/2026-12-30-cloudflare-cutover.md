@@ -338,7 +338,7 @@ git commit -m "feat(cloudflare): 取り込みと全件照合のscriptを追加"
 **Interfaces:**
 - Produces: `renderDeployConfig(base, settings, environment: 'staging' | 'production')`、`assertReleaseCommit({ clean: boolean, head: string, main: string })`、`pnpm --dir cloudflare deploy:production`、repository variable `CLOUD_RUN_DEPLOY_ENABLED`。
 
-- [ ] **Step 1: 失敗するtestを書く**
+- [x] **Step 1: 失敗するtestを書く**
 
 - `production`は、Worker名`ltm`、D1`ltm-core`、R2`ltm-markdown`だけを受け付ける。`staging`はこの3つを拒否する。
 - `assertReleaseCommit`は、未commitの変更があるとき、又はHEADが`origin/main`と違うときに失敗する。
@@ -346,18 +346,18 @@ git commit -m "feat(cloudflare): 取り込みと全件照合のscriptを追加"
 - `cloud-run.yml`のdeploy jobの条件に`vars.CLOUD_RUN_DEPLOY_ENABLED != '0'`があり、verify jobにはない。
 - `docs/post-mcp-setup.md`・`README.md`・配布manifestに`ltm.okakam.net`が残っていない。
 
-- [ ] **Step 2: 失敗を確かめてから実装する**
+- [x] **Step 2: 失敗を確かめてから実装する**
 
 - `deploy.mjs production`は、`git fetch`のあとに`assertReleaseCommit`を確かめる。`--dry-run`では確かめない。
 - `cloud-run.yml`は、変数が未設定なら今までどおりdeployする。
 - 案内文のURLは`https://<公開URL>`とし、「公開URLは管理者に確認する」と書く。publicリポジトリに新しいURLを書けないためである。`node scripts/sync-embedded-docs.mjs`でmanifestを作り直す。
 
-- [ ] **Step 3: 全testを通してcommitする**
+- [x] **Step 3: 全testを通してcommitする**
 
 Run(並行): `pnpm test`、`pnpm lint`、`pnpm exec tsc --noEmit`、`pnpm --dir cloudflare exec vitest run --shard=1/2`、`--shard=2/2`、`node cloudflare/scripts/deploy.mjs staging --dry-run`
 Expected: すべて成功
 
-- [ ] **Step 4: 文書とPR**
+- [x] **Step 4: 文書とPR**
 
 設計書6章と7章に「設計書から変える点」の4項目を反映する。`AGENTS.md`、ロードマップ、`cloudflare/README.md`を更新する。最終レビューのあと、`develop`向けのPRを作る。
 

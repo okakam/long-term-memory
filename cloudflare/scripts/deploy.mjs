@@ -1,20 +1,21 @@
 #!/usr/bin/env node
 // 非公開の設定からwrangler設定を生成し、SPAのbuild、D1 migration、Workerのdeployを順に実行する。
-// 使い方: node cloudflare/scripts/deploy.mjs staging [--dry-run]
+// 使い方: node cloudflare/scripts/deploy.mjs <staging|production> [--dry-run]
+// productionは、未commitの変更がなく、HEADがorigin/mainと同じときだけdeployする。
 // `--dry-run`は設定の生成とbuildの確認だけを行い、Cloudflareへは何も送らない。手順はREADME.md。
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { assertDatabaseMatches, assertDeploySecrets, parseJsonc, renderDeployConfig } from './deploy-config.mjs';
+import { assertDatabaseMatches, assertDeploySecrets, assertReleaseCommit, parseJsonc, renderDeployConfig } from './deploy-config.mjs';
 
-const ENVIRONMENTS = ['staging'];
+const ENVIRONMENTS = ['staging', 'production'];
 const packageDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 function readJson(relativePath) {
   const path = join(packageDir, relativePath);
-  if (!existsSync(path)) throw new Error(`cloudflare/${relativePath}がありません(README.mdの「stagingへのdeploy」)`);
+  if (!existsSync(path)) throw new Error(`cloudflare/${relativePath}がありません(README.mdの「deploy」)`);
   try {
     return JSON.parse(readFileSync(path, 'utf8'));
   } catch {
@@ -26,6 +27,17 @@ function readJson(relativePath) {
 function run(command, args) {
   const result = spawnSync(command, args, { cwd: packageDir, stdio: 'inherit' });
   if (result.status !== 0) throw new Error(`${command} ${args.slice(0, 2).join(' ')}が失敗しました(exit ${result.status})`);
+}
+
+function git(...args) {
+  const result = spawnSync('git', args, { cwd: packageDir, encoding: 'utf8' });
+  if (result.status !== 0) throw new Error(`git ${args[0]}が失敗しました(exit ${result.status})`);
+  return result.stdout.trim();
+}
+
+function readReleaseState() {
+  git('fetch', '--quiet', 'origin', 'main');
+  return { clean: git('status', '--porcelain') === '', head: git('rev-parse', 'HEAD'), main: git('rev-parse', 'FETCH_HEAD') };
 }
 
 /** account内のD1の一覧。別アプリの名前とIDを含むので画面に出さない。 */
@@ -47,9 +59,10 @@ function main() {
     throw new Error(`使い方: node cloudflare/scripts/deploy.mjs <${ENVIRONMENTS.join('|')}> [--dry-run]`);
   }
 
+  if (environment === 'production' && !dryRun) assertReleaseCommit(readReleaseState());
   const settings = readJson(`.deploy/${environment}.json`);
   const base = parseJsonc(readFileSync(join(packageDir, 'wrangler.jsonc'), 'utf8'));
-  const config = renderDeployConfig(base, settings);
+  const config = renderDeployConfig(base, settings, environment);
   const secretsFile = `.deploy/${environment}.secrets.json`;
   if (!dryRun) assertDeploySecrets(readJson(secretsFile));
 
