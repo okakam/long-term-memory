@@ -262,3 +262,29 @@ test('faviconは、小さくても読める頭文字だけのロゴにする', (
   for (const { d, x, y } of glyphs) expect(favicon).toContain(`<path transform="translate(${x} ${y})" d="${d}"/>`);
   expect(favicon).toContain(`d="${strata.d}"`);
 });
+
+test('末尾に/が付いたURLも、同じ区画として扱う', () => {
+  expect(sceneFor('/search/')).toBe(sceneFor('/search'));
+  expect(sceneFor('/p/a/')).toBe(sceneFor('/p/a'));
+  expect(sceneFor('/').name).toBe('MAIN DECK');
+});
+
+test('種別の一覧をkeyboardで選んでも、対応する立体が光る', async () => {
+  respond(replies);
+  open('/p/alpha');
+  const link = await screen.findByRole('link', { name: 'feedback' });
+  fireEvent.focus(link);
+  expect(document.querySelector('.deck.is-lit')?.getAttribute('data-deck')).toBe('feedback');
+  // 種別の色は、一覧・graphと同じ名前で引く。
+  expect(document.querySelector('[data-deck="feedback"]')?.getAttribute('data-accent')).toBe('feedback');
+  fireEvent.blur(link);
+  expect(document.querySelector('.deck.is-lit')).toBeNull();
+});
+
+test('立体のない50件目以降は、待たせずに移る', async () => {
+  const many = Array.from({ length: 50 }, (_, index) => ({ id: `p${index}`, shared: false, count: 1, updated_at: null }));
+  respond({ ...replies, '/api/views/projects': { projects: many }, '/api/views/projects/p49': { project_id: 'p49', counts } });
+  const router = open('/');
+  fireEvent.click((await list()).getByRole('link', { name: 'p49' }));
+  expect(router.state.navigation.location?.pathname).toBe('/p/p49');
+});

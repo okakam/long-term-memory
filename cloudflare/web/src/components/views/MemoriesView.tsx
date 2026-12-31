@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 
 import { DeleteMemoryButton } from '../DeleteMemoryButton';
+import { formatJst } from '@/lib/datetime';
 import { MEMORY_TYPES, type MemorySummary, type MemoryType } from '@/lib/memory/types';
 
 function memoryHref(slug: string, name: string): string {
@@ -30,7 +31,7 @@ export function MemoriesView({ slug, type, tag, memories, supersededBy }: Memori
       </form>
       {memories.length === 0 ? <p>No memories yet.</p> : (
         <div className="table-scroll"><table>
-          <thead><tr><th>Name</th><th>Type</th><th>Description</th><th>Tags</th><th>Updated</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Name</th><th>Type</th><th>Description</th><th>Tags</th><th>Updated (JST)</th><th>Actions</th></tr></thead>
           <tbody>{memories.map((memory) => {
             // `constructor`も有効な記憶名なので、自身のkeyだけを引く。
             const replacement = Object.hasOwn(supersededBy, memory.name) ? supersededBy[memory.name] : undefined;
@@ -40,7 +41,7 @@ export function MemoriesView({ slug, type, tag, memories, supersededBy }: Memori
                 <td><span className={'type-badge type-' + memory.type}>{memory.type}</span></td>
                 <td>{memory.description}<div className="muted">{memory.body_chars} chars to read</div></td>
                 <td>{memory.tags.map((tagName) => <span className="tag" key={tagName}>{tagName}</span>)}</td>
-                <td>{memory.updated_at}</td>
+                <td>{formatJst(memory.updated_at)}</td>
                 <td>{shared ? null : <DeleteMemoryButton projectId={slug} memoryName={memory.name} />}</td>
               </tr>
             );
