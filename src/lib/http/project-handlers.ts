@@ -21,6 +21,8 @@ const MemberInput = z.object({
   role: z.enum(['owner', 'member']).optional(),
 }).refine((input) => Boolean(input.user_id) !== Boolean(input.email), 'email or user_id is required');
 
+const DeleteProjectInput = z.object({ confirm: z.string() });
+
 const RoleInput = z.object({ user_id: z.string().min(1), role: z.enum(['owner', 'member']) });
 
 class MembershipConflictError extends Error {
@@ -52,10 +54,10 @@ function errorResponse(error: unknown): Response {
  * 記憶store側のprojectを用意する(Workerのみ)。失敗してもproject作成は成功とし、`DoMemoryRouter`が最初の書き込みで補う。
  * logにはproject IDを出さない。
  */
-async function provisionProject(deps: HttpDeps, projectId: string, ownerUserId: string): Promise<void> {
+async function provisionProject(deps: HttpDeps, projectId: string, ownerUserId: string, createdAt: string): Promise<void> {
   if (!deps.provisionProject) return;
   try {
-    await deps.provisionProject(projectId, ownerUserId);
+    await deps.provisionProject(projectId, ownerUserId, createdAt);
   } catch (error) {
     console.warn('project store provisioning failed; it is repaired on the first write', error instanceof Error ? error.name : 'unknown error');
   }
@@ -80,21 +82,49 @@ export async function createProject(request: Request, deps: HttpDeps): Promise<R
     const id = assertMemoryName(raw.slug ?? raw.project_id);
     if (id === SHARED_PROJECT_ID) throw new AuthorizationError('shared scope cannot be created');
     if (await deps.authStore.getProject(id)) return new Response('project already exists', { status: 409 });
-    await deps.authStore.createProject(id, principal.userId);
-    await provisionProject(deps, id, principal.userId);
+    const createdAt = deps.now();
+    await deps.authStore.createProject(id, principal.userId, createdAt);
+    await provisionProject(deps, id, principal.userId, createdAt);
     return Response.json({ project_id: id, owner_user_id: principal.userId }, { status: 201 });
   } catch (error) {
     return errorResponse(error);
   }
 }
 
-/** member管理はproject単位でownerだけに許す。membershipはこの時点で読み直す。 */
+/** member管理とprojectの削除はproject単位でownerだけに許す。membershipはこの時点で読み直す。 */
 async function requireOwner(projectId: string, request: Request, deps: HttpDeps): Promise<void> {
-  if (projectId === SHARED_PROJECT_ID) throw new AuthorizationError('shared scope has no members');
+  if (projectId === SHARED_PROJECT_ID) throw new AuthorizationError('shared scope has no owner');
   const principal = await requirePrincipal(request, deps);
   await assertProjectAccess(principal, projectId, 'write', deps.authStore);
   const membership = await deps.authStore.getMembership(projectId, principal.userId);
   if (membership?.role !== 'owner') throw new AuthorizationError();
+}
+
+/**
+ * `DELETE /api/projects/:id`: ownerがprojectを中身ごと消す(元に戻せない)。本文の`confirm`にproject IDを要する。
+ * membershipを最後に消すので、途中で失敗してもownerがもう一度削除できる。
+ */
+export async function deleteProject(request: Request, projectIdInput: string, deps: HttpDeps): Promise<Response> {
+  try {
+    assertSameOrigin(request);
+    const id = assertProjectId(projectIdInput);
+    await requireOwner(id, request, deps);
+    const input = DeleteProjectInput.safeParse(await request.json().catch(() => null));
+    if (input.data?.confirm !== id) return new Response('confirm must match project_id', { status: 400 });
+    const project = await deps.authStore.getProject(id);
+    if (!project) throw new AuthorizationError();
+    try {
+      await deps.destroyProject(id, project.created_at);
+      await deps.authStore.deleteProject(id, project.created_at);
+    } catch (error) {
+      // messageはproject IDを含み得るので、logにも応答にも出さない。
+      console.error('project deletion failed', { error: error instanceof Error ? error.name : 'unknown error' });
+      return new Response('project deletion failed', { status: 503 });
+    }
+    return new Response(null, { status: 204 });
+  } catch (error) {
+    return errorResponse(error);
+  }
 }
 
 /** 登録済み(一度ログインした)許可domainのuserだけをemailで引く。 */

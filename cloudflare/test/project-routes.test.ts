@@ -299,6 +299,98 @@ describe('/api/projects', () => {
   });
 });
 
+describe('DELETE /api/projects/:id', () => {
+  const remove = (projectId: string, init: CallInit = {}) =>
+    call(`/api/projects/${projectId}`, { method: 'DELETE', json: { confirm: projectId }, ...init });
+  const objects = async (projectId: string) => (await env.MARKDOWN.list({ prefix: `${projectId}/` })).objects.length;
+  const projectWithMemory = async (session: string) => {
+    const projectId = await createProject(session, 'delete');
+    await router().saveAsync(projectId, { name: 'kept-note', description: '削除の確認', type: 'project', body: SECRET_BODY });
+    return projectId;
+  };
+  /** `destroy`だけが失敗するDO namespace。 */
+  const envWithFailingDestroy = (projectId: string): Env => ({
+    ...env,
+    PROJECT_STORE: {
+      idFromName: (name: string) => env.PROJECT_STORE.idFromName(name),
+      get: () => ({ destroy: () => Promise.reject(new Error(`cannot delete ${projectId}`)) }),
+    } as unknown as Namespace,
+  });
+
+  test('ownerが削除すると中身もmembershipも消え、同じ名前で空のprojectを作れる', async () => {
+    const owner = await signedIn('owner-1');
+    const projectId = await projectWithMemory(owner);
+
+    expect((await remove(projectId, { session: owner })).status).toBe(204);
+    expect(await (await call('/api/projects', { session: owner })).json()).toEqual([]);
+    expect((await call(`/api/projects/${projectId}/members`, { session: owner })).status).toBe(403);
+    expect(await objects(projectId)).toBe(0);
+    expect((await remove(projectId, { session: owner })).status).toBe(403);
+
+    expect((await call('/api/projects', { method: 'POST', session: owner, json: { slug: projectId } })).status).toBe(201);
+    expect(await projectRecordInDo(projectId)).toMatchObject({ owner_user_id: 'owner-1' });
+    expect(await router().listSummaries(projectId)).toEqual([]);
+    await router().saveAsync(projectId, { name: 'new-note', description: '作り直し', type: 'project', body: '本文' });
+    expect((await router().listSummaries(projectId)).map(({ name }) => name)).toEqual(['new-note']);
+  });
+
+  test('確認の名前が違えば400、owner以外・存在しないproject・__shared__・別originは403、未ログインは401', async () => {
+    const owner = await signedIn('owner-1');
+    const member = await signedIn('member-1');
+    const outsider = await signedIn('outsider-1');
+    const projectId = await projectWithMemory(owner);
+    await authStore.addMember(projectId, 'member-1');
+
+    for (const json of [{ confirm: 'another' }, {}, undefined]) {
+      expect((await remove(projectId, { session: owner, json })).status, JSON.stringify(json)).toBe(400);
+    }
+    expect((await remove(projectId, { session: member })).status).toBe(403);
+    expect((await remove(projectId, { session: outsider })).status).toBe(403);
+    expect((await remove(unique('missing'), { session: owner })).status).toBe(403);
+    expect((await remove(SHARED_PROJECT_ID, { session: owner })).status).toBe(403);
+    expect((await remove(projectId, { session: owner, origin: 'https://evil.example' })).status).toBe(403);
+    expect((await remove(projectId)).status).toBe(401);
+
+    expect(await objects(projectId)).toBe(1);
+    expect((await router().listSummaries(projectId)).map(({ name }) => name)).toEqual(['kept-note']);
+  });
+
+  test('中身を消せなければ503を返してprojectを残し、もう一度削除できる', async () => {
+    const owner = await signedIn('owner-1');
+    const projectId = await projectWithMemory(owner);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const failed = await remove(projectId, { session: owner, env: envWithFailingDestroy(projectId) });
+
+    expect(failed.status).toBe(503);
+    expect(await failed.text()).toBe('project deletion failed');
+    expect(log).toHaveBeenCalled();
+    expect(JSON.stringify(log.mock.calls)).not.toContain(projectId);
+    expect(await (await call('/api/projects', { session: owner })).json()).toHaveLength(1);
+    expect((await remove(projectId, { session: owner })).status).toBe(204);
+  });
+
+  test('D1から消す前に止まったprojectがあっても、一覧と全体の検索は動き、もう一度削除できる', async () => {
+    const owner = await signedIn('owner-1');
+    const halfDeleted = await projectWithMemory(owner);
+    const other = await projectWithMemory(owner);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(D1AuthStore.prototype, 'deleteProject').mockRejectedValueOnce(new Error('d1 unavailable'));
+    expect((await remove(halfDeleted, { session: owner })).status).toBe(503);
+
+    const listed = await call('/api/views/projects', { session: owner });
+    expect(listed.status).toBe(200);
+    expect((await listed.json() as { projects: unknown[] }).projects).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: halfDeleted, count: 0 }), expect.objectContaining({ id: other, count: 1 }),
+    ]));
+    const found = await call('/api/views/search?q=kept-note', { session: owner });
+    expect(found.status).toBe(200);
+    expect((await found.json() as { results: Array<{ project_id: string }> }).results.map((item) => item.project_id)).toEqual([other]);
+    expect((await call(`/api/views/projects/${halfDeleted}`, { session: owner })).status).toBe(200);
+    expect((await remove(halfDeleted, { session: owner })).status).toBe(204);
+  });
+});
+
 describe('/api/projects/:id/members', () => {
   test('ownerはログイン済みuserをemailで追加し、一覧・role変更・削除できる', async () => {
     const owner = await signedIn('owner-1');

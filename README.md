@@ -4,7 +4,7 @@ Markdownを正本にする長期記憶アプリケーションです。Cloudflar
 
 ## Codexから接続する
 
-次のURLを一度だけ登録してOAuthログインします。`<公開URL>`は実際のhost名に置き換えます。公開URLは管理者に確認してください。利用可能なプロジェクトは`list_projects`で確認し、各tool callのtop-level `project_id`で対象を選びます。projectの作成とmember管理はプロジェクト管理画面(`/projects`)で行います。
+次のURLを一度だけ登録してOAuthログインします。`<公開URL>`は実際のhost名に置き換えます。公開URLは管理者に確認してください。利用可能なプロジェクトは`list_projects`で確認し、各tool callのtop-level `project_id`で対象を選びます。projectの作成・削除とmember管理はプロジェクト管理画面(`/projects`)で行います。
 
 ```bash
 codex mcp add long-term-memory \

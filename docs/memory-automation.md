@@ -6,7 +6,7 @@
 
 curatorはGitHub Actionsで実行しません。このrepositoryはpublicで、self-hosted runnerを登録すると外部PRのworkflowがrunner上で任意のcodeを実行できるためです。ローカルではログイン済みの`claude` CLI(サブスクリプション)を使い、Anthropic API keyは使いません。wrapperは`~/.local/state/ltm-curator/run.lock`で定期実行と手動実行の重複を防ぎます。lockは持ち主のpidを記録し、強制終了や停電で残ったlockは次の実行が引き取ります(pidの記録がないlockは12時間後)。
 
-通常projectの棚卸しはプロジェクト管理画面(`/projects`)でownerが有効化したprojectだけを対象にします。初期値はdisabledです。この画面ではmemory type別review周期とsession archive日数をprojectごとに変更できます。`__shared__`は通常棚卸しの対象外です。
+通常projectの棚卸しはプロジェクト管理画面(`/projects`)でownerが有効化したprojectだけを対象にします。初期値はdisabledです。この画面ではmemory type別review周期とsession archive日数をprojectごとに変更できます。`__shared__`は通常棚卸しの対象外です。ownerがprojectを削除すると、その設定・履歴・archiveも消え、復元できません。
 
 通常棚卸しrunnerは`LTM_AUTO_MAINTENANCE_TOKEN`で専用MCP registryへ接続します。Claudeは標準入力で受けたsnapshotを確認してproposalだけを返し、trusted Node runnerがschema、memory hash、出典引用を検証してから`maintenance_apply`を呼びます。公開URLを取得する場合はHTTPS、公開IP、最大3回redirect、10秒、展開後1 MiBの制限を適用します。生のmodel出力、本文、URL、tokenはActions logへ書きません。
 

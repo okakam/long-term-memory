@@ -73,8 +73,11 @@ export function workerHttpDeps(
     // web APIは`__shared__`へ書かない(MCPのcurator credentialだけが書ける)。
     memory: () => new DoMemoryRouter(env, authStore, { grantsSharedWrite: false }),
     // D1のproject作成のあとにDOのproject metadataを作る。失敗はhandlerが握り、routerが最初の書き込みで補う。
-    provisionProject: async (projectId, ownerUserId) => {
-      await env.PROJECT_STORE.get(env.PROJECT_STORE.idFromName(projectId)).ensureProject(projectId, ownerUserId);
+    provisionProject: async (projectId, ownerUserId, createdAt) => {
+      await env.PROJECT_STORE.get(env.PROJECT_STORE.idFromName(projectId)).ensureProject(projectId, ownerUserId, createdAt);
+    },
+    destroyProject: async (projectId, createdAt) => {
+      await env.PROJECT_STORE.get(env.PROJECT_STORE.idFromName(projectId)).destroy(projectId, createdAt);
     },
     telemetry: options.telemetryStore?.(env) ?? new D1TelemetryStore(sql),
     dashboard: (userId, scope) => env.DASHBOARD.get(env.DASHBOARD.idFromName(userId)).load(scope),

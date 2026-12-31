@@ -160,6 +160,14 @@ tbody tr:last-child td { border-bottom: 0; }
 .member-uid { display: block; margin-top: 3px; color: var(--muted); font-family: var(--mono); font-size: .72rem; }
 .role-badge { display: inline-flex; padding: 2px 8px; border: 1px solid currentColor; font-size: .72rem; font-weight: 700; }
 
+.project-delete { grid-column: 1 / -1; display: grid; gap: 12px; padding: 20px; border: 1px solid rgba(255, 93, 108, .45); background: var(--inset); }
+.project-delete h3, .project-delete p, .project-delete ul { margin: 0; }
+.project-delete form { display: grid; gap: 12px; }
+.project-delete ul { padding-left: 1.2em; }
+.project-delete strong { overflow-wrap: anywhere; }
+.project-delete label { color: #a9bac6; font-size: .82rem; font-weight: 650; }
+.project-delete-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
 .maintenance-panel { grid-column: 1 / -1; display: grid; gap: 14px; margin-top: 4px; padding: 20px; border: 1px solid var(--line); background: var(--inset); }
 .maintenance-panel h3, .maintenance-history h4 { margin: 0; }
 .maintenance-panel .section-heading { margin: 0; }
