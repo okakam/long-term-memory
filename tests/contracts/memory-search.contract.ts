@@ -7,6 +7,8 @@ import { MemoryConflictError } from '@/lib/memory/types';
 import type { CloudMemoryServiceContractEnv } from './cloud-memory-service.contract';
 import { openMemoryService } from './memory-fixture';
 
+const names = (items: Array<{ name: string }>) => items.map((item) => item.name);
+
 /** 保存・検索・link・KGの挙動。ルート(SQLite + FakeFirestore)とworkerd(DO SQLite)で実行する。 */
 export function defineMemorySearchContract(name: string, env: CloudMemoryServiceContractEnv): void {
   describe(`記憶の保存と検索の契約: ${name}`, () => {
@@ -35,6 +37,52 @@ export function defineMemorySearchContract(name: string, env: CloudMemoryService
         expect((await service.searchFulltext('project', query)).map((memory) => memory.name)).toEqual(['server-connect']);
       }
       expect(await service.searchFulltext('project', '---...:::')).toEqual([]);
+    }));
+
+    test('語の検索が0件のときだけ、日本語を3文字ずつに分けて探す', () => env.run(async (deps) => {
+      const { service } = await openMemoryService(deps);
+      await service.save('project', { name: 'cache-policy', description: 'キャッシュの保存期間', type: 'project', body: '' });
+      await service.save('project', { name: 'other', description: '配色の決定', type: 'project', body: '' });
+      const query = 'キャッシュはいつ消えますか';
+      expect(await service.searchFulltext('project', query)).toEqual([]);
+      expect(names(await service.searchAssociative('project', query))).toEqual(['cache-policy']);
+      expect(names(await service.searchSummaries('project', query))).toEqual(['cache-policy']);
+      expect(await service.searchAssociative('project', query, { type: 'user' })).toEqual([]);
+      expect(await service.searchAssociative('project', query, { tags: ['none'] })).toEqual([]);
+
+      // 語で見つかるときは、3文字検索なら当たる記憶を混ぜない。
+      await service.save('project', { name: 'exact', description: `${query}の答え`, type: 'project', body: '' });
+      expect(names(await service.searchAssociative('project', query))).toEqual(['exact']);
+    }));
+
+    test('3文字検索は20件までで、limitがそれより小さければ従う', () => env.run(async (deps) => {
+      const { service } = await openMemoryService(deps);
+      for (let i = 0; i < 25; i += 1) {
+        await service.save('project', { name: `cache-${i}`, description: 'キャッシュ設定', type: 'project', body: '' });
+      }
+      const query = 'キャッシュはいつ消えますか';
+      expect(await service.searchAssociative('project', query)).toHaveLength(20);
+      expect(await service.searchSummaries('project', query, { limit: 50 })).toHaveLength(20);
+      expect(await service.searchAssociative('project', query, { limit: 3 })).toHaveLength(3);
+    }));
+
+    test('連想検索が0件のときも3文字検索を使い、その結果を起点にしない', () => env.run(async (deps) => {
+      const { service } = await openMemoryService(deps);
+      await service.save('project', {
+        name: 'cache-policy', description: 'キャッシュの保存期間', type: 'project', body: '', entities: [{ name: 'Edge', aliases: [] }],
+      });
+      await service.save('project', { name: 'connected', description: '配色', type: 'project', body: '', entities: [{ name: 'Edge', aliases: [] }] });
+      const found = await service.searchAssociative('project', 'キャッシュはいつ消えますか', { queryEntities: ['unknown'] });
+      expect(names(found)).toEqual(['cache-policy']);
+    }));
+
+    test('長い質問と記号だけの質問で例外にならない', () => env.run(async (deps) => {
+      const { service } = await openMemoryService(deps);
+      await service.save('project', { name: 'cache-policy', description: 'キャッシュの保存期間', type: 'project', body: '' });
+      const varied = Array.from({ length: 3000 }, (_, i) => String.fromCodePoint(0x4e00 + i)).join('');
+      for (const query of ['あ漢'.repeat(1500), varied, '🎉'.repeat(2000), '---']) {
+        expect(await service.searchAssociative('project', query)).toEqual([]);
+      }
     }));
 
     test('searchFulltext は日本語と ASCII の3文字以上部分文字列に一致する', () => env.run(async (deps) => {

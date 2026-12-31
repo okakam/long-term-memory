@@ -49,4 +49,5 @@ test('全 MCP tool の description と named input field description が配信�
   }
   expect(byName.get('remember_feedback')!.inputSchema.required).toEqual(expect.arrayContaining(['why', 'how_to_apply']));
   expect(byName.get('remember_project_fact')!.description).toContain('remember_session_summary');
+  expect(byName.get('search_memories')!.description).toContain('Full sentences and paraphrases also work.');
 });

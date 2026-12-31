@@ -17,6 +17,7 @@ import type {
   SaveInput,
   UpdateInput,
 } from '@/lib/memory/types';
+import type { QueryVector } from '@/lib/search/embedder';
 
 /** 同期の実装(testのstub等)も非同期の実装も満たせるよう、呼び出し側は常に`await`する。 */
 type Awaitable<T> = T | Promise<T>;
@@ -26,6 +27,8 @@ export interface MemorySearchOptions {
   tags?: string[];
   limit?: number;
   queryEntities?: string[];
+  /** 質問のベクトル。`DoMemoryRouter`だけが入れる(MCPやweb APIの入力からは渡さない)。 */
+  queryVector?: QueryVector;
 }
 
 export type ProjectSummary = { id: string; count: number; updated_at: string | null; shared: boolean };
@@ -56,7 +59,7 @@ export interface MemoryServicePort {
   reindex(projectId?: string): Awaitable<void>;
 
   // 画面の読み取り。件数や一覧の表示で本文(WorkerではR2)を読まないように、indexだけで返す。
-  searchSummaries(projectId: string, query: string, options?: { limit?: number }): Awaitable<MemorySummary[]>;
+  searchSummaries(projectId: string, query: string, options?: Pick<MemorySearchOptions, 'limit' | 'queryVector'>): Awaitable<MemorySummary[]>;
   countByType(projectId: string): Awaitable<Record<MemoryType, number>>;
   readKgGraph(projectId: string): Awaitable<KgGraphData>;
 

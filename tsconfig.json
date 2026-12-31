@@ -15,5 +15,5 @@
     "paths": { "@/*": ["./src/*"] }
   },
   "include": ["**/*.ts", "**/*.mts"],
-  "exclude": ["node_modules", "functions", "cloudflare"]
+  "exclude": ["node_modules", "functions", "cloudflare", "scripts/search-eval/source-worker.ts"]
 }

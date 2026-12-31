@@ -171,3 +171,14 @@ CREATE TABLE IF NOT EXISTS maintenance_link_observations (
 
 CREATE INDEX IF NOT EXISTS idx_maintenance_link_observations_memory
   ON maintenance_link_observations(project_id, memory_id);
+
+-- 意味検索のベクトル。作り直しに費用がかかるので、検索indexの再構築(REBUILDABLE_TABLES)では消さない。
+-- reindexはmemoriesを消して入れ直すため、memoriesへの外部キーを付けない。
+-- content_hashは記憶file全体、input_hashは変換した入力(名前・説明・本文)のhash。vectorはFloat32のlittle endian。
+CREATE TABLE IF NOT EXISTS memory_embeddings (
+  memory_id TEXT PRIMARY KEY,
+  model TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  input_hash TEXT NOT NULL,
+  vector BLOB NOT NULL
+);

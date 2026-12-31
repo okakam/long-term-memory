@@ -11,7 +11,7 @@ const declaredTables = [...schema.matchAll(/CREATE\s+(?:VIRTUAL\s+)?TABLE\s+IF\s
 test('schema.sql の全テーブルと仮想テーブルを再構築対象へ列挙する', () => {
   expect(new Set(REBUILDABLE_TABLES)).toEqual(new Set(declaredTables.filter((name) => ![
     'schema_version', 'memory_tombstones', 'maintenance_settings', 'memory_revisions', 'maintenance_events', 'maintenance_operations',
-    'maintenance_link_observations',
+    'maintenance_link_observations', 'memory_embeddings',
   ].includes(name))));
   expect(REBUILDABLE_TABLES).toEqual([
     'entity_edges',

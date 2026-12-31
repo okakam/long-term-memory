@@ -7,6 +7,7 @@ import { CurationService } from '@/lib/curation/service';
 import { CloudMemoryService } from '@/lib/memory/cloud-service';
 import type { MemoryServicePort } from '@/lib/memory/port';
 import { MemoryConflictError, MemoryNotFoundError, type SaveInput } from '@/lib/memory/types';
+import { EmbeddingError, type Embedder } from '@/lib/search/embedder';
 import { SHARED_PROJECT_ID } from '@/lib/slug';
 import { FirestoreMetadataStore } from '@/lib/storage/firestore-metadata';
 
@@ -411,5 +412,92 @@ describe('DoMemoryRouter', () => {
       expect(restoreRpcError(conflict)).toBeInstanceOf(MemoryConflictError);
       expect(restoreRpcError(conflict)).toMatchObject({ message: 'memory name already exists: x' });
     });
+  });
+});
+
+describe('質問のベクトル', () => {
+  /** 渡された入力と時間切れを記録し、`(1, 0)`を返すembedder。 */
+  function recordingEmbedder(fail?: () => Error) {
+    const calls: Array<{ texts: string[]; timeoutMs: number }> = [];
+    const embedder: Embedder = {
+      model: 'fake#1',
+      embed: async (texts, { timeoutMs }) => {
+        calls.push({ texts, timeoutMs });
+        if (fail) throw fail();
+        return texts.map(() => Float32Array.of(1, 0));
+      },
+    };
+    return { calls, embedder };
+  }
+
+  async function search(embedder: Embedder | null, projects = 1) {
+    const forwarded: Array<{ method: string; options: { queryVector?: unknown } }> = [];
+    const authStore = new D1AuthStore(await freshD1());
+    const namespace = fakeNamespace({
+      invoke: async (_id, method, args) => {
+        forwarded.push({ method: method as string, options: (args as unknown[])[2] as { queryVector?: unknown } });
+        return [{ name: 'lexical-hit' }];
+      },
+    });
+    const ids = Array.from({ length: projects }, () => uniqueId('semantic'));
+    for (const id of ids) await authStore.createProject(id, 'owner-uid');
+    const router = new DoMemoryRouter({ PROJECT_STORE: namespace } as unknown as Env, authStore, { grantsSharedWrite: false, embedder });
+    return { ids, router, forwarded };
+  }
+
+  it('同じrouterで複数projectを検索しても、変換は1回', async () => {
+    const { calls, embedder } = recordingEmbedder();
+    const { ids, router, forwarded } = await search(embedder, 2);
+    await Promise.all([
+      router.searchAssociative(ids[0]!, '質問', { limit: 3 }),
+      router.searchAssociative(ids[1]!, '質問'),
+      router.searchSummaries(ids[0]!, '質問', { limit: 5 }),
+    ]);
+    expect(calls).toHaveLength(1);
+    const queryVector = { model: 'fake#1', vector: Float32Array.of(1, 0) };
+    expect(forwarded.map(({ options }) => options.queryVector)).toEqual([queryVector, queryVector, queryVector]);
+    await router.searchAssociative(ids[0]!, '別の質問');
+    expect(calls.map(({ texts }) => texts)).toEqual([['質問'], ['別の質問']]);
+  });
+
+  it('質問は1,000文字で切り、1.5秒の時間切れを渡す', async () => {
+    const { calls, embedder } = recordingEmbedder();
+    const { ids, router } = await search(embedder);
+    await router.searchAssociative(ids[0]!, `a${'🎉'.repeat(1200)}`);
+    expect([...calls[0]!.texts[0]!]).toHaveLength(1000);
+    expect(calls[0]!.timeoutMs).toBe(1500);
+  });
+
+  it.each(['---', '🎉', ''])('文字のない質問「%s」は送らない', async (query) => {
+    const { calls, embedder } = recordingEmbedder();
+    const { ids, router } = await search(embedder);
+    expect(await router.searchAssociative(ids[0]!, query)).toHaveLength(1);
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    ['EmbeddingError', () => new EmbeddingError('timeout'), 'timeout'],
+    ['普通のError', () => new TypeError('秘密の質問 is invalid'), 'TypeError'],
+  ])('%sで変換に失敗しても、語の検索の結果を返す', async (_label, fail, logged) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { ids, router, forwarded } = await search(recordingEmbedder(fail).embedder);
+    expect(await router.searchAssociative(ids[0]!, '秘密の質問')).toEqual([{ name: 'lexical-hit' }]);
+    expect(forwarded[0]!.options.queryVector).toBeUndefined();
+    expect(log.mock.calls).toEqual([['search: query embedding failed', { error: logged }]]);
+    log.mockRestore();
+  });
+
+  it('D1にないprojectの検索では、質問を送らずに拒否する', async () => {
+    const { calls, embedder } = recordingEmbedder();
+    const { router } = await search(embedder);
+    expect(await rejection(callRouter(router, 'searchAssociative', [uniqueId('missing'), '質問']))).toBeInstanceOf(AuthorizationError);
+    expect(calls).toEqual([]);
+  });
+
+  it.each(['searchAssociative', 'searchSummaries'] as const)('%sは呼び出し側のqueryVectorを使わない', async (method) => {
+    const { ids, router, forwarded } = await search(null);
+    await router[method](ids[0]!, '質問', { limit: 3, queryVector: { model: 'fake#1', vector: Float32Array.of(1, 0) } });
+    expect(forwarded[0]!.options).toEqual({ limit: 3 });
+    expect(forwarded[0]!.options.queryVector).toBeUndefined();
   });
 });
