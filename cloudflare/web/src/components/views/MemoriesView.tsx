@@ -21,7 +21,7 @@ export function MemoriesView({ slug, type, tag, memories, supersededBy }: Memori
 
   return (
     <main>
-      <p><Link to={'/p/' + encodeURIComponent(slug)}>{slug}</Link> / memories</p>
+      <p className="crumbs"><Link to={'/p/' + encodeURIComponent(slug)}>{slug}</Link> / memories</p>
       <h1>Memories</h1>
       <form method="get" className="actions">
         <select name="type" defaultValue={type ?? ''}><option value="">All types</option>{MEMORY_TYPES.map((item) => <option key={item} value={item}>{item}</option>)}</select>

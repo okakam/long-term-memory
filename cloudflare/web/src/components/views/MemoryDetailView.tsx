@@ -19,7 +19,7 @@ export function MemoryDetailView({ slug, memory, replacement }: { slug: string; 
 
   return (
     <main>
-      <p><Link to={'/p/' + encodeURIComponent(slug) + '/memories'}>{slug} / memories</Link></p>
+      <p className="crumbs"><Link to={'/p/' + encodeURIComponent(slug) + '/memories'}>{slug} / memories</Link></p>
       <article className="card">
         <p><span className={'type-badge type-' + memory.type}>{memory.type}</span>{shared ? <span className="tag">shared</span> : null}</p>
         <h1>{memory.name}</h1>

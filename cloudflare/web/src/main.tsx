@@ -6,6 +6,7 @@ import { createBrowserRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 
 import './globals.css';
+import './cinema/cinema.css';
 
 import { routes } from './routes';
 
