@@ -21,6 +21,8 @@ main > h1, .dashboard-heading h1, .home-heading h1 { animation: slice-in .5s .08
 @keyframes slice-in { from { clip-path: inset(0 100% 0 0); transform: translateX(-18px); } to { clip-path: inset(-10% -5% -20% -5%); transform: none; } }
 main > :is(.card, .analytics-panel, .data-panel, .project-management-panel, section, .editor-grid) { animation: panel-in .42s cubic-bezier(.2, .8, .2, 1) backwards; }
 main > :nth-child(2) { animation-delay: .05s; } main > :nth-child(3) { animation-delay: .1s; } main > :nth-child(n+4) { animation-delay: .15s; }
+/* ログインの枠は`gate-in`だけで出す。重ねると、演出が終わった瞬間に最初から始まって一度消える。 */
+main > .auth-card { animation: none; }
 @keyframes panel-in { from { opacity: 0; transform: translateY(14px); } }
 tbody tr { animation: row-on .3s backwards; }
 tbody tr:nth-child(1) { animation-delay: .1s; } tbody tr:nth-child(2) { animation-delay: .13s; } tbody tr:nth-child(3) { animation-delay: .16s; } tbody tr:nth-child(4) { animation-delay: .19s; } tbody tr:nth-child(5) { animation-delay: .22s; } tbody tr:nth-child(6) { animation-delay: .25s; } tbody tr:nth-child(7) { animation-delay: .28s; } tbody tr:nth-child(8) { animation-delay: .31s; } tbody tr:nth-child(9) { animation-delay: .34s; } tbody tr:nth-child(n+10) { animation-delay: .37s; }
@@ -34,9 +36,9 @@ tbody tr:nth-child(1) { animation-delay: .1s; } tbody tr:nth-child(2) { animatio
 .auth-card h1 { font-size: 1.7rem; }
 .auth-card > button { width: 100%; min-height: 48px; margin-top: 10px; font-size: 1rem; }
 .auth-card > .error-message { margin: 16px 0 0; }
-/* 演出中も押せるよう、消さずに暗くするだけにする。 */
+/* 演出中も押せるよう、消さず、動かさず、暗くするだけにする。 */
 [data-intro="playing"] .auth-card { animation: gate-in 2.1s both; }
-@keyframes gate-in { 0%, 55% { opacity: .35; transform: translateY(16px); } 100% { opacity: 1; transform: none; } }
+@keyframes gate-in { 0%, 55% { opacity: .35; } 100% { opacity: 1; } }
 
 /* ロゴに触れると、帯が積み直される。 */
 .brand:hover .logo-strata { transform-box: fill-box; transform-origin: left; animation: strip-draw .45s cubic-bezier(.2, .8, .2, 1); }
@@ -45,7 +47,7 @@ tbody tr:nth-child(1) { animation-delay: .1s; } tbody tr:nth-child(2) { animatio
 .home-heading h1 { font-size: clamp(2.4rem, 6.6vw, 5.4rem); overflow-wrap: anywhere; }
 .hero-stats { display: flex; flex-wrap: wrap; gap: 6px 26px; color: #c6d5de; font-size: 1.05rem; }
 .hero-stats .reel { color: #fff; font-family: var(--display); font-size: 1.7em; font-weight: 900; letter-spacing: -.03em; }
-.home { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); column-gap: 28px; }
+.home { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 28px; }
 .home-heading { grid-column: 1; }
 .home > p { grid-column: 1 / -1; }
 .home > .deck-stage { grid-column: 1; margin-top: -30px; }

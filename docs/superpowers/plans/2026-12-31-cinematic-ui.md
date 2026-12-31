@@ -58,7 +58,7 @@
 
 ### Task 6: 見た目と確認
 
-**Files:** Modify `globals.css`; Create `cinema.css`; Modify `AGENTS.md`, `cloudflare/README.md`
+**Files:** Modify `globals.css`; Create `cinema.css`; Modify `AGENTS.md`
 
 - [x] `globals.css`を書き直す。ローカルのWorkerで全画面を1280pxと390pxで撮り、横のはみ出し・consoleのエラー・「動きを減らす」設定を確かめる。
-- [ ] 全test・lint・型検査・buildを実行し、最終レビューを受ける。
+- [x] 全test・lint・型検査・buildを実行し、最終レビューを受ける。重要な指摘3件(遅れた遷移、ログインの枠のちらつき、件数が多いときの立体の位置)を直した。

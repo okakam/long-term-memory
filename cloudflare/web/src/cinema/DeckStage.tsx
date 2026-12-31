@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useNavigation } from 'react-router';
 
 import { deckLayout } from './deck-layout';
 import { useReducedMotion } from './motion';
@@ -17,13 +17,21 @@ const DIVE_MS = 340;
 /** これより多いと、1つの立体が小さすぎて見分けられない。残りは一覧から選べる。 */
 const MAX_DECKS = 49;
 
-/** 立体へ寄ってから移る。途中で画面を離れたら、移る予定を取り消す。 */
+/** 立体へ寄ってから移る。途中で画面を離れるか、別の移動が始まったら、移る予定を取り消す。 */
 export function useDive() {
   const navigate = useNavigate();
   const reduced = useReducedMotion();
+  const { location: next } = useNavigation();
   const [target, setTarget] = useState<string | null>(null);
+  const destination = useRef<string>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
+  // 応答を待つ間は元の画面が残るので、unmountだけでは後から選んだ移動を守れない。
+  useEffect(() => {
+    if (next && next.pathname + next.search === destination.current) return;
+    clearTimeout(timer.current);
+    setTarget(null);
+  }, [next]);
 
   function dive(deck: Pick<Deck, 'id' | 'to'>, event?: MouseEvent) {
     // 新しいtabで開く操作などは、linkの既定の動作に任せる。
@@ -34,6 +42,7 @@ export function useDive() {
       return;
     }
     clearTimeout(timer.current);
+    destination.current = deck.to;
     setTarget(deck.id);
     timer.current = setTimeout(() => void navigate(deck.to), DIVE_MS);
   }

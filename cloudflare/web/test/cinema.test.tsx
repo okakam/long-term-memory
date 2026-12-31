@@ -170,6 +170,44 @@ test('寄っている途中で別の画面へ移ったら、遅れて選んだ�
   expect(router.state.location.pathname).toBe('/search');
 });
 
+test.each([
+  ['設定', '/settings/tokens'],
+  ['同じ画面', '/'],
+])('寄っている途中で%sを選んだら、応答が遅くても、後から選んだほうへ移る', async (_, path) => {
+  respond(replies);
+  const router = open('/');
+  fireEvent.click((await list()).getByRole('link', { name: 'alpha' }));
+  // 応答が寄る時間より長くかかる間は、元の画面が残る。
+  const reply = globalThis.fetch;
+  vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    return reply(...args);
+  });
+  // 完了を待つactで包むと、その間は画面が更新されない。
+  act(() => { void router.navigate(path); });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+  expect(router.state.navigation.location?.pathname).toBe(path);
+  await waitFor(() => expect(router.state.navigation.state).toBe('idle'), { timeout: 3000 });
+  expect(router.state.location.pathname).toBe(path);
+  expect(document.querySelector('.deck.is-target')).toBeNull();
+});
+
+test('移り始めたあとに取り消したら、立体を元の大きさへ戻す', async () => {
+  respond(replies);
+  const router = open('/');
+  const link = (await list()).getByRole('link', { name: 'alpha' });
+  const reply = globalThis.fetch;
+  vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    return reply(...args);
+  });
+  fireEvent.click(link);
+  await waitFor(() => expect(router.state.navigation.location?.pathname).toBe('/p/alpha'));
+  await act(() => router.navigate('/'));
+  expect(router.state.location.pathname).toBe('/');
+  expect(document.querySelector('.deck.is-target')).toBeNull();
+});
+
 test('プロジェクトが0件なら、立体を出さずに案内する', async () => {
   respond({ ...replies, '/api/views/projects': { projects: [] } });
   open('/');
