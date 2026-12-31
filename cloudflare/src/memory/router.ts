@@ -171,7 +171,7 @@ export class DoMemoryRouter implements MemoryServicePort {
 
   /**
    * D1にあるproject(と`__shared__`)だけをDOへ転送する。DOにmetadataがまだなければ(作成途中の失敗・import途中)、
-   * D1のownerで`ensureProject`して1回だけ再試行する。
+   * D1のownerで`ensureProject`して1回だけ再試行する。D1の`created_at`も渡し、削除済みのprojectを作り直さない。
    */
   private async withProject<T>(projectIdInput: string, run: (stub: ProjectStub, projectId: string) => Promise<T>): Promise<T> {
     const projectId = assertProjectId(projectIdInput);
@@ -183,7 +183,7 @@ export class DoMemoryRouter implements MemoryServicePort {
       if (record === null || !isProjectNotFound(error, projectId)) throw restoreRpcError(error);
     }
     try {
-      await stub.ensureProject(projectId, record.owner_user_id);
+      await stub.ensureProject(projectId, record.owner_user_id, record.created_at);
       return await run(stub, projectId);
     } catch (error) {
       throw restoreRpcError(error);

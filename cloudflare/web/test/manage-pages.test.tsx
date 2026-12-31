@@ -257,6 +257,134 @@ test('projectを作ると、そのprojectを選んだURLと画面になる', asy
   expect(sent(fetchMock, 'POST')).toEqual([{ url: '/api/projects', body: { slug: 'gamma' } }]);
 });
 
+// ---- projectの削除 ----
+
+const counts = { user: 0, feedback: 1, project: 2, reference: 0, session: 0 };
+const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+const confirmLabel = '確認のため、プロジェクト名を入力してください';
+
+async function openDeletion(path = '/projects') {
+  const router = open(path);
+  fireEvent.click(await screen.findByRole('button', { name: 'プロジェクトを削除' }));
+  await screen.findByLabelText(confirmLabel);
+  return router;
+}
+
+test('削除の確認に件数とメンバー数を出し、名前が一致したときだけ削除して残りのprojectへ移る', async () => {
+  let list = projects;
+  const fetchMock = respond({
+    ...projectReplies,
+    '/api/projects': () => list,
+    '/api/views/projects/alpha': { project_id: 'alpha', counts },
+    'DELETE /api/projects/alpha': () => {
+      list = projects.filter((project) => project.project_id !== 'alpha');
+      return new Response(null, { status: 204 });
+    },
+  });
+  const router = await openDeletion();
+  expect(await screen.findByText('有効な記憶 3件')).toBeTruthy();
+  expect(screen.getByText('メンバー 1人')).toBeTruthy();
+  expect(screen.getByText(/元に戻せません/)).toBeTruthy();
+
+  expect(button('完全に削除').disabled).toBe(true);
+  type(confirmLabel, 'alph');
+  expect(button('完全に削除').disabled).toBe(true);
+  type(confirmLabel, 'alpha');
+  fireEvent.click(button('完全に削除'));
+
+  await waitFor(() => expect(router.state.location.search).toBe('?project=beta'));
+  expect(await screen.findByText('other@example.com')).toBeTruthy();
+  expect(sent(fetchMock, 'DELETE')).toEqual([{ url: '/api/projects/alpha', body: { confirm: 'alpha' } }]);
+  expect(Array.from((field('対象プロジェクト') as HTMLSelectElement).options).map((option) => option.value)).toEqual(['beta']);
+  expect(screen.queryByLabelText(confirmLabel)).toBeNull();
+});
+
+test.each(['/projects', '/projects?project=alpha'])('%s で最後のprojectを削除すると、メンバーも棚卸し設定も残らない', async (path) => {
+  let list = projects.slice(0, 1);
+  respond({
+    ...projectReplies,
+    '/api/projects': () => list,
+    '/api/views/projects/alpha': { project_id: 'alpha', counts },
+    'DELETE /api/projects/alpha': () => {
+      list = [];
+      return new Response(null, { status: 204 });
+    },
+  });
+  const router = await openDeletion(path);
+  type(confirmLabel, 'alpha');
+  fireEvent.click(button('完全に削除'));
+
+  expect(await screen.findByText(/プロジェクトを作成すると/)).toBeTruthy();
+  await waitFor(() => expect(router.state.location.pathname + router.state.location.search).toBe('/projects'));
+  expect(screen.queryByText('self@example.com')).toBeNull();
+  expect(screen.queryByLabelText('対象プロジェクト')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'プロジェクトを削除' })).toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('件数を取得できなくても削除でき、削除に失敗したらprojectを残してエラーを出す', async () => {
+  const fetchMock = respond({ ...projectReplies, '/api/views/projects/alpha': 500, 'DELETE /api/projects/alpha': 503 });
+  const router = await openDeletion();
+  expect(await screen.findByText('記憶の件数を取得できませんでした')).toBeTruthy();
+  type(confirmLabel, 'alpha');
+  fireEvent.click(button('完全に削除'));
+
+  expect((await screen.findByRole('alert')).textContent).toBe('削除に失敗しました。もう一度試してください。');
+  expect(sent(fetchMock, 'DELETE')).toHaveLength(1);
+  expect(button('完全に削除').disabled).toBe(false);
+  expect(router.state.location.search).toBe('');
+  expect((field('対象プロジェクト') as HTMLSelectElement).value).toBe('alpha');
+});
+
+test.each([
+  ['別のproject', '/projects?project=beta'],
+  ['別の画面', '/settings/tokens'],
+])('削除中に%sへ移ったら、終わっても引き戻さない', async (_label, path) => {
+  let list = projects;
+  let finish = () => {};
+  const finished = new Promise<void>((resolve) => { finish = resolve; });
+  const fetchMock = respond({
+    ...projectReplies,
+    '/api/projects': () => list,
+    '/api/views/projects/alpha': { project_id: 'alpha', counts },
+    '/api/auth/tokens': [],
+    '/api/auth/oauth-grants': [],
+  });
+  const router = await openDeletion('/projects?project=alpha');
+  const reply = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (url, init) => {
+    if (init?.method !== 'DELETE') return reply(url, init);
+    await finished;
+    list = projects.slice(1);
+    return new Response(null, { status: 204 });
+  });
+  type(confirmLabel, 'alpha');
+  fireEvent.click(button('完全に削除'));
+  await act(() => router.navigate(path));
+  await waitFor(() => expect(screen.queryByLabelText(confirmLabel)).toBeNull());
+
+  const navigate = vi.spyOn(router, 'navigate');
+  await act(async () => { finish(); await new Promise((resolve) => setTimeout(resolve, 50)); });
+
+  expect(navigate).not.toHaveBeenCalled();
+  expect(router.state.location.pathname + router.state.location.search).toBe(path);
+  if (path.startsWith('/projects')) {
+    // 消したprojectは、移った先の選択肢からも消える。
+    await waitFor(() => expect(Array.from((field('対象プロジェクト') as HTMLSelectElement).options).map((option) => option.value)).toEqual(['beta']));
+  }
+});
+
+test('「やめる」で確認を閉じ、開き直すと入力は空になる', async () => {
+  const fetchMock = respond({ ...projectReplies, '/api/views/projects/alpha': { project_id: 'alpha', counts } });
+  await openDeletion();
+  type(confirmLabel, 'alpha');
+  fireEvent.click(button('やめる'));
+  expect(screen.queryByLabelText(confirmLabel)).toBeNull();
+  fireEvent.click(button('プロジェクトを削除'));
+  expect(field(confirmLabel).value).toBe('');
+  expect(sent(fetchMock, 'DELETE')).toEqual([]);
+});
+
 test('memberでないprojectの /projects?project=other は403の表示になる', async () => {
   const fetchMock = respond(projectReplies);
   const router = open('/projects?project=other');

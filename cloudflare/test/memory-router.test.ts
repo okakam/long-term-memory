@@ -136,6 +136,25 @@ describe('DoMemoryRouter', () => {
     expect(await router.searchAssociative(alpha, '関係のない内容')).toEqual([]);
   });
 
+  it('削除前のD1の行を持つrouterからの書き込みを拒否し、作り直したprojectは最初の書き込みで直る', async () => {
+    const { authStore, router } = await setup();
+    const alpha = uniqueId('alpha');
+    const created = '2026-12-20T00:00:00.000Z';
+    await authStore.createProject(alpha, 'owner-uid', created);
+    await router.saveAsync(alpha, memoryInput('before'));
+    await stubFor(alpha).destroy(alpha, created);
+    await authStore.deleteProject(alpha, created);
+
+    await expect(router.saveAsync(alpha, memoryInput('late'))).rejects.toBeInstanceOf(AuthorizationError);
+    expect((await env.MARKDOWN.list({ prefix: `${alpha}/` })).objects).toEqual([]);
+
+    await authStore.createProject(alpha, 'another-owner', '2026-12-21T00:00:00.000Z');
+    const next = new DoMemoryRouter(env, authStore, { grantsSharedWrite: false });
+    await next.saveAsync(alpha, memoryInput('after'));
+    expect((await next.listSummaries(alpha)).map(({ name }) => name)).toEqual(['after']);
+    expect(await projectRecordInDo(alpha)).toMatchObject({ owner_user_id: 'another-owner' });
+  });
+
   it('D1にprojectがあってDOが空なら、saveがensureProjectを経て成功する', async () => {
     const { authStore, router } = await setup();
     const alpha = uniqueId('alpha');
@@ -165,7 +184,7 @@ describe('DoMemoryRouter', () => {
 
     expect(error?.message).toBe(`project not found: ${alpha}`);
     expect(invoke).toHaveLength(2);
-    expect(ensure).toEqual([[alpha, 'd1-owner']]);
+    expect(ensure).toEqual([[alpha, 'd1-owner', expect.any(String)]]);
   });
 
   it('project not found以外の失敗ではensureProjectも再試行もしない', async () => {

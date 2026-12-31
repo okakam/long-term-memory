@@ -18,6 +18,17 @@ export class D1AuthStore extends AuthStore {
     ]);
   }
 
+  /** 利用履歴(`telemetry_events`)も消す。残すと、同じ名前で作り直したprojectのDashboardに出る。 */
+  override async deleteProject(projectId: string, createdAt: string): Promise<void> {
+    await this.d1.batch([
+      ...['telemetry_events', 'project_members'].map((table) => ({
+        sql: `DELETE FROM ${table} WHERE project_id = ? AND EXISTS (SELECT 1 FROM projects WHERE project_id = ? AND created_at = ?)`,
+        args: [projectId, projectId, createdAt],
+      })),
+      { sql: 'DELETE FROM projects WHERE project_id = ? AND created_at = ?', args: [projectId, createdAt] },
+    ]);
+  }
+
   override async revokeToken(userId: string, id: string, timestamp = new Date().toISOString()): Promise<boolean> {
     const rows = await this.d1.query<{ id: string }>(
       'UPDATE mcp_tokens SET revoked_at = ? WHERE id = ? AND user_id = ? RETURNING id',
