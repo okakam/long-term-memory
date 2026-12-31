@@ -646,3 +646,27 @@ PR #134で`main`へmergeし、`origin/main`と同じcommit(`2aebc1b`)から`depl
 
 - 未確認: 反映後の、実在するアカウントでのGoogleログイン(ユーザーが行う)。
 - 戻すときは、Firebase ConsoleのSign-in methodでEmail/Passwordを有効にし、Workerを前のversionへ戻す。
+
+## 15. 意味検索の本番反映(2026-12-31)
+
+PR #143・#144を#145で`main`へmergeし、`origin/main`と同じcommit(`e75f5c3`)から`deploy.mjs production`で2回deployした。1回目は`semanticSearch: false`、2回目は`true`である。D1の未適用migrationは0件だった。品質の測定は[設計書](superpowers/specs/2026-12-31-semantic-search-design.md)の2.4・2.5節にある。
+
+検索時間は、このprojectで同じ8問(言い換え4、英語2、語の一致2。`type`で絞った)を、実際のMCP接続から検索し、`wrangler tail`の`POST /api/mcp`の`wallTime`で測った。
+
+| 確認 | 無効(1回目) | 有効(2回目) |
+|---|---|---|
+| 画面のURL | 200 | 200(`/sign-in`だけ確認) |
+| 認証なしの読み取りAPIと`initialize` | 401 | 確認していない |
+| `AI` binding | なし | あり |
+| 検索の`wallTime`(中央値 / 最大) | 178ms / 414ms(8件) | 337ms / 611ms(9件。答えのない質問1問を含む) |
+| 検索のWorkerのCPU時間(中央値 / 最大) | 7ms / 23ms | 7ms / 26ms |
+| outcomeとlog | すべて`ok`、失敗のlogなし | すべて`ok`、失敗のlogなし |
+
+- deploy直後の最初の検索は740msだった。上の「有効」には含めていない。
+- 既存の記憶のベクトルは、最初の検索をきっかけに、9回のalarmで約1分で作り終えた。alarmのCPU時間は最大19ms、`wallTime`は最大1.2秒だった。
+- 記憶を更新すると、約5秒後のalarmがベクトルを作り直した。
+- 無効のとき0件だった言い換えの質問で、正解の記憶が見つかった。英語の質問では、無効のとき結果になかった正解が1位になった。
+- **逆に見つからなくなった質問が1問ある。** 日本語の3文字検索なら正解が1位だったが、有効にすると0件になった。使えるベクトルが1件でもあると、意味検索が0件でも3文字検索をしないためである(設計書5.5節)。
+- 有効にしたあとの検索時間の悪化は、中央値で約0.16秒である。`false`に戻す目安の1秒には届かない。
+- 未確認: 翌日のNeuronsの消費(1日10,000に収まること)、ほかのprojectのベクトルの作成(それぞれの最初の検索か書き込みで始まる)、画面の検索。
+- 止めるときは、deploy用の設定の`semanticSearch`を`false`にして、`origin/main`と同じcommitからdeployする。
