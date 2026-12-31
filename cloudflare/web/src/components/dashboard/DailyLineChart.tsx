@@ -103,6 +103,9 @@ export function DailyLineChart({ points }: { points: DailyLinePoint[] }) {
           {SERIES.map((series) => (
             <polyline
               key={series.key}
+              className="daily-chart-line"
+              // 線が左から描かれる動きを、線の長さによらず同じにする。
+              pathLength={1}
               fill="none"
               stroke={series.color}
               strokeWidth={2}
@@ -111,6 +114,7 @@ export function DailyLineChart({ points }: { points: DailyLinePoint[] }) {
               points={points.map((point, index) => `${x(index)},${y(point[series.key])}`).join(' ')}
             />
           ))}
+          <line className="daily-chart-scan" x1={PAD.left} x2={PAD.left} y1={PAD.top} y2={PAD.top + PLOT_H} aria-hidden="true" />
           {last >= 0 ? SERIES.map((series, index) => (
             <text key={series.key} className="daily-chart-end-label" x={x(last) + 8} y={labelYs[index]} dominantBaseline="middle">
               {series.name}

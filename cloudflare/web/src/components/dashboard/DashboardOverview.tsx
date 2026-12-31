@@ -1,5 +1,6 @@
 import { Delta } from './Delta';
 import { DailyLineChart } from './DailyLineChart';
+import { ReelNumber } from '../../cinema/ReelNumber';
 import type { AccessibleProject } from '../project-management/ProjectManagementPanel';
 import type { CuratorRunStatus } from '@/lib/telemetry/curator-runs';
 import type {
@@ -89,7 +90,7 @@ export function DashboardOverview({
         <div className="metric-grid">
           {cards.map(([label, value, oldValue]) => (
             <article key={label} className="metric-card">
-              <strong>{label}</strong><div className="metric-value">{value}</div>
+              <strong>{label}</strong><div className="metric-value"><ReelNumber value={value} /></div>
               <Delta current={value} previous={oldValue} />
             </article>
           ))}
