@@ -11,15 +11,10 @@ import { hashOf, openMemoryService } from '../../tests/contracts/memory-fixture'
 import { localServiceEnv } from '../../tests/support/local-service-env';
 import { assertPrivateDirectory, REPOSITORY_ROOT } from './private-directory';
 import { gate, score, type Method, type Question } from './score';
+import { assertCurrentVectors, type Vectors } from './vectors';
 
 const PROJECT = 'project';
 const METHODS: Method[] = ['current', 'fallback', 'semantic'];
-
-interface Vectors {
-  model: string;
-  memories: number[][];
-  questions: number[][];
-}
 
 function read<T>(directory: string, name: string): T {
   return JSON.parse(readFileSync(join(directory, name), 'utf8')) as T;
@@ -32,9 +27,7 @@ async function main(): Promise<void> {
   const questions = read<Question[]>(directory, 'questions.json');
   const memories = read<Memory[]>(directory, 'memories.json');
   const vectors = read<Vectors>(directory, 'vectors.json');
-  if (vectors.memories.length !== memories.length || vectors.questions.length !== questions.length) {
-    throw new Error('vectors.jsonの件数が、記憶か質問の件数と違います。prepare.tsをやり直してください');
-  }
+  assertCurrentVectors(vectors, memories.length, questions);
   const names = new Set(memories.map(({ name }) => name));
   const missing = questions.filter(({ a }) => a.length > 0 && !a.some((name) => names.has(name))).length;
   if (missing > 0) console.log(`注意: 正解の記憶が写しにない質問が${missing}件あります`);

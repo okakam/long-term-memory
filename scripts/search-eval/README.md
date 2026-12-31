@@ -8,7 +8,7 @@
 |---|---|
 | `source-worker.ts` | 本番のR2を読み、ベクトルを作るWorker。手元の`wrangler dev`だけで動かす。R2へ書き込まない |
 | `prepare.ts` | 写し(`memories.json`)とベクトル(`vectors.json`)を作業directoryに作る |
-| `evaluate.ts` | 今の検索・AIなしの検索・意味検索の点数と、条件の合否を出す |
+| `evaluate.ts` | 今の検索・AIなしの検索・意味検索の点数と、条件の合否を出す。質問の文か順序が`prepare.ts`のあとに変わっていれば止まる |
 
 ## 手順
 
