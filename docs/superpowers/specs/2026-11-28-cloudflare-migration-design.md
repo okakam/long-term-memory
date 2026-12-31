@@ -108,6 +108,7 @@ Firebase Auth / Identity Platform + Blocking Functions (GCP、変更なし)
 
 - `env.PROJECT_STORE.idFromName(projectId)`でprojectごとに1インスタンス。`__shared__`も同じクラスの1インスタンスとする。
 - 内蔵SQLite(`ctx.storage.sql`)に、現行`src/lib/db/schema.sql`のうちmemory・KG・maintenance系tableと、Firestore metadataが持っていたfield(R2 key、content hash、frontmatter由来metadata、status、revision)を持たせる。これがmetadataの正本になる。
+- 意味検索のベクトル`memory_embeddings`も同じSQLiteに置く(2026-12-31追加。`2026-12-31-semantic-search-design.md`)。
 - DOはリクエストを1本ずつ処理するため、`KeyedMutex`(`src/lib/lock/project-lock.ts`)を置き換える。ただし`await`中に別リクエストが割り込める点に注意する。R2の`await`をまたぐ一連の更新は、`blockConcurrencyWhile`又はDO内の明示的なキューで直列化する。
 - 書き込み順序: (1) 本文をR2の新しいimmutable key(`sha256`入り)へ`put`する。(2) DO SQLiteのtransactionでmetadata・index・FTSを更新する。(3) 旧keyの削除は後回しにしてよい。(2)が失敗した場合、(1)の新objectは孤立objectとしてCronで掃除する(現行`reconcile-objects.ts`の考え方を引き継ぐ)。
 - reindex: R2の`list`と本文の`get`からDO SQLiteのindexを作り直せるようにする(現行の「cacheが空でもreindexできる」契約を、正本metadataとR2の照合として維持する)。

@@ -10,6 +10,7 @@ import ts from 'typescript';
  * @property {string} d1DatabaseId
  * @property {string} r2BucketName
  * @property {string} curatorUserId
+ * @property {boolean} [semanticSearch] trueなら意味検索(Workers AI)を有効にする。省略時は無効
  * @property {{ projectId: string, apiKey: string, authDomain: string, appId: string }} firebase
  */
 
@@ -90,10 +91,13 @@ export function renderDeployConfig(base, settings, environment) {
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(databaseId) || databaseId === DUMMY_DATABASE_ID) {
     throw new Error('d1DatabaseIdが実在するD1のUUIDではありません');
   }
+  const { semanticSearch = false } = settings;
+  if (typeof semanticSearch !== 'boolean') throw new Error('semanticSearchはtrueかfalseにしてください');
   const [database] = base.d1_databases;
   const [bucket] = base.r2_buckets;
   return {
     ...base,
+    ...(semanticSearch ? { ai: { binding: 'AI' } } : {}),
     name: workerName,
     d1_databases: [{ ...database, database_name: resourceName(settings.d1DatabaseName, 'd1DatabaseName', database.database_name, environment), database_id: databaseId }],
     r2_buckets: [{ ...bucket, bucket_name: resourceName(settings.r2BucketName, 'r2BucketName', bucket.bucket_name, environment) }],

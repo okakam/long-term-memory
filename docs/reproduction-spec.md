@@ -35,7 +35,7 @@ Cloudflare Workers Free planだけで動かす。Worker(Hono)、Durable Objects�
 | Worker | Hono。`/api/*`・`/oauth/*`・`/.well-known/*`・`/assets/*`を処理し、アプリ層で`AUTH_REQUIRED=1`を強制する。設定は`cloudflare/wrangler.jsonc` |
 | Static Assets | Vite + React Router のSPA(`cloudflare/web/`)。画面はこれだけである |
 | Firebase Authentication with Identity Platform | Webのemail/password・Google認証。`@okakam.net`だけを許可するBlocking Functionsと、WorkerのID token検証の二重検証を使う |
-| Durable Object `ProjectStore` | projectごとに1つ。内蔵SQLiteに記憶のmetadata、name、tombstone、棚卸しの記録、検索index(FTS5 trigram)、KGを持つ |
+| Durable Object `ProjectStore` | projectごとに1つ。内蔵SQLiteに記憶のmetadata、name、tombstone、棚卸しの記録、検索index(FTS5 trigram)、KG、意味検索のベクトル(`memory_embeddings`)を持つ |
 | Durable Object `DashboardAggregator` | 利用者ごとに1つ。D1の利用履歴を読んで集計する。何も保存しない |
 | D1 | project、membership、web session、MCP PAT hash、OAuth client/grant/token hash、利用者の一覧、利用履歴 |
 | R2 | Markdown本文のimmutable object。keyは `<project_id>/memories/<name>/<sha256>.md` |
@@ -83,6 +83,8 @@ R2 objectはcontent hashをkeyに含むため、immutable writeを基本とす�
 ### Durable Object `ProjectStore`
 
 projectのmembers以外の文書(memories、names、tombstones、棚卸し、共有集約のcursorとmanifest)を`ltm_documents`に持ち、検索indexとKGも同じSQLiteに持つ。metadataとindexの変更はtransactionで行う。DO SQLiteではSQLの`BEGIN`・`SAVEPOINT`を書かない。indexはR2の本文とmetadataから作り直せる。
+
+検索は、語の検索(FTS5 trigram)と、deployの設定で有効にしたときだけ動く意味検索(Workers AIの`bge-m3`)の順位を合わせる。仕様は`docs/superpowers/specs/2026-12-31-semantic-search-design.md`とする。
 
 ### D1
 

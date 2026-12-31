@@ -5,5 +5,6 @@
   "d1DatabaseId": "",
   "r2BucketName": "ltm-markdown-staging",
   "curatorUserId": "",
+  "semanticSearch": false,
   "firebase": { "projectId": "", "apiKey": "", "authDomain": "", "appId": "" }
 }

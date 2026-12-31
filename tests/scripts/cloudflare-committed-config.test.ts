@@ -13,6 +13,12 @@ test('commitする設定に、実在するD1・R2の識別子を入れない', (
   expect(config.r2_buckets).toEqual([{ binding: 'MARKDOWN', bucket_name: 'ltm-markdown' }]);
 });
 
+// Workers AIのbindingはローカルでも本物のサービスへつながる。testと`pnpm dev`が記憶を外部へ送らないように、deployのときだけ加える。
+test('commitする設定にWorkers AIのbindingを入れない', () => {
+  expect(config).not.toHaveProperty('ai');
+  expect(JSON.parse(readFileSync('cloudflare/deploy-settings.example.json', 'utf8')).semanticSearch).toBe(false);
+});
+
 test('requestのURLに含まれる検索語をlogに残さない', () => {
   expect(config.observability).toMatchObject({ redact_query_string: true, logs: { invocation_logs: false } });
 });

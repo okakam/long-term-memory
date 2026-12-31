@@ -71,6 +71,25 @@ test('検索index再構築ではmaintenance settingsとrevision pointerを保持
   }
 });
 
+test('memory_embeddingsがない版7のDBを開くと表だけが増え、memoriesは残る', async () => {
+  const db = new Database(':memory:');
+  try {
+    db.pragma('foreign_keys = ON');
+    await migrate(db);
+    db.prepare('INSERT INTO memories (id, project_id, name, type, description, file_path, content_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run('memory-1', 'project', 'memory', 'project', 'description', 'memory.md', 'hash', 'created', 'updated');
+    db.exec('DROP TABLE memory_embeddings');
+
+    await migrate(db);
+
+    expect(tableNames(db)).toContain('memory_embeddings');
+    expect(db.prepare('SELECT COUNT(*) AS count FROM memories').get()).toEqual({ count: 1 });
+    expect(db.prepare('SELECT version FROM schema_version').get()).toEqual({ version: 7 });
+  } finally {
+    db.close();
+  }
+});
+
 test('contentless FTS は trigram 検索・重み付き bm25・rowid DELETE を使える', async () => {
   const db = new Database(':memory:');
   try {

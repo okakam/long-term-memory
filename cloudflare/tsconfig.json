@@ -24,6 +24,7 @@
   "include": [
     "src",
     "test",
-    "vitest.config.ts"
+    "vitest.config.ts",
+    "../scripts/search-eval/source-worker.ts"
   ]
 }

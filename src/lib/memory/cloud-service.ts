@@ -31,6 +31,11 @@ import { FirestoreCurationStore } from '@/lib/curation/firestore-store';
 import type { CurationStore } from '@/lib/curation/store';
 import { mutationMemoryIds, mutationPayloadHash, prepareMutation } from '@/lib/maintenance/mutations';
 import type { MaintenanceMemoryPage, MaintenanceMemorySource, MaintenanceStore, MutationCommitData, MutationRequest, MutationResult } from '@/lib/maintenance/store';
+import { rrfMerge } from '@/lib/memory/rrf';
+import type { QueryVector } from '@/lib/search/embedder';
+import { hasUsableEmbedding } from '@/lib/search/embedding-store';
+import { trigramMatch } from '@/lib/search/trigram';
+import { decodeVector, dot } from '@/lib/search/vector';
 import type { CurationMemoryCursor, CurationSourcePage, CurationWindow } from '@/lib/curation/types';
 
 interface MemoryRow {
@@ -56,11 +61,24 @@ interface SearchRow extends MemoryRow {
   relevance: number;
 }
 
+/** 3文字検索で返す件数の上限。 */
+const TRIGRAM_LIMIT = 20;
+// 意味検索の設定。値は比較の結果から選んだ(docs/superpowers/specs/2026-12-31-semantic-search-design.md 2.2節)。
+/** これより似ていない記憶は返さない。 */
+export const SEMANTIC_THRESHOLD = 0.45;
+export const SEMANTIC_LIMIT = 20;
+/** 呼び出し側の指定がないとき、語の検索と合わせて返す件数。語の検索は、英語の文の`to`などにも当たり、何十件も返すことがある。 */
+const MERGED_LIMIT = 20;
+/** 語の検索の順位と合わせるRRFの`k`と、意味検索の重み(語の検索は1)。 */
+export const SEMANTIC_RRF_K = 10;
+export const SEMANTIC_WEIGHT = 1.5;
+
 export interface RemoteSearchOptions {
   type?: Memory['type'];
   tags?: string[];
   limit?: number;
   queryEntities?: string[];
+  queryVector?: QueryVector;
 }
 
 function nowIso(): string {
@@ -108,6 +126,20 @@ function ftsTokens(raw: string): string[] {
 
 function ftsPhrases(tokens: string[], operator: 'AND' | 'OR'): string {
   return tokens.map((token) => `"${token.replaceAll('"', '""')}"`).join(operator === 'AND' ? ' ' : ' OR ');
+}
+
+/** 有効な記憶だけを、`type`と`tags`(どれか1つ)で絞る条件。 */
+function activeFilter(projectId: string, options: Pick<RemoteSearchOptions, 'type' | 'tags'>): { where: string; params: Array<string | number> } {
+  const params: Array<string | number> = [projectId];
+  let where = "m.project_id = ? AND m.status = 'active'";
+  if (options.type) { where += ' AND m.type = ?'; params.push(options.type); }
+  const tags = uniqueStrings(options.tags);
+  if (tags.length > 0) {
+    const placeholders = tags.map(() => '?').join(', ');
+    where += ` AND EXISTS (SELECT 1 FROM tags filtered_tags WHERE filtered_tags.memory_id = m.id AND filtered_tags.tag IN (${placeholders}))`;
+    params.push(...tags);
+  }
+  return { where, params };
 }
 
 async function selectRow(store: IndexStore, projectId: string, idOrName: string): Promise<MemoryRow | undefined> {
@@ -785,54 +817,42 @@ export class CloudMemoryService implements MaintenanceMemorySource {
   }
 
   private async filteredMemoryRows(projectId: string, options: RemoteSearchOptions = {}): Promise<MemoryRow[]> {
-    const params: Array<string | number> = [projectId];
-    let where = "m.project_id = ? AND m.status = 'active'";
-    if (options.type) { where += ' AND m.type = ?'; params.push(options.type); }
-    const tags = uniqueStrings(options.tags);
-    if (tags.length > 0) {
-      const placeholders = tags.map(() => '?').join(', ');
-      where += ` AND EXISTS (SELECT 1 FROM tags filtered_tags WHERE filtered_tags.memory_id = m.id AND filtered_tags.tag IN (${placeholders}))`;
-      params.push(...tags);
-    }
+    const { where, params } = activeFilter(projectId, options);
     return (await (await this.index()).query<MemoryRow>(`SELECT m.id, m.project_id, m.name, m.type, m.description, m.body_chars,
       m.file_path, m.content_hash, m.created_at, m.updated_at FROM memories m WHERE ${where}
       ORDER BY m.updated_at DESC, m.name ASC`, params));
   }
 
+  /** FTS5の式に一致する記憶を、bm25の高い順に返す。 */
+  private async matchRows(projectId: string, match: string, options: RemoteSearchOptions, limit?: number): Promise<SearchRow[]> {
+    const { where, params } = activeFilter(projectId, options);
+    params.push(match);
+    if (limit !== undefined) params.push(limit);
+    return (await this.index()).query<SearchRow>(`SELECT m.id, m.project_id, m.name, m.type, m.description, m.body_chars, m.file_path,
+      m.content_hash, m.created_at, m.updated_at, -bm25(memories_fts, 10.0, 5.0, 1.0) AS relevance
+      FROM memories m JOIN memories_fts ON memories_fts.rowid = m.rowid
+      WHERE ${where} AND memories_fts MATCH ? ORDER BY relevance DESC, m.updated_at DESC${limit === undefined ? '' : ' LIMIT ?'}`, params);
+  }
+
   private async fulltextRows(projectId: string, query: string, options: RemoteSearchOptions = {}): Promise<SearchRow[]> {
     const tokens = ftsTokens(query);
     if (tokens.length === 0) return [];
-    const params: Array<string | number> = [projectId];
-    let filter = "m.project_id = ? AND m.status = 'active'";
-    if (options.type) { filter += ' AND m.type = ?'; params.push(options.type); }
-    const tags = uniqueStrings(options.tags);
-    if (tags.length > 0) {
-      const placeholders = tags.map(() => '?').join(', ');
-      filter += ` AND EXISTS (SELECT 1 FROM tags filtered_tags WHERE filtered_tags.memory_id = m.id AND filtered_tags.tag IN (${placeholders}))`;
-      params.push(...tags);
-    }
+    const { where: filter, params } = activeFilter(projectId, options);
     const limit = options.limit === undefined ? undefined : safeLimit(options.limit, 20);
     const store = await this.index();
-    const withLimit = async (sql: string, values: Array<string | number>): Promise<SearchRow[]> => {
-      const statement = limit === undefined ? sql : `${sql} LIMIT ?`;
-      return store.query<SearchRow>(statement, limit === undefined ? values : [...values, limit]);
-    };
     const longTokens = tokens.filter((token) => [...token].length >= 3);
     if (longTokens.length > 0) {
-      const baseSql = `SELECT m.id, m.project_id, m.name, m.type, m.description, m.body_chars, m.file_path,
-        m.content_hash, m.created_at, m.updated_at, -bm25(memories_fts, 10.0, 5.0, 1.0) AS relevance
-        FROM memories m JOIN memories_fts ON memories_fts.rowid = m.rowid
-        WHERE ${filter} AND memories_fts MATCH ? ORDER BY relevance DESC, m.updated_at DESC`;
-      const andRows = await withLimit(baseSql, [...params, ftsPhrases(longTokens, 'AND')]);
+      const andRows = await this.matchRows(projectId, ftsPhrases(longTokens, 'AND'), options, limit);
       if (andRows.length > 0 || longTokens.length === 1) return andRows;
-      return withLimit(baseSql, [...params, ftsPhrases(longTokens, 'OR')]);
+      return this.matchRows(projectId, ftsPhrases(longTokens, 'OR'), options, limit);
     }
     const like = tokens.map(() => '(m.name LIKE ? COLLATE NOCASE OR m.description LIKE ? COLLATE NOCASE)').join(' OR ');
     const likeParams: Array<string | number> = [...params];
     for (const token of tokens) likeParams.push(`%${token}%`, `%${token}%`);
-    const rows = await withLimit(`SELECT m.id, m.project_id, m.name, m.type, m.description, m.body_chars, m.file_path,
+    if (limit !== undefined) likeParams.push(limit);
+    const rows = await store.query<SearchRow>(`SELECT m.id, m.project_id, m.name, m.type, m.description, m.body_chars, m.file_path,
       m.content_hash, m.created_at, m.updated_at FROM memories m WHERE ${filter} AND (${like})
-      ORDER BY m.updated_at DESC, m.name ASC`, likeParams);
+      ORDER BY m.updated_at DESC, m.name ASC${limit === undefined ? '' : ' LIMIT ?'}`, likeParams);
     return rows.map((row, index) => ({ ...row, relevance: rows.length - index }));
   }
 
@@ -852,23 +872,20 @@ export class CloudMemoryService implements MaintenanceMemorySource {
     return ranked.slice(0, limit === undefined ? ranked.length : limit);
   }
 
-  private async hydrateSearchRows(projectId: string, rows: SearchRow[], limit?: number): Promise<MemorySearchResult[]> {
-    const ranked = await this.rankSearchRows(projectId, rows, limit);
-    return Promise.all(ranked.map(async (row) => Object.assign(await this.hydrate(row), { relevance: Number(row.relevance) })));
+  private hydrateSearchRows(rows: SearchRow[]): Promise<MemorySearchResult[]> {
+    return Promise.all(rows.map(async (row) => Object.assign(await this.hydrate(row), { relevance: Number(row.relevance) })));
   }
 
   async searchFulltext(projectId: string, query: string, options: RemoteSearchOptions = {}): Promise<MemorySearchResult[]> {
     const project = this.requireProject(projectId);
     const rows = await this.fulltextRows(project, query, options);
-    return this.hydrateSearchRows(project, rows, options.limit === undefined ? undefined : safeLimit(options.limit, 20));
+    return this.hydrateSearchRows(await this.rankSearchRows(project, rows, options.limit === undefined ? undefined : safeLimit(options.limit, 20)));
   }
 
-  /** `searchFulltext`と同じ順の一覧を、本文を読まずに返す。 */
-  async searchSummaries(projectId: string, query: string, options: { limit?: number } = {}): Promise<MemorySummary[]> {
+  /** `queryEntities`のない`searchAssociative`と同じ順の一覧を、本文を読まずに返す。 */
+  async searchSummaries(projectId: string, query: string, options: Pick<RemoteSearchOptions, 'limit' | 'queryVector'> = {}): Promise<MemorySummary[]> {
     const project = this.requireProject(projectId);
-    const rows = await this.fulltextRows(project, query, options);
-    const ranked = await this.rankSearchRows(project, rows, options.limit === undefined ? undefined : safeLimit(options.limit, 20));
-    return this.summaries(await this.index(), ranked);
+    return this.summaries(await this.index(), await this.searchRows(project, query, options));
   }
 
   async searchFulltextIds(projectId: string, query: string, options: RemoteSearchOptions = {}): Promise<Array<{ id: string; relevance: number }>> {
@@ -877,19 +894,69 @@ export class CloudMemoryService implements MaintenanceMemorySource {
   }
 
   async searchAssociative(projectId: string, query: string, options: RemoteSearchOptions = {}): Promise<MemorySearchResult[]> {
-    const project = this.requireProject(projectId);
+    return this.hydrateSearchRows(await this.searchRows(this.requireProject(projectId), query, options));
+  }
+
+  /**
+   * 語の検索と意味検索の順位を合わせた結果。
+   * 日本語の3文字検索は、意味検索を使えず、語の検索も0件のときの予備とする。
+   */
+  private async searchRows(projectId: string, query: string, options: RemoteSearchOptions): Promise<SearchRow[]> {
+    const lexical = await this.lexicalRows(projectId, query, options);
+    const { queryVector } = options;
+    const semantic = queryVector ? await this.semanticRows(projectId, queryVector, options) : [];
+    if (semantic.length > 0) {
+      const merged = rrfMerge([lexical, semantic], (row) => row.id, SEMANTIC_RRF_K, [1, SEMANTIC_WEIGHT]);
+      const limited = merged.slice(0, safeLimit(options.limit, MERGED_LIMIT));
+      return limited.map((row, index) => ({ ...row, relevance: limited.length - index }));
+    }
+    if (lexical.length > 0) return lexical;
+    if (queryVector && await hasUsableEmbedding(await this.index(), projectId, queryVector.model)) return [];
+    const match = trigramMatch(query);
+    if (match === null) return [];
+    const limit = Math.min(safeLimit(options.limit, TRIGRAM_LIMIT), TRIGRAM_LIMIT);
+    return this.rankSearchRows(projectId, await this.matchRows(projectId, match, options, limit));
+  }
+
+  /** 質問に意味の近い記憶を、近い順に返す。今の内容から作ったベクトルだけを使い、置き換え済みの記憶は後ろへ回す。 */
+  private async semanticRows(projectId: string, queryVector: QueryVector, options: RemoteSearchOptions): Promise<SearchRow[]> {
+    const { where, params } = activeFilter(projectId, options);
+    const store = await this.index();
+    const rows = await store.query<MemoryRow & { vector: ArrayBuffer | Uint8Array }>(`SELECT m.id, m.project_id, m.name, m.type, m.description,
+      m.body_chars, m.file_path, m.content_hash, m.created_at, m.updated_at, e.vector
+      FROM memories m CROSS JOIN memory_embeddings e ON e.memory_id = m.id
+      WHERE ${where} AND e.content_hash = m.content_hash AND e.model = ? ORDER BY m.updated_at DESC, m.name ASC`, [...params, queryVector.model]);
+    const nearest: SearchRow[] = [];
+    for (const { vector: blob, ...row } of rows) {
+      const vector = decodeVector(blob);
+      if (vector.length !== queryVector.vector.length) continue;
+      const relevance = dot(vector, queryVector.vector);
+      if (relevance >= SEMANTIC_THRESHOLD) nearest.push({ ...row, relevance });
+    }
+    nearest.sort((left, right) => right.relevance - left.relevance);
+    nearest.length = Math.min(nearest.length, SEMANTIC_LIMIT);
+    if (nearest.length === 0) return [];
+    const superseded = await this.supersededByMapFor(store, projectId);
+    return [...nearest.filter((row) => !superseded.has(row.name)), ...nearest.filter((row) => superseded.has(row.name))];
+  }
+
+  /** 語の検索。`queryEntities`があれば、一致した記憶を起点にグラフをたどる。 */
+  private async lexicalRows(projectId: string, query: string, options: RemoteSearchOptions): Promise<SearchRow[]> {
     const queryEntities = uniqueStrings(options.queryEntities);
-    if (queryEntities.length === 0) return this.searchFulltext(project, query, options);
+    if (queryEntities.length === 0) {
+      return this.rankSearchRows(projectId, await this.fulltextRows(projectId, query, options),
+        options.limit === undefined ? undefined : safeLimit(options.limit, 20));
+    }
     const limit = safeLimit(options.limit, 20);
-    const ftsRows = await this.fulltextRows(project, query, { ...options, limit: Math.max(limit * 5, 200) });
-    const ranked = await rankMemoriesByRemotePpr(await this.index(), project, ftsRows.map((row) => row.id), queryEntities);
-    if (ranked.length === 0) return this.hydrateSearchRows(project, ftsRows, limit);
-    const candidates = new Map((await this.filteredMemoryRows(project, options)).map((row) => [row.id, row]));
+    const ftsRows = await this.fulltextRows(projectId, query, { ...options, limit: Math.max(limit * 5, 200) });
+    const ranked = await rankMemoriesByRemotePpr(await this.index(), projectId, ftsRows.map((row) => row.id), queryEntities);
+    if (ranked.length === 0) return this.rankSearchRows(projectId, ftsRows, limit);
+    const candidates = new Map((await this.filteredMemoryRows(projectId, options)).map((row) => [row.id, row]));
     const rows = ranked.map((item) => {
       const row = candidates.get(item.id);
       return row ? { ...row, relevance: item.relevance } : null;
     }).filter((row): row is SearchRow => row !== null);
-    return rows.length === 0 ? this.hydrateSearchRows(project, ftsRows, limit) : this.hydrateSearchRows(project, rows, limit);
+    return this.rankSearchRows(projectId, rows.length === 0 ? ftsRows : rows, limit);
   }
 
   async supersededByMap(projectId: string): Promise<Map<string, string>> {
