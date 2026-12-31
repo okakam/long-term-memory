@@ -26,6 +26,7 @@ async function openProject(embedder: Embedder | null = new FakeEmbedder()) {
       stub.invoke(projectId, 'applyMutationAsync', [{ project_id: projectId, ...request }], { grantsSharedWrite: false }),
     save: (name: string) =>
       stub.invoke(projectId, 'saveAsync', [projectId, { name, description: 'ordinary', type: 'project', body: `body of ${name}` }], { grantsSharedWrite: false }),
+    destroy: () => stub.destroy(projectId, '2026-12-20T00:00:00.000Z'),
     alarm: () => inside((_instance, state) => state.storage.getAlarm()),
     setAlarm: (at: number) => inside((_instance, state) => state.storage.setAlarm(at)),
     clearAlarm: () => inside((_instance, state) => state.storage.deleteAlarm()),
@@ -54,6 +55,15 @@ describe('ProjectStoreのalarm', () => {
     const found = await project.call('searchAssociative', 'unrelatedword', { queryVector }) as Array<{ name: string }>;
     expect(found.map(({ name }) => name)).toEqual(['note']);
     expect(await project.call('searchAssociative', 'unrelatedword')).toEqual([]);
+  });
+
+  it('projectを削除すると、予約したalarmも消える', async () => {
+    const project = await openProject();
+    await project.save('note');
+    expectSoon(await project.alarm());
+    await project.destroy();
+    expect(await project.alarm()).toBeNull();
+    expect(await project.vectors()).toBe(0);
   });
 
   it('更新・削除・link・reindex・applyMutationAsyncでも予約し、読み取りだけでは予約しない', async () => {

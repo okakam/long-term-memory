@@ -30,6 +30,8 @@ export interface TokenRecord {
 
 export interface AuthStoreLike {
   createProject(projectId: string, ownerUserId: string, now?: string): Promise<void>;
+  /** projectとmembershipを消す。`createdAt`が違えば、同じ名前で作り直したprojectとみなして何も消さない。 */
+  deleteProject(projectId: string, createdAt: string): Promise<void>;
   getProject(projectId: string): Promise<ProjectRecord | null>;
   getMembership(projectId: string, userId: string): Promise<MemberRecord | null>;
   listAccessibleProjects(userId: string): Promise<Array<ProjectRecord & { role: 'owner' | 'member' }>>;
@@ -62,6 +64,17 @@ export class AuthStore implements AuthStoreLike {
         'INSERT INTO project_members (project_id, user_id, role) VALUES (?, ?, ?)',
         [projectId, ownerUserId, 'owner'],
       );
+    });
+  }
+
+  async deleteProject(projectId: string, createdAt: string): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx.exec(
+        'DELETE FROM project_members WHERE project_id = ? ' +
+        'AND EXISTS (SELECT 1 FROM projects WHERE project_id = ? AND created_at = ?)',
+        [projectId, projectId, createdAt],
+      );
+      await tx.exec('DELETE FROM projects WHERE project_id = ? AND created_at = ?', [projectId, createdAt]);
     });
   }
 

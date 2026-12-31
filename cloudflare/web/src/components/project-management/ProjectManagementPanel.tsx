@@ -1,8 +1,9 @@
 import { useAppRouter } from '../../navigation';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 
 import type { AccessibleProject } from '@/lib/http/view-types';
 
+import { DeleteProjectSection } from './DeleteProjectSection';
 import { MemberList, type ProjectMember, type ProjectRole } from './MemberList';
 import { MaintenancePanel } from './MaintenancePanel';
 import { SharedCurationHistory } from './SharedCurationHistory';
@@ -35,6 +36,19 @@ export function ProjectManagementPanel({ initialProjects, currentUserId, selecte
   const [pending, setPending] = useState<'project' | 'member' | string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // loaderが読み直した一覧を正とする。
+  const [loadedProjects, setLoadedProjects] = useState(initialProjects);
+  if (loadedProjects !== initialProjects) {
+    setLoadedProjects(initialProjects);
+    setProjects(initialProjects);
+  }
+
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
   const selectedProject = projects.find((project) => project.project_id === selectedId);
   const canManage = selectedProject?.role === 'owner';
 
@@ -52,6 +66,19 @@ export function ProjectManagementPanel({ initialProjects, currentUserId, selecte
     setSelectedId(nextId);
     setError(null);
     router.push(projectManagementHref(nextId));
+    router.refresh();
+  }
+
+  function projectDeleted(projectId: string) {
+    // 待つ間に別のprojectや画面へ移っていたら、移動はせず、表示中の画面の一覧だけを読み直す。
+    if (!mounted.current) return router.refresh();
+    const remaining = projects.filter((project) => project.project_id !== projectId);
+    setProjects(remaining);
+    setMembers([]);
+    if (remaining[0]) return selectProject(remaining[0].project_id);
+    setSelectedId('');
+    setError(null);
+    router.push('/projects');
     router.refresh();
   }
 
@@ -156,6 +183,7 @@ export function ProjectManagementPanel({ initialProjects, currentUserId, selecte
         <MemberList members={members} currentUserId={currentUserId} canManage={canManage} pendingUserId={typeof pending === 'string' && pending !== 'project' && pending !== 'member' ? pending : null} onRoleChange={updateRole} onRemove={removeMember} />
       </section>
       {canManage ? <MaintenancePanel key={selectedId} projectId={selectedId} /> : null}
+      {canManage ? <DeleteProjectSection key={`delete-${selectedId}`} projectId={selectedId} memberCount={members.length} onDeleted={() => projectDeleted(selectedId)} /> : null}
     </>}
     {canManageShared ? <SharedCurationHistory /> : null}
     {error ? <p className="error-message" role="alert">{error}</p> : null}

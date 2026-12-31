@@ -67,9 +67,14 @@ export interface HttpDeps {
   /**
    * project作成(`authStore.createProject`)のあとに、記憶store側のprojectを用意する。
    * WorkerはProjectStore DOの`ensureProject`(D1とDOは別のstore)。失敗してもproject作成は成功とし、
-   * `DoMemoryRouter`が最初の書き込みでD1のownerから補う。
+   * `DoMemoryRouter`が最初の書き込みでD1のownerから補う。`createdAt`は`authStore`に保存した`created_at`。
    */
-  provisionProject?(projectId: string, ownerUserId: string): Promise<void>;
+  provisionProject?(projectId: string, ownerUserId: string, createdAt: string): Promise<void>;
+  /**
+   * 記憶store側の中身(記憶・本文・棚卸しの状態)をすべて消す。`authStore.deleteProject`より先に呼ぶ。
+   * 失敗したら例外を投げる。何度呼んでもよい。
+   */
+  destroyProject(projectId: string, createdAt: string): Promise<void>;
   telemetry: TelemetryStoreLike;
   firebaseWebConfig(): FirebaseWebConfig;
   /** 現在時刻(ISO 8601)。 */

@@ -21,13 +21,6 @@ export async function saveEmbedding(store: IndexStore, item: StoredEmbedding): P
   [item.memoryId, item.model, item.contentHash, item.inputHash, encodeVector(item.vector), item.memoryId, item.contentHash]);
 }
 
-/** 今の内容と一致するベクトルが、projectに1件でもあるか。 */
-export async function hasUsableEmbedding(store: IndexStore, projectId: string, model: string): Promise<boolean> {
-  const rows = await store.query<{ id: string }>(`SELECT m.id FROM memory_embeddings e CROSS JOIN memories m ON m.id = e.memory_id
-    WHERE e.model = ? AND e.content_hash = m.content_hash AND m.project_id = ? AND m.status = 'active' LIMIT 1`, [model, projectId]);
-  return rows.length > 0;
-}
-
 /** 有効な記憶に対応しない行(アーカイブ・削除された記憶)を消す。 */
 export async function deleteStaleEmbeddings(store: IndexStore): Promise<void> {
   await store.exec("DELETE FROM memory_embeddings WHERE memory_id NOT IN (SELECT id FROM memories WHERE status = 'active')");

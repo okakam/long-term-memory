@@ -9,7 +9,7 @@ import {
   restoreMaintenanceMemory,
   updateMaintenanceSettings,
 } from '@/lib/http/maintenance-handlers';
-import { addMember, changeMemberRole, createProject, listMembers, listProjects, removeMember } from '@/lib/http/project-handlers';
+import { addMember, changeMemberRole, createProject, deleteProject, listMembers, listProjects, removeMember } from '@/lib/http/project-handlers';
 
 import type { Env } from '../env';
 import type { WorkerContext } from './auth';
@@ -23,6 +23,7 @@ export function projectRoutes(deps: (c: WorkerContext) => HttpDeps): Hono<{ Bind
   const routes = new Hono<{ Bindings: Env }>();
   routes.get('/api/projects', (c) => listProjects(c.req.raw, deps(c)));
   routes.post('/api/projects', (c) => createProject(c.req.raw, deps(c)));
+  routes.delete('/api/projects/:id', (c) => deleteProject(c.req.raw, c.req.param('id'), deps(c)));
 
   routes.get('/api/projects/:id/members', (c) => listMembers(c.req.raw, c.req.param('id'), deps(c)));
   routes.post('/api/projects/:id/members', (c) => addMember(c.req.raw, c.req.param('id'), deps(c)));

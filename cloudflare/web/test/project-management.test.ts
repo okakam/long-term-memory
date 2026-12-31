@@ -14,9 +14,10 @@ test('ownerにはproject作成とemailによるmember追加を表示する', () 
   expect(html).toContain('新しいプロジェクト');
   expect(html).toContain('メールアドレスで追加');
   expect(html).toContain('alpha');
+  expect(html).toContain('プロジェクトを削除');
 });
 
-test('memberにはmember追加操作を表示しない', () => {
+test('memberにはmember追加と削除の操作を表示しない', () => {
   const html = staticMarkup(createElement(ProjectManagementPanel, {
     initialProjects: [{ project_id: 'alpha', role: 'member' }],
     currentUserId: 'member',
@@ -24,6 +25,7 @@ test('memberにはmember追加操作を表示しない', () => {
   }));
 
   expect(html).not.toContain('メールアドレスで追加');
+  expect(html).not.toContain('プロジェクトを削除');
 });
 
 test('project作成と対象選択を左列にまとめ、member管理を右列の独立した領域に置く', () => {
