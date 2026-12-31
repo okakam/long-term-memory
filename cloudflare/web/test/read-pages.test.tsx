@@ -111,6 +111,7 @@ test('/p/alpha/memories?type=project&tag=a は条件をAPIへ渡し、置き換�
   const fetchMock = respond({ '/api/auth/me': me, '/api/views/projects/alpha/memories?type=project&tag=a': body });
   open('/p/alpha/memories?type=project&tag=a');
   await screen.findByRole('heading', { name: 'Memories' });
+  expect(screen.getAllByText('2026-01-02 12:04:05').length).toBeGreaterThan(0);
   expect(paths(fetchMock)).toContain('/api/views/projects/alpha/memories?type=project&tag=a');
   expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('project');
   expect((screen.getByPlaceholderText('tag (optional)') as HTMLInputElement).value).toBe('a');

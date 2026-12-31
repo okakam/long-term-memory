@@ -10,11 +10,11 @@ import type { ProjectSummary } from '@/lib/memory/port';
 const accents: Accent[] = ['cyan', 'azure', 'amber'];
 
 export function ProjectsView({ projects }: { projects: ProjectSummary[] }) {
-  const { target, dive } = useDive();
   const [lit, setLit] = useState<string | null>(null);
   const decks = projects.map((project, index): Deck => ({
     id: project.id, value: project.count, to: '/p/' + encodeURIComponent(project.id), accent: accents[index % accents.length],
   }));
+  const { target, dive } = useDive(decks);
 
   return (
     <main className="home">

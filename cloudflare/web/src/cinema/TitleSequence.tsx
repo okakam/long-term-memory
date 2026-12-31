@@ -10,25 +10,28 @@ export const INTRO_MS = 2100;
 const TAGLINE = 'KEEP THE CONTEXT / CARRY IT FORWARD';
 
 interface Cell { x: number; y: number; covered: boolean; order: number; tint: number }
-interface Title { image: HTMLCanvasElement; cells: Cell[]; size: number; left: number; top: number; right: number; bottom: number }
+interface Title { image: HTMLCanvasElement; /** `image`の1pxあたりの画素数。 */ ratio: number; cells: Cell[]; size: number; left: number; top: number; right: number; bottom: number }
 
 /** ロゴを別のcanvasへ描き、区画ごとに文字を含むかを調べる。 */
 function buildTitle(width: number, height: number): Title | null {
   const image = document.createElement('canvas');
-  image.width = Math.round(width);
-  image.height = Math.round(height);
+  // 高精細の画面でも輪郭がぼけないよう、画面の画素に合わせて描く。
+  const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
+  image.width = Math.round(width * ratio);
+  image.height = Math.round(height * ratio);
   const context = image.getContext('2d', { willReadFrequently: true });
   if (!context) return null;
   // 狭い幅では正方形に積み、文字を大きく保つ。
-  const logo = lockup(width < 720 ? 'square' : 'wide');
-  const scale = Math.min((width * 0.78) / logo.width, (height * 0.6) / logo.height, 12.5);
+  const narrow = width < 720;
+  const logo = lockup(narrow ? 'square' : 'wide');
+  const scale = Math.min((width * (narrow ? 0.72 : 0.56)) / logo.width, (height * 0.5) / logo.height, 10);
   const [logoWidth, logoHeight] = [logo.width * scale, logo.height * scale];
   const [x0, top] = [(width - logoWidth) / 2, height * 0.54 - logoHeight / 2];
   const gradient = context.createLinearGradient(0, 0, 0, logo.height);
   gradient.addColorStop(0, '#ffffff');
-  gradient.addColorStop(0.5, '#d3f6ff');
-  gradient.addColorStop(1, '#3cc6ee');
-  context.setTransform(scale, 0, 0, scale, x0, top);
+  gradient.addColorStop(0.55, '#eef4f7');
+  gradient.addColorStop(1, '#a9bfcc');
+  context.setTransform(scale * ratio, 0, 0, scale * ratio, x0 * ratio, top * ratio);
   context.fillStyle = 'rgb(247, 238, 30)';
   context.fill(new Path2D(logo.strata.d));
   context.fillStyle = gradient;
@@ -48,7 +51,7 @@ function buildTitle(width: number, height: number): Title | null {
       let covered = false;
       for (let dy = 1; dy < size && !covered; dy += 2) {
         for (let dx = 1; dx < size && !covered; dx += 2) {
-          covered = pixels[(Math.floor(y + dy) * image.width + Math.floor(x + dx)) * 4 + 3] > 40;
+          covered = pixels[(Math.floor((y + dy) * ratio) * image.width + Math.floor((x + dx) * ratio)) * 4 + 3] > 40;
         }
       }
       const distance = Math.abs(x - width / 2) / (width / 2);
@@ -58,7 +61,7 @@ function buildTitle(width: number, height: number): Title | null {
       if (covered || tint > 0.5) cells.push({ x, y, covered, order, tint });
     }
   }
-  return { image, cells, size, left, top, right, bottom };
+  return { image, ratio, cells, size, left, top, right, bottom };
 }
 
 function drawTitle(done: boolean): Draw {
@@ -71,7 +74,7 @@ function drawTitle(done: boolean): Draw {
     }
     if (!title) return;
     const seconds = done ? INTRO_MS / 1000 + elapsed / 1000 : elapsed / 1000;
-    const { image, cells, size, left, top, right, bottom } = title;
+    const { image, ratio, cells, size, left, top, right, bottom } = title;
     const center = width / 2;
 
     // 光の柱。落ちて広がり、細い光として残る。
@@ -79,13 +82,13 @@ function drawTitle(done: boolean): Draw {
     const spread = easeOut((seconds - 0.28) / 0.7);
     const beam = 3 + spread * width * 0.2;
     const light = context.createLinearGradient(center - beam, 0, center + beam, 0);
-    const strength = 0.95 - spread * 0.72;
+    const strength = 0.95 - spread * 0.87;
     light.addColorStop(0, 'rgba(45, 212, 245, 0)');
     light.addColorStop(0.5, `rgba(140, 236, 255, ${strength})`);
     light.addColorStop(1, 'rgba(45, 212, 245, 0)');
     context.fillStyle = light;
     context.fillRect(center - beam, 0, beam * 2, height * fall);
-    context.fillStyle = `rgba(220, 250, 255, ${0.9 - spread * 0.6})`;
+    context.fillStyle = `rgba(220, 250, 255, ${0.9 - spread * 0.8})`;
     context.fillRect(center - 1, 0, 2, height * fall);
 
     // 着地で広がる枠。
@@ -103,15 +106,15 @@ function drawTitle(done: boolean): Draw {
     const beat = seconds % 5.2;
     const glitch = seconds > 3 && beat < 0.16;
     if (progress === 1) {
-      context.shadowColor = 'rgba(45, 212, 245, .55)';
-      context.shadowBlur = 26;
+      context.shadowColor = 'rgba(4, 8, 14, .8)';
+      context.shadowBlur = 22;
       context.drawImage(image, 0, 0, width, height);
       context.shadowBlur = 0;
       if (glitch) {
         for (const [index, offset] of [[1, 16], [4, -22], [7, 12], [11, -9]]) {
           const y = top + index * size;
           context.clearRect(left - 30, y, right - left + 60, size);
-          context.drawImage(image, 0, y, width, size, offset, y, width, size);
+          context.drawImage(image, 0, y * ratio, image.width, size * ratio, offset, y, width, size);
         }
       }
     } else {
@@ -119,7 +122,7 @@ function drawTitle(done: boolean): Draw {
         const phase = cellPhase(progress, cell.order);
         if (phase === 'none') continue;
         if (phase === 'glyph') {
-          if (cell.covered) context.drawImage(image, cell.x, cell.y, size, size, cell.x, cell.y, size, size);
+          if (cell.covered) context.drawImage(image, cell.x * ratio, cell.y * ratio, size * ratio, size * ratio, cell.x, cell.y, size, size);
           continue;
         }
         const drop = (1 - easeOut((progress - cell.order * 0.6) / 0.16)) * size * 9;
@@ -131,7 +134,7 @@ function drawTitle(done: boolean): Draw {
     // 角括弧と目盛り。
     const frame = easeOut((seconds - 0.6) / 0.5);
     context.globalAlpha = frame;
-    context.strokeStyle = '#ff8a2e';
+    context.strokeStyle = 'rgba(232, 242, 247, .85)';
     context.lineWidth = 3;
     const gap = 16 + (1 - frame) * 60;
     for (const [x, direction] of [[left - gap, 1], [right + gap, -1]]) {
