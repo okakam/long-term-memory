@@ -67,6 +67,8 @@ const TRIGRAM_LIMIT = 20;
 /** これより似ていない記憶は返さない。 */
 export const SEMANTIC_THRESHOLD = 0.45;
 export const SEMANTIC_LIMIT = 20;
+/** 呼び出し側の指定がないとき、語の検索と合わせて返す件数。語の検索は、英語の文の`to`などにも当たり、何十件も返すことがある。 */
+const MERGED_LIMIT = 20;
 /** 語の検索の順位と合わせるRRFの`k`と、意味検索の重み(語の検索は1)。 */
 export const SEMANTIC_RRF_K = 10;
 export const SEMANTIC_WEIGHT = 1.5;
@@ -905,7 +907,7 @@ export class CloudMemoryService implements MaintenanceMemorySource {
     const semantic = queryVector ? await this.semanticRows(projectId, queryVector, options) : [];
     if (semantic.length > 0) {
       const merged = rrfMerge([lexical, semantic], (row) => row.id, SEMANTIC_RRF_K, [1, SEMANTIC_WEIGHT]);
-      const limited = options.limit === undefined ? merged : merged.slice(0, safeLimit(options.limit, merged.length));
+      const limited = merged.slice(0, safeLimit(options.limit, MERGED_LIMIT));
       return limited.map((row, index) => ({ ...row, relevance: limited.length - index }));
     }
     if (lexical.length > 0) return lexical;
