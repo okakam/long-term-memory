@@ -33,7 +33,6 @@ import { mutationMemoryIds, mutationPayloadHash, prepareMutation } from '@/lib/m
 import type { MaintenanceMemoryPage, MaintenanceMemorySource, MaintenanceStore, MutationCommitData, MutationRequest, MutationResult } from '@/lib/maintenance/store';
 import { rrfMerge } from '@/lib/memory/rrf';
 import type { QueryVector } from '@/lib/search/embedder';
-import { hasUsableEmbedding } from '@/lib/search/embedding-store';
 import { trigramMatch } from '@/lib/search/trigram';
 import { decodeVector, dot } from '@/lib/search/vector';
 import type { CurationMemoryCursor, CurationSourcePage, CurationWindow } from '@/lib/curation/types';
@@ -899,7 +898,7 @@ export class CloudMemoryService implements MaintenanceMemorySource {
 
   /**
    * 語の検索と意味検索の順位を合わせた結果。
-   * 日本語の3文字検索は、意味検索を使えず、語の検索も0件のときの予備とする。
+   * 日本語の3文字検索は、どちらも0件のときの予備とする。
    */
   private async searchRows(projectId: string, query: string, options: RemoteSearchOptions): Promise<SearchRow[]> {
     const lexical = await this.lexicalRows(projectId, query, options);
@@ -911,7 +910,6 @@ export class CloudMemoryService implements MaintenanceMemorySource {
       return limited.map((row, index) => ({ ...row, relevance: limited.length - index }));
     }
     if (lexical.length > 0) return lexical;
-    if (queryVector && await hasUsableEmbedding(await this.index(), projectId, queryVector.model)) return [];
     const match = trigramMatch(query);
     if (match === null) return [];
     const limit = Math.min(safeLimit(options.limit, TRIGRAM_LIMIT), TRIGRAM_LIMIT);

@@ -115,15 +115,14 @@ export function defineSemanticSearchContract(name: string, env: CloudMemoryServi
       expect(await ctx.service.searchAssociative('project', 'signal')).toHaveLength(25);
     }));
 
-    test('使えるベクトルが1件でもあれば3文字検索をしない', run(async (ctx) => {
+    test('意味検索も語の検索も0件なら3文字検索をし、意味検索の結果があればしない', run(async (ctx) => {
       await save(ctx, 'cache-policy', { description: 'キャッシュの保存期間' });
+      const query = 'キャッシュはいつ消えますか';
       const seeded = await save(ctx, 'seeded');
       await seed(ctx, seeded, 0.1);
-      const query = 'キャッシュはいつ消えますか';
-      expect(await ctx.service.searchAssociative('project', query, { queryVector: near })).toEqual([]);
-      expect(names(await ctx.service.searchAssociative('project', query))).toEqual(['cache-policy']);
-      await ctx.service.updateAsync('project', seeded.id, { body: 'changed' });
       expect(names(await ctx.service.searchAssociative('project', query, { queryVector: near }))).toEqual(['cache-policy']);
+      await seed(ctx, seeded, 0.9);
+      expect(names(await ctx.service.searchAssociative('project', query, { queryVector: near }))).toEqual(['seeded']);
     }));
 
     test('query_entitiesの連想検索にも意味検索を合わせる', run(async (ctx) => {
