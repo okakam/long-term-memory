@@ -8,6 +8,8 @@ export interface Env {
   DASHBOARD: DurableObjectNamespace<DashboardAggregator>;
   MARKDOWN: R2Bucket;
   DB: D1Database;
+  /** 意味検索のWorkers AI。deployの設定で有効にしたときだけある。なければ語の検索だけで動く。 */
+  AI?: Ai;
   // vars(wrangler.jsoncの`vars`)。`nodejs_compat`(compatibility_date 2025-04-01以降)では`process.env`にも入り、
   // `src/lib`の共有code(`authRequired()`、`getOAuthConfiguration()`等)は`process.env`から読む。
   /** `1`ならMCP・web APIで認証を必須にする。 */

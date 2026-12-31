@@ -23,6 +23,7 @@ import {
   type MaintenanceMethod,
   type PortMethod,
 } from './memory/methods';
+import { createEmbedder } from './search/workers-ai-embedder';
 import { DoDocumentGateway } from './storage/do-document-gateway';
 import { DoSqlIndexStore } from './storage/do-sql-index';
 import { R2MarkdownStore } from './storage/r2-markdown';
@@ -52,13 +53,14 @@ export class ProjectStore extends DurableObject<Env> {
   private readonly mutex = new KeyedMutex();
   private service: CloudMemoryService | null = null;
   /** 意味検索のembedder。nullなら新しいベクトルを作らず、不要になった行を消すだけにする。 */
-  embedder: Embedder | null = null;
+  embedder: Embedder | null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.index = new DoSqlIndexStore(ctx.storage);
     this.gateway = new DoDocumentGateway(ctx.storage);
     this.metadata = new FirestoreMetadataStore(this.gateway);
+    this.embedder = createEmbedder(env);
     void ctx.blockConcurrencyWhile(() => migrateIndexStore(this.index, indexSchemaSql));
   }
 

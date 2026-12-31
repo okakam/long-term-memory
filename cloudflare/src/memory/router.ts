@@ -4,10 +4,12 @@ import type { CurationStore } from '@/lib/curation/store';
 import type { MaintenanceStore } from '@/lib/maintenance/store';
 import type { MemoryServicePort, ProjectSummary } from '@/lib/memory/port';
 import { MemoryConflictError, MemoryNotFoundError } from '@/lib/memory/types';
+import { EmbeddingError, truncateText, type Embedder, type QueryVector } from '@/lib/search/embedder';
 import { assertProjectId, SHARED_PROJECT_ID } from '@/lib/slug';
 
 import type { Env } from '../env';
 import type { ProjectStore } from '../project-store';
+import { createEmbedder } from '../search/workers-ai-embedder';
 import type { D1AuthStore } from '../storage/d1-auth-store';
 import { PORT_METHOD_ACCESS, projectIdFor, type PortMethod } from './methods';
 import { createCurationStoreProxy, createMaintenanceStoreProxy } from './proxies';
@@ -15,6 +17,10 @@ import { createCurationStoreProxy, createMaintenanceStoreProxy } from './proxies
 type Port = MemoryServicePort;
 type Result<M extends PortMethod> = Awaited<ReturnType<Port[M]>>;
 type ProjectStub = DurableObjectStub<ProjectStore>;
+
+const MAX_QUERY_CHARS = 1000;
+/** これを過ぎたら、語の検索だけで答える。 */
+const QUERY_TIMEOUT_MS = 1500;
 
 /** DO RPCを越えた例外はmessageとnameだけが届くため、呼び出し側が`instanceof`で見るclassをnameで戻す。 */
 const RESTORABLE_ERRORS: Record<string, { type: abstract new (...args: never[]) => Error; create: (message: string) => Error }> = {
@@ -55,9 +61,16 @@ export class DoMemoryRouter implements MemoryServicePort {
   readonly curationStore: CurationStore;
   private readonly grantsSharedWrite: boolean;
   private readonly projects = new Map<string, Promise<ProjectRecord | null>>();
+  private readonly embedder: Embedder | null;
+  private readonly queryVectors = new Map<string, Promise<QueryVector | undefined>>();
 
-  constructor(private readonly env: Env, private readonly authStore: D1AuthStore, options: { grantsSharedWrite: boolean }) {
+  constructor(
+    private readonly env: Env,
+    private readonly authStore: D1AuthStore,
+    options: { grantsSharedWrite: boolean; embedder?: Embedder | null },
+  ) {
     this.grantsSharedWrite = options.grantsSharedWrite;
+    this.embedder = options.embedder === undefined ? createEmbedder(env) : options.embedder;
     this.maintenanceStore = createMaintenanceStoreProxy((projectId, method, args) =>
       this.withProject(projectId, (stub, id) => stub.maintenance(id, method, args)));
     this.curationStore = createCurationStoreProxy(async (method, args) => {
@@ -75,10 +88,10 @@ export class DoMemoryRouter implements MemoryServicePort {
   linkMemoriesAsync(...args: Parameters<Port['linkMemoriesAsync']>) { return this.forward('linkMemoriesAsync', args); }
   get(...args: Parameters<Port['get']>) { return this.forward('get', args); }
   listSummaries(...args: Parameters<Port['listSummaries']>) { return this.forward('listSummaries', args); }
-  searchAssociative(...args: Parameters<Port['searchAssociative']>) { return this.forward('searchAssociative', args); }
+  searchAssociative(...args: Parameters<Port['searchAssociative']>) { return this.search('searchAssociative', args); }
   searchByTagSummaries(...args: Parameters<Port['searchByTagSummaries']>) { return this.forward('searchByTagSummaries', args); }
   findRelated(...args: Parameters<Port['findRelated']>) { return this.forward('findRelated', args); }
-  searchSummaries(...args: Parameters<Port['searchSummaries']>) { return this.forward('searchSummaries', args); }
+  searchSummaries(...args: Parameters<Port['searchSummaries']>) { return this.search('searchSummaries', args); }
   countByType(...args: Parameters<Port['countByType']>) { return this.forward('countByType', args); }
   readKgGraph(...args: Parameters<Port['readKgGraph']>) { return this.forward('readKgGraph', args); }
   supersededByMap(...args: Parameters<Port['supersededByMap']>) { return this.forward('supersededByMap', args); }
@@ -114,6 +127,34 @@ export class DoMemoryRouter implements MemoryServicePort {
       return { id, count: stats.count, updated_at: stats.updated_at, shared: id === SHARED_PROJECT_ID };
     }));
     return summaries.sort(byRecentUpdate);
+  }
+
+  /** 質問のベクトルを加えて転送する。呼び出し側が渡した`queryVector`は使わない。 */
+  private async search<M extends 'searchAssociative' | 'searchSummaries'>(method: M, args: Parameters<Port[M]>): Promise<Result<M>> {
+    const [projectIdInput, query, options] = args;
+    const projectId = assertProjectId(projectIdInput);
+    // 存在しないprojectへの検索では、質問を外へ送らない。
+    if (projectId !== SHARED_PROJECT_ID) await this.d1Project(projectId);
+    return this.forward(method, [projectId, query, { ...options, queryVector: await this.queryVector(query) }]);
+  }
+
+  /** 質問をベクトルにする。同じrequestで複数のprojectを検索しても1回だけ行い、失敗したらundefinedを返す。 */
+  private queryVector(query: string): Promise<QueryVector | undefined> {
+    const embedder = this.embedder;
+    if (!embedder || !/[\p{L}\p{N}]/u.test(query)) return Promise.resolve(undefined);
+    let pending = this.queryVectors.get(query);
+    if (!pending) {
+      pending = embedder.embed([truncateText(query, MAX_QUERY_CHARS)], { timeoutMs: QUERY_TIMEOUT_MS }).then(
+        ([vector]) => (vector ? { model: embedder.model, vector } : undefined),
+        (error: unknown) => {
+          const name = error instanceof EmbeddingError ? error.reason : error instanceof Error ? error.name : 'unknown error';
+          console.error('search: query embedding failed', { error: name });
+          return undefined;
+        },
+      );
+      this.queryVectors.set(query, pending);
+    }
+    return pending;
   }
 
   private async forward<M extends PortMethod>(method: M, args: unknown[]): Promise<Result<M>> {

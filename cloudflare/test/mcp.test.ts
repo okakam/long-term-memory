@@ -1,11 +1,12 @@
 import { env } from 'cloudflare:workers';
-import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
+import { createExecutionContext, runDurableObjectAlarm, runInDurableObject, waitOnExecutionContext } from 'cloudflare:test';
 import { LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/sdk/types.js';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { authRequired } from '@/lib/auth/config';
 import { createPat } from '@/lib/auth/pat-core';
+import { EMBEDDING_MODEL_ID } from '@/lib/search/embedder';
 import { SHARED_PROJECT_ID } from '@/lib/slug';
 import { TOOL_CATALOG } from '@/lib/telemetry/catalog';
 import type { TelemetryStoreLike } from '@/lib/telemetry/store-core';
@@ -14,6 +15,7 @@ import { workerMcpDeps } from '../src/deps';
 import type { Env } from '../src/env';
 import { createApp } from '../src/index';
 import { workerFetchSource } from '../src/maintenance/source-fetcher';
+import { createEmbedder } from '../src/search/workers-ai-embedder';
 import { D1AuthStore } from '../src/storage/d1-auth-store';
 import { freshD1 } from './d1-helpers';
 
@@ -299,6 +301,31 @@ describe('POST /api/mcp', () => {
       { event: 'tool_call', project_id: '__global__', session_id: sessionId, user_id: 'user-1', tool: 'list_projects', ok: 1 },
       { event: 'tool_call', project_id: project, session_id: sessionId, user_id: null, tool: 'search_memories', ok: 1 },
     ]);
+  });
+
+  test('search_memoriesは引数のqueryVectorを無視し、応答に類似度とベクトルを含めない', async () => {
+    const token = await patFor('user-1');
+    const project = await projectOwnedBy('user-1');
+    // どの入力も同じ向きのベクトルにする。語では一致しない質問も、意味では一致する。
+    const direction = [1, ...Array<number>(1023).fill(0)];
+    const AI = { run: async (_model: string, { text }: { text: string[] }) => ({ data: text.map(() => direction) }) } as unknown as Ai;
+    const saved = await tool('remember_session_summary', { project_id: project, name: 'note', description: 'd', body: 'b' }, { token });
+    expect(saved).toMatchObject({ isError: false });
+    const stub = env.PROJECT_STORE.get(env.PROJECT_STORE.idFromName(project));
+    await runInDurableObject(stub, (instance) => { instance.embedder = createEmbedder({ AI }); });
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+
+    const args = { project_id: project, query: 'unrelatedword', include_shared: false };
+    const queryVector = { model: EMBEDDING_MODEL_ID, vector: direction };
+    expect(JSON.parse((await tool('search_memories', args, { token })).text)).toEqual([]);
+    const ignored = await tool('search_memories', { ...args, queryVector }, { token });
+    expect(JSON.parse(ignored.text)).toEqual([]);
+
+    const found = JSON.parse((await tool('search_memories', args, { token, env: { ...env, AI } })).text);
+    expect(found).toHaveLength(1);
+    expect(Object.keys(found[0]).sort()).toEqual(
+      ['body_chars', 'description', 'id', 'links', 'name', 'scope', 'tags', 'type', 'updated_at'],
+    );
   });
 
   test('list_projectsはPATのuserがmemberのprojectだけを返す', async () => {

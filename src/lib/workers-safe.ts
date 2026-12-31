@@ -10,6 +10,7 @@ export const WORKERS_SAFE_MODULES = [
   'src/lib/memory/rerank.ts',
   'src/lib/search/embedder.ts',
   'src/lib/search/embedding-indexer.ts',
+  'src/lib/search/vector.ts',
   'src/lib/storage/firestore-metadata.ts',
   'src/lib/storage/object-key.ts',
   'src/lib/maintenance/firestore-store.ts',
