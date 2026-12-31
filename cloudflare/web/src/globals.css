@@ -2,7 +2,7 @@
   color-scheme: dark;
   --void: #04060a; --panel: rgba(10, 16, 24, .84); --panel-solid: #0b121b; --inset: rgba(3, 5, 9, .62);
   --line: rgba(150, 190, 215, .16); --line-strong: rgba(150, 190, 215, .34); --text: #e6f0f5; --muted: #8fa4b2;
-  --cyan: 45, 212, 245; --amber: 255, 138, 46; --azure: 86, 140, 255; --signal: 247, 238, 30; --accent: var(--cyan);
+  --cyan: 45, 212, 245; --amber: 255, 168, 76; --azure: 86, 140, 255; --signal: 247, 238, 30; --accent: var(--cyan);
   --critical: #ff5d6c; --success: #3ddc97; --warning: #ffc24b;
   --display: "Helvetica Neue", "Arial Black", Arial, "Hiragino Sans", "Noto Sans JP", sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, "Noto Sans Mono", monospace;
@@ -11,6 +11,12 @@
 [data-accent="cyan"] { --accent: var(--cyan); }
 [data-accent="amber"] { --accent: var(--amber); }
 [data-accent="azure"] { --accent: var(--azure); }
+/* 記憶の種別の色。`KgGraph.tsx`のTYPE_ACCENTと揃える。 */
+.type-user, [data-accent="user"] { --accent: 96, 165, 250; }
+.type-feedback, [data-accent="feedback"] { --accent: 251, 191, 36; }
+.type-project, [data-accent="project"] { --accent: 52, 211, 153; }
+.type-reference, [data-accent="reference"] { --accent: 167, 139, 250; }
+.type-session, [data-accent="session"] { --accent: 148, 163, 184; }
 
 * { box-sizing: border-box; }
 html { background: var(--void); }
@@ -173,12 +179,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .maintenance-events li { padding-left: 11px; border-left: 2px solid rgb(var(--accent)); }
 
 /* 記憶 */
-.type-badge { display: inline-block; margin-right: 8px; padding: 2px 8px; border-left: 3px solid; font-size: 12px; font-weight: 700; }
-.type-user { background: rgba(86, 140, 255, .16); color: #a4c0ff; }
-.type-feedback { background: rgba(255, 194, 75, .15); color: #ffd88a; }
-.type-project { background: rgba(61, 220, 151, .14); color: #86ecc0; }
-.type-reference { background: rgba(255, 138, 46, .16); color: #ffb987; }
-.type-session { background: rgba(150, 175, 195, .16); color: #cfdce5; }
+.type-badge { display: inline-block; margin-right: 8px; padding: 2px 8px; border-left: 3px solid rgb(var(--accent)); background: rgba(var(--accent), .16); color: color-mix(in srgb, rgb(var(--accent)) 55%, white); font-size: 12px; font-weight: 700; }
 .card dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 18px 0; font-size: .88rem; }
 .card dt { color: var(--muted); }
 .card dd { margin: 0; font-variant-numeric: tabular-nums; }

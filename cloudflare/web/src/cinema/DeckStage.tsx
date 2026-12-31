@@ -3,13 +3,16 @@ import { useNavigate, useNavigation } from 'react-router';
 
 import { deckLayout } from './deck-layout';
 import { useReducedMotion } from './motion';
+import type { MemoryType } from '@/lib/memory/types';
+
 import type { Accent } from './scenes';
 
 export interface Deck {
   id: string;
   value: number;
   to: string;
-  accent: Accent;
+  /** 色。`globals.css`の`data-accent`で引く。 */
+  accent: Accent | MemoryType;
 }
 
 /** `cinema.css`の`.deck-stage.is-diving`の動きと同じ長さ。 */
@@ -18,7 +21,7 @@ const DIVE_MS = 340;
 const MAX_DECKS = 49;
 
 /** 立体へ寄ってから移る。途中で画面を離れるか、別の移動が始まったら、移る予定を取り消す。 */
-export function useDive() {
+export function useDive(decks: Deck[]) {
   const navigate = useNavigate();
   const reduced = useReducedMotion();
   const { location: next } = useNavigation();
@@ -33,11 +36,11 @@ export function useDive() {
     setTarget(null);
   }, [next]);
 
-  function dive(deck: Pick<Deck, 'id' | 'to'>, event?: MouseEvent) {
+  function dive(deck: Deck, event?: MouseEvent) {
     // 新しいtabで開く操作などは、linkの既定の動作に任せる。
     if (event && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
     event?.preventDefault();
-    if (reduced) {
+    if (reduced || decks.findIndex(({ id }) => id === deck.id) >= MAX_DECKS) {
       void navigate(deck.to);
       return;
     }
