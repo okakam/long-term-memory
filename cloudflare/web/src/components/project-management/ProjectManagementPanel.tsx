@@ -1,5 +1,5 @@
 import { useAppRouter } from '../../navigation';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 
 import type { AccessibleProject } from '@/lib/http/view-types';
 
@@ -36,6 +36,19 @@ export function ProjectManagementPanel({ initialProjects, currentUserId, selecte
   const [pending, setPending] = useState<'project' | 'member' | string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // loaderが読み直した一覧を正とする。
+  const [loadedProjects, setLoadedProjects] = useState(initialProjects);
+  if (loadedProjects !== initialProjects) {
+    setLoadedProjects(initialProjects);
+    setProjects(initialProjects);
+  }
+
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
   const selectedProject = projects.find((project) => project.project_id === selectedId);
   const canManage = selectedProject?.role === 'owner';
 
@@ -57,6 +70,8 @@ export function ProjectManagementPanel({ initialProjects, currentUserId, selecte
   }
 
   function projectDeleted(projectId: string) {
+    // 待つ間に別のprojectや画面へ移っていたら、移動はせず、表示中の画面の一覧だけを読み直す。
+    if (!mounted.current) return router.refresh();
     const remaining = projects.filter((project) => project.project_id !== projectId);
     setProjects(remaining);
     setMembers([]);

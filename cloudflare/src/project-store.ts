@@ -31,6 +31,8 @@ import { R2MarkdownStore } from './storage/r2-markdown';
 const PROJECT_ID_KEY = 'project_id';
 /** 削除の印。値は、消したprojectのD1の`created_at`。同じ名前で作り直すまで書き込みを拒否する。 */
 const DELETED_PROJECT_KEY = 'deleted_project';
+/** 作り直したprojectのD1の`created_at`。これより前のprojectへの、遅れた削除を無視するために使う。 */
+const RECREATED_PROJECT_KEY = 'recreated_project';
 const EMBEDDING_STATE_KEY = 'embedding_state';
 /** 書き込みからベクトルを作り始めるまでの時間。続けて届いた書き込みを1回にまとめる。 */
 const EMBEDDING_DELAY_MS = 5_000;
@@ -155,7 +157,7 @@ export class ProjectStore extends DurableObject<Env> {
 
   /**
    * projectのmetadata文書を作る(既にあれば何もしない)。D1のproject作成と同時に呼ぶ。
-   * `createdAt`はD1の`created_at`。削除の印と同じか、印があるのに渡されなければ、削除前の要求とみなして拒否する。
+   * `createdAt`はD1の`created_at`。削除の印より新しくないか、印があるのに渡されなければ、削除前の要求とみなして拒否する。
    */
   ensureProject(projectId: string, ownerUserId: string, createdAt?: string): Promise<void> {
     return this.track(() => this.createMetadata(projectId, ownerUserId, createdAt));
@@ -167,8 +169,10 @@ export class ProjectStore extends DurableObject<Env> {
     await this.mutex.run(projectId, async () => {
       const deleted = await this.ctx.storage.get<string>(DELETED_PROJECT_KEY);
       if (deleted !== undefined) {
-        if (createdAt === undefined || createdAt === deleted) throw new AuthorizationError();
-        await this.ctx.storage.delete(DELETED_PROJECT_KEY);
+        if (createdAt === undefined || createdAt <= deleted) throw new AuthorizationError();
+        // 2つの書き込みは、間に`await`がないので一緒に確定する。
+        void this.ctx.storage.delete(DELETED_PROJECT_KEY);
+        await this.ctx.storage.put(RECREATED_PROJECT_KEY, createdAt);
       }
       if (await this.metadata.getProject(projectId)) return;
       await this.metadata.createProject(projectId, ownerUserId);
@@ -178,13 +182,18 @@ export class ProjectStore extends DurableObject<Env> {
   /**
    * projectの保存内容(このDOのstorageとR2の本文)をすべて消す。D1の行は、成功したあとで呼び出し側が消す。
    * 何度呼んでもよい。削除の印を残し、認可済みの遅れた書き込みがprojectを作り直すのを防ぐ。
+   * 削除が重なり、先に終わった削除のあとで同じ名前のprojectが作り直されたら、残りの処理をやめる。
    */
   async destroy(projectIdInput: string, createdAt: string): Promise<void> {
     if (projectIdInput === SHARED_PROJECT_ID) throw new AuthorizationError('shared scope cannot be deleted');
     const { projectId } = await this.bind(projectIdInput);
+    const recreated = await this.ctx.storage.get<string>(RECREATED_PROJECT_KEY);
+    if (recreated !== undefined && recreated > createdAt) return;
     await this.ctx.storage.put(DELETED_PROJECT_KEY, createdAt);
+    const superseded = async () => await this.ctx.storage.get(DELETED_PROJECT_KEY) !== createdAt;
     while (this.active.size > 0) await Promise.all(this.active);
     await this.ctx.blockConcurrencyWhile(async () => {
+      if (await superseded()) return;
       await this.ctx.storage.deleteAlarm();
       await this.ctx.storage.deleteAll();
       await this.ctx.storage.put({ [PROJECT_ID_KEY]: projectId, [DELETED_PROJECT_KEY]: createdAt });
@@ -197,7 +206,7 @@ export class ProjectStore extends DurableObject<Env> {
     // 消したkeyは次の一覧に出ないので、cursorを使わず毎回先頭から読む。
     for (;;) {
       const { objects } = await this.env.MARKDOWN.list({ prefix: `${projectId}/` });
-      if (objects.length === 0) return;
+      if (objects.length === 0 || await superseded()) return;
       await this.env.MARKDOWN.delete(objects.map((object) => object.key));
     }
   }

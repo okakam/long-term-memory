@@ -336,6 +336,44 @@ test('件数を取得できなくても削除でき、削除に失敗したらpr
   expect((field('対象プロジェクト') as HTMLSelectElement).value).toBe('alpha');
 });
 
+test.each([
+  ['別のproject', '/projects?project=beta'],
+  ['別の画面', '/settings/tokens'],
+])('削除中に%sへ移ったら、終わっても引き戻さない', async (_label, path) => {
+  let list = projects;
+  let finish = () => {};
+  const finished = new Promise<void>((resolve) => { finish = resolve; });
+  const fetchMock = respond({
+    ...projectReplies,
+    '/api/projects': () => list,
+    '/api/views/projects/alpha': { project_id: 'alpha', counts },
+    '/api/auth/tokens': [],
+    '/api/auth/oauth-grants': [],
+  });
+  const router = await openDeletion('/projects?project=alpha');
+  const reply = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (url, init) => {
+    if (init?.method !== 'DELETE') return reply(url, init);
+    await finished;
+    list = projects.slice(1);
+    return new Response(null, { status: 204 });
+  });
+  type(confirmLabel, 'alpha');
+  fireEvent.click(button('完全に削除'));
+  await act(() => router.navigate(path));
+  await waitFor(() => expect(screen.queryByLabelText(confirmLabel)).toBeNull());
+
+  const navigate = vi.spyOn(router, 'navigate');
+  await act(async () => { finish(); await new Promise((resolve) => setTimeout(resolve, 50)); });
+
+  expect(navigate).not.toHaveBeenCalled();
+  expect(router.state.location.pathname + router.state.location.search).toBe(path);
+  if (path.startsWith('/projects')) {
+    // 消したprojectは、移った先の選択肢からも消える。
+    await waitFor(() => expect(Array.from((field('対象プロジェクト') as HTMLSelectElement).options).map((option) => option.value)).toEqual(['beta']));
+  }
+});
+
 test('「やめる」で確認を閉じ、開き直すと入力は空になる', async () => {
   const fetchMock = respond({ ...projectReplies, '/api/views/projects/alpha': { project_id: 'alpha', counts } });
   await openDeletion();

@@ -315,6 +315,63 @@ describe('ProjectStore destroy(projectの削除)', () => {
     expect(await stub.stats(projectId)).toEqual({ count: 0, updated_at: null });
   });
 
+  const RECREATED = '2026-12-21T00:00:00.000Z';
+
+  it('作り直したあとに届いた古い削除は、新しい記憶を消さない', async () => {
+    const project = await existing();
+    const { projectId, stub } = project;
+    await stub.destroy(projectId, CREATED);
+    await stub.ensureProject(projectId, 'owner-uid', RECREATED);
+    await save(project, 'after-recreate');
+
+    await stub.destroy(projectId, CREATED);
+
+    expect(await stub.stats(projectId)).toMatchObject({ count: 1 });
+    expect(await objects(projectId)).toBe(1);
+    await save(project, 'still-writable');
+    // 作り直したprojectも、自分の`created_at`でなら削除できる。
+    await stub.destroy(projectId, RECREATED);
+    expect(await objects(projectId)).toBe(0);
+  });
+
+  it('本文を消している途中の削除は、その間に作り直されたprojectの本文を消さない', async () => {
+    const project = await existing();
+    const { projectId, stub } = project;
+    let listing = false;
+    let recreated = false;
+    await runInDurableObject(stub, (instance) => {
+      const paused = new Proxy(env.MARKDOWN, {
+        get: (bucket, key) => key !== 'list' ? Reflect.get(bucket, key).bind(bucket) : async (options: R2ListOptions) => {
+          // 1つ目の削除だけを、一覧を読む直前で止める。
+          if (!listing) {
+            listing = true;
+            while (!recreated) await scheduler.wait(10);
+          }
+          return bucket.list(options);
+        },
+      });
+      Object.assign(instance, { env: { ...env, MARKDOWN: paused } });
+    });
+
+    const late = stub.destroy(projectId, CREATED);
+    await vi.waitFor(() => expect(listing).toBe(true));
+    await stub.destroy(projectId, CREATED);
+    await stub.ensureProject(projectId, 'owner-uid', RECREATED);
+    await save(project, 'after-recreate');
+    recreated = true;
+    await late;
+
+    expect(await stub.stats(projectId)).toMatchObject({ count: 1 });
+    expect(await objects(projectId)).toBe(1);
+  });
+
+  it('消したprojectより古いcreated_atでは作り直せない', async () => {
+    const { projectId, stub } = freshProject();
+    await stub.ensureProject(projectId, 'owner-uid', RECREATED);
+    await stub.destroy(projectId, RECREATED);
+    expect((await rejection(stub.ensureProject(projectId, 'owner-uid', CREATED)))?.name).toBe('AuthorizationError');
+  });
+
   it('2回呼んでも成功し、別のIDと__shared__は拒否する', async () => {
     const { projectId, stub } = await existing();
     await stub.destroy(projectId, CREATED);
