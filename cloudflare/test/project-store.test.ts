@@ -1,5 +1,6 @@
+import { runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { SHARED_PROJECT_ID } from '@/lib/slug';
 
@@ -222,5 +223,103 @@ describe('ProjectStore referencedContentKeys(Cronの孤立object削除)', () => 
     const { projectId, stub } = freshProject();
     await stub.ensureProject(projectId, 'owner-uid');
     expect((await rejection(stub.referencedContentKeys('another-project')))?.message).toBe('project store id mismatch');
+  });
+});
+
+describe('ProjectStore destroy(projectの削除)', () => {
+  const CREATED = '2026-12-20T00:00:00.000Z';
+  const objects = async (projectId: string) => (await env.MARKDOWN.list({ prefix: `${projectId}/` })).objects.length;
+  const save = (project: ReturnType<typeof freshProject>, name = input.name) =>
+    project.stub.invoke(project.projectId, 'saveAsync', [project.projectId, { ...input, name }], NO_SHARED_WRITE);
+  const existing = async () => {
+    const project = freshProject();
+    await project.stub.ensureProject(project.projectId, 'owner-uid', CREATED);
+    await save(project);
+    return project;
+  };
+
+  it('記憶・本文・棚卸し設定を消し、名前が前方一致する別projectを残す', async () => {
+    const { projectId, stub } = await existing();
+    const otherId = `${projectId}-bar`;
+    const other = { projectId: otherId, stub: env.PROJECT_STORE.get(env.PROJECT_STORE.idFromName(otherId)) };
+    await other.stub.ensureProject(otherId, 'owner-uid', CREATED);
+    await save(other);
+    const settings = await stub.maintenance(projectId, 'getSettings', [projectId]) as { version: number };
+    await stub.maintenance(projectId, 'saveSettings', [projectId, { ...settings, enabled: true }, settings.version]);
+
+    await stub.destroy(projectId, CREATED);
+
+    expect(await objects(projectId)).toBe(0);
+    expect(await stub.stats(projectId)).toEqual({ count: 0, updated_at: null });
+    expect(await stub.invoke(projectId, 'searchSummaries', [projectId, '長期記憶'], NO_SHARED_WRITE)).toEqual([]);
+    expect(await stub.maintenance(projectId, 'getSettings', [projectId])).toEqual(settings);
+    expect(await objects(otherId)).toBe(1);
+    expect(await other.stub.stats(otherId)).toMatchObject({ count: 1 });
+  });
+
+  it('1,000件を超える本文もすべて消す', async () => {
+    const { projectId, stub } = await existing();
+    await Promise.all(Array.from({ length: 1001 }, (_, index) => env.MARKDOWN.put(`${projectId}/memories/extra/${index}.md`, 'x')));
+    await stub.destroy(projectId, CREATED);
+    expect(await objects(projectId)).toBe(0);
+  });
+
+  it('あとから届いた書き込みを拒否し、本文を残さない', async () => {
+    const project = await existing();
+    const { projectId, stub } = project;
+    const settings = await stub.maintenance(projectId, 'getSettings', [projectId]) as { version: number };
+    await stub.destroy(projectId, CREATED);
+
+    expect((await rejection(save(project)))?.message).toBe(`project not found: ${projectId}`);
+    expect((await rejection(stub.maintenance(projectId, 'saveSettings', [projectId, settings, settings.version])))?.message)
+      .toBe(`project not found: ${projectId}`);
+    for (const createdAt of [CREATED, undefined]) {
+      expect((await rejection(stub.ensureProject(projectId, 'owner-uid', createdAt)))?.name).toBe('AuthorizationError');
+    }
+    expect(await objects(projectId)).toBe(0);
+  });
+
+  it('created_atが違えば、空のprojectとして作り直せる', async () => {
+    const project = await existing();
+    const { projectId, stub } = project;
+    await stub.destroy(projectId, CREATED);
+    await stub.ensureProject(projectId, 'another-owner', '2026-12-21T00:00:00.000Z');
+    await save(project, 'after-recreate');
+    expect((await rejection(stub.invoke(projectId, 'get', [projectId, input.name], NO_SHARED_WRITE)))?.name).toBe('MemoryNotFoundError');
+    expect(await stub.stats(projectId)).toMatchObject({ count: 1 });
+    expect(await objects(projectId)).toBe(1);
+  });
+
+  it('本文を書いている途中の保存を待ってから消し、何も残さない', async () => {
+    const project = freshProject();
+    const { projectId, stub } = project;
+    let writing = false;
+    await runInDurableObject(stub, (instance) => {
+      const slow = new Proxy(env.MARKDOWN, {
+        get: (bucket, key) => key !== 'put' ? Reflect.get(bucket, key).bind(bucket) : async (...args: Parameters<R2Bucket['put']>) => {
+          writing = true;
+          await scheduler.wait(200);
+          return bucket.put(...args);
+        },
+      });
+      Object.assign(instance, { env: { ...env, MARKDOWN: slow } });
+    });
+    await stub.ensureProject(projectId, 'owner-uid', CREATED);
+
+    const saving = rejection(save(project, 'racing'));
+    await vi.waitFor(() => expect(writing).toBe(true));
+    await stub.destroy(projectId, CREATED);
+    // 先に始まった保存は、途中で壊さずに終わらせる。
+    expect(await saving).toBeNull();
+    expect(await objects(projectId)).toBe(0);
+    expect(await stub.stats(projectId)).toEqual({ count: 0, updated_at: null });
+  });
+
+  it('2回呼んでも成功し、別のIDと__shared__は拒否する', async () => {
+    const { projectId, stub } = await existing();
+    await stub.destroy(projectId, CREATED);
+    await stub.destroy(projectId, CREATED);
+    expect((await rejection(stub.destroy('another-project', CREATED)))?.message).toBe('project store id mismatch');
+    expect((await rejection(sharedStub().destroy(SHARED_PROJECT_ID, CREATED)))?.name).toBe('AuthorizationError');
   });
 });

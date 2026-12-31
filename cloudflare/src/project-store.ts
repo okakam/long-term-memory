@@ -29,6 +29,8 @@ import { DoSqlIndexStore } from './storage/do-sql-index';
 import { R2MarkdownStore } from './storage/r2-markdown';
 
 const PROJECT_ID_KEY = 'project_id';
+/** 削除の印。値は、消したprojectのD1の`created_at`。同じ名前で作り直すまで書き込みを拒否する。 */
+const DELETED_PROJECT_KEY = 'deleted_project';
 const EMBEDDING_STATE_KEY = 'embedding_state';
 /** 書き込みからベクトルを作り始めるまでの時間。続けて届いた書き込みを1回にまとめる。 */
 const EMBEDDING_DELAY_MS = 5_000;
@@ -48,10 +50,12 @@ const errorName = (error: unknown) => (error instanceof Error ? error.name : 'un
  */
 export class ProjectStore extends DurableObject<Env> {
   private readonly index: DoSqlIndexStore;
-  private readonly gateway: DoDocumentGateway;
-  private readonly metadata: FirestoreMetadataStore;
+  private gateway: DoDocumentGateway;
+  private metadata: FirestoreMetadataStore;
   private readonly mutex = new KeyedMutex();
   private service: CloudMemoryService | null = null;
+  /** 実行中の呼び出し。`destroy`は、これがなくなってから保存内容を消す。 */
+  private readonly active = new Set<Promise<unknown>>();
   /** 意味検索のembedder。nullなら新しいベクトルを作らず、不要になった行を消すだけにする。 */
   embedder: Embedder | null;
 
@@ -62,6 +66,19 @@ export class ProjectStore extends DurableObject<Env> {
     this.metadata = new FirestoreMetadataStore(this.gateway);
     this.embedder = createEmbedder(env);
     void ctx.blockConcurrencyWhile(() => migrateIndexStore(this.index, indexSchemaSql));
+  }
+
+  /** `destroy`が終了を待てるよう、最初の`await`より前に登録してから実行する。 */
+  private track<T>(run: () => Promise<T>): Promise<T> {
+    const call = run();
+    const settled = call.then(() => undefined, () => undefined).finally(() => this.active.delete(settled));
+    this.active.add(settled);
+    return call;
+  }
+
+  private async assertNotDeleted(projectId: string): Promise<void> {
+    // `DoMemoryRouter`はこのmessageで`ensureProject`を呼び、作り直したprojectかを`created_at`で確かめる。
+    if (await this.ctx.storage.get(DELETED_PROJECT_KEY) !== undefined) throw new Error(`project not found: ${projectId}`);
   }
 
   /** 最初に受け取ったproject IDを保存し、以後は別のIDでの呼び出しを拒否する。 */
@@ -120,7 +137,11 @@ export class ProjectStore extends DurableObject<Env> {
   }
 
   /** ベクトルを1回分作る。例外を投げるとCloudflareが短い間隔でやり直すので、自分で1時間後に予約する。 */
-  override async alarm(): Promise<void> {
+  override alarm(): Promise<void> {
+    return this.track(() => this.runAlarm());
+  }
+
+  private async runAlarm(): Promise<void> {
     try {
       const projectId = await this.ctx.storage.get<string>(PROJECT_ID_KEY);
       if (projectId === undefined) return;
@@ -132,18 +153,61 @@ export class ProjectStore extends DurableObject<Env> {
     }
   }
 
-  /** projectのmetadata文書を作る(既にあれば何もしない)。Phase 2ではD1のproject作成と同時に呼ぶ。 */
-  async ensureProject(projectIdInput: string, ownerUserId: string): Promise<void> {
+  /**
+   * projectのmetadata文書を作る(既にあれば何もしない)。D1のproject作成と同時に呼ぶ。
+   * `createdAt`はD1の`created_at`。削除の印と同じか、印があるのに渡されなければ、削除前の要求とみなして拒否する。
+   */
+  ensureProject(projectId: string, ownerUserId: string, createdAt?: string): Promise<void> {
+    return this.track(() => this.createMetadata(projectId, ownerUserId, createdAt));
+  }
+
+  private async createMetadata(projectIdInput: string, ownerUserId: string, createdAt?: string): Promise<void> {
     const { projectId } = await this.bind(projectIdInput);
     // CloudMemoryServiceと同じproject単位のlockで、確認と作成の間に別の要求が入らないようにする。
     await this.mutex.run(projectId, async () => {
+      const deleted = await this.ctx.storage.get<string>(DELETED_PROJECT_KEY);
+      if (deleted !== undefined) {
+        if (createdAt === undefined || createdAt === deleted) throw new AuthorizationError();
+        await this.ctx.storage.delete(DELETED_PROJECT_KEY);
+      }
       if (await this.metadata.getProject(projectId)) return;
       await this.metadata.createProject(projectId, ownerUserId);
     });
   }
 
+  /**
+   * projectの保存内容(このDOのstorageとR2の本文)をすべて消す。D1の行は、成功したあとで呼び出し側が消す。
+   * 何度呼んでもよい。削除の印を残し、認可済みの遅れた書き込みがprojectを作り直すのを防ぐ。
+   */
+  async destroy(projectIdInput: string, createdAt: string): Promise<void> {
+    if (projectIdInput === SHARED_PROJECT_ID) throw new AuthorizationError('shared scope cannot be deleted');
+    const { projectId } = await this.bind(projectIdInput);
+    await this.ctx.storage.put(DELETED_PROJECT_KEY, createdAt);
+    while (this.active.size > 0) await Promise.all(this.active);
+    await this.ctx.blockConcurrencyWhile(async () => {
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+      await this.ctx.storage.put({ [PROJECT_ID_KEY]: projectId, [DELETED_PROJECT_KEY]: createdAt });
+      // `deleteAll`は表も消すので、constructorと同じ手順で作り直す。
+      this.gateway = new DoDocumentGateway(this.ctx.storage);
+      this.metadata = new FirestoreMetadataStore(this.gateway);
+      this.service = null;
+      await migrateIndexStore(this.index, indexSchemaSql);
+    });
+    // 消したkeyは次の一覧に出ないので、cursorを使わず毎回先頭から読む。
+    for (;;) {
+      const { objects } = await this.env.MARKDOWN.list({ prefix: `${projectId}/` });
+      if (objects.length === 0) return;
+      await this.env.MARKDOWN.delete(objects.map((object) => object.key));
+    }
+  }
+
   /** `MemoryServicePort`のproject単位methodを、このDOの`CloudMemoryService`で実行する。 */
-  async invoke(projectIdInput: string, method: PortMethod, args: unknown[], options: { grantsSharedWrite: boolean }): Promise<unknown> {
+  invoke(projectId: string, method: PortMethod, args: unknown[], options: { grantsSharedWrite: boolean }): Promise<unknown> {
+    return this.track(() => this.runPortMethod(projectId, method, args, options));
+  }
+
+  private async runPortMethod(projectIdInput: string, method: PortMethod, args: unknown[], options: { grantsSharedWrite: boolean }): Promise<unknown> {
     if (!isPortMethod(method)) throw new Error(`unsupported memory method: ${String(method)}`);
     if (!Array.isArray(args)) throw new Error('memory method arguments must be an array');
     const projectId = assertProjectId(projectIdInput);
@@ -152,13 +216,18 @@ export class ProjectStore extends DurableObject<Env> {
       throw new AuthorizationError('shared scope is read-only');
     }
     const { service } = await this.bind(projectId);
+    if (PORT_METHOD_ACCESS[method] === 'write') await this.assertNotDeleted(projectId);
     const result = await (service[method] as (...input: unknown[]) => unknown).apply(service, args);
     await this.scheduleEmbedding(projectId, method);
     return result;
   }
 
   /** `MaintenanceStore`のmethodを実行する。`__shared__`の設定・観測は読み取りだけを許す。 */
-  async maintenance(projectIdInput: string, method: MaintenanceMethod, args: unknown[]): Promise<unknown> {
+  maintenance(projectId: string, method: MaintenanceMethod, args: unknown[]): Promise<unknown> {
+    return this.track(() => this.runMaintenanceMethod(projectId, method, args));
+  }
+
+  private async runMaintenanceMethod(projectIdInput: string, method: MaintenanceMethod, args: unknown[]): Promise<unknown> {
     if (!isMaintenanceMethod(method)) throw new Error(`unsupported maintenance method: ${String(method)}`);
     if (!Array.isArray(args)) throw new Error('maintenance method arguments must be an array');
     const projectId = assertProjectId(projectIdInput);
@@ -167,6 +236,7 @@ export class ProjectStore extends DurableObject<Env> {
       throw new AuthorizationError('shared scope is read-only');
     }
     const store = (await this.bind(projectId)).service.maintenanceStore;
+    if (MAINTENANCE_METHOD_ACCESS[method] === 'write') await this.assertNotDeleted(projectId);
     return (store[method] as (...input: unknown[]) => unknown).apply(store, args);
   }
 
