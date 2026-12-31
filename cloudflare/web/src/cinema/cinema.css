@@ -13,7 +13,7 @@
 .scene-cut { position: absolute; top: 50%; left: 0; display: flex; align-items: baseline; gap: .3em; margin: 0; padding-left: max(24px, calc((100vw - 1240px) / 2)); color: #fff; font-family: var(--display); font-size: clamp(2.4rem, 9vw, 7.5rem); font-weight: 900; letter-spacing: -.05em; line-height: 1; white-space: nowrap; animation: scene-cut .44s cubic-bezier(.3, 0, .2, 1) both; }
 .scene-cut small { color: rgb(var(--accent)); font-size: .36em; letter-spacing: 0; }
 @keyframes scene-cut { 0% { opacity: 0; transform: translate(-30px, -50%) skewX(-12deg); } 25%, 62% { opacity: 1; transform: translate(0, -50%); } 100% { opacity: 0; transform: translate(40px, -50%); } }
-.loading-beam { position: absolute; top: 0; left: 0; width: 34%; height: 3px; background: linear-gradient(90deg, transparent, rgb(var(--accent)) 60%, #fff); animation: loading-beam .9s linear infinite; }
+.loading-beam { position: absolute; top: 0; left: 0; width: 34%; height: 3px; background: rgb(var(--signal)); animation: loading-beam .9s linear infinite; }
 @keyframes loading-beam { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 
 /* 見出しと面の登場 */
@@ -37,6 +37,9 @@ tbody tr:nth-child(1) { animation-delay: .1s; } tbody tr:nth-child(2) { animatio
 /* 演出中も押せるよう、消さずに暗くするだけにする。 */
 [data-intro="playing"] .auth-card { animation: gate-in 2.1s both; }
 @keyframes gate-in { 0%, 55% { opacity: .35; transform: translateY(16px); } 100% { opacity: 1; transform: none; } }
+
+/* ロゴに触れると、帯が積み直される。 */
+.brand:hover .logo-strata { transform-box: fill-box; transform-origin: left; animation: strip-draw .45s cubic-bezier(.2, .8, .2, 1); }
 
 /* トップ */
 .home-heading h1 { font-size: clamp(2.4rem, 6.6vw, 5.4rem); overflow-wrap: anywhere; }

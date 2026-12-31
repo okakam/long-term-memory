@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { act, cleanup, createEvent, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
@@ -13,6 +16,7 @@ vi.mock('../src/firebase-client', () => ({
 import { cellPhase } from '../src/cinema/block-assembly';
 import { deckLayout } from '../src/cinema/deck-layout';
 import { isEdgeFlowing, MAX_FLOWING_EDGES } from '../src/cinema/edge-flow';
+import { lockup } from '../src/cinema/logo';
 import { sceneFor } from '../src/cinema/scenes';
 
 import { me, open, respond } from './helpers';
@@ -200,4 +204,23 @@ test('「動きを減らす」設定では、ログインを完成した状態�
   open('/sign-in');
   await screen.findByRole('heading', { name: 'ログイン' });
   expect(intro()).toBe('done');
+});
+
+test.each(['square', 'wide'] as const)('ロゴ(%s)は「LONG TERM MEMORY」の全文字を枠の中に並べる', (shape) => {
+  const { width, height, glyphs, strata } = lockup(shape);
+  expect(glyphs.map((glyph) => glyph.letter).join('')).toBe('LONGTERMMEMORY');
+  for (const { x, y } of glyphs) {
+    expect(x + 10).toBeLessThanOrEqual(width + 0.001);
+    expect(y + 10).toBeLessThanOrEqual(height + 0.001);
+  }
+  // 文字と同じ場所に帯を重ねない。
+  expect(glyphs.some((glyph) => glyph.y === strata.y && glyph.x + 10 > strata.x)).toBe(false);
+});
+
+test('faviconは、小さくても読める頭文字だけのロゴにする', () => {
+  const favicon = readFileSync(resolve(import.meta.dirname, '../public/favicon.svg'), 'utf8');
+  const { glyphs, strata } = lockup('mark');
+  expect(glyphs.map((glyph) => glyph.letter).join('')).toBe('LTM');
+  for (const { d, x, y } of glyphs) expect(favicon).toContain(`<path transform="translate(${x} ${y})" d="${d}"/>`);
+  expect(favicon).toContain(`d="${strata.d}"`);
 });

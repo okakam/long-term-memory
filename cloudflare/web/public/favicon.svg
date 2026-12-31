@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 25 25.4">
+<path fill="#04060a" d="M-2 -2H23V23.4H-2Z"/>
+<g fill="#fff" fill-rule="evenodd">
+<path transform="translate(0 0)" d="M0 0H3.2V7H10L8.7 10H0Z"/>
+<path transform="translate(11 0)" d="M0 0H10L8.7 3H6.6V10H3.4V3H0Z"/>
+<path transform="translate(0 11.4)" d="M0 0H3L5 3L7 0H10V10H7V4.9L5 7.9L3 4.9V10H0Z"/>
+</g>
+<path fill="#f7ee1e" d="M11 11.4H21l-1.1 2.6H11ZM11 15.1H18.4l-1.1 2.6H11ZM11 18.8H15.8l-1.1 2.6H11Z"/>
+</svg>

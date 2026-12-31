@@ -2,40 +2,44 @@ import { useEffect, useRef } from 'react';
 
 import { cellPhase } from './block-assembly';
 import { clamp01, easeOut, runCanvas, seededRandom, type Draw } from './canvas';
+import { lockup } from './logo';
 import { useReducedMotion } from './motion';
 
 export const INTRO_MS = 2100;
 
-const LINES = ['LONG TERM', 'MEMORY'];
-const FONT = '"Helvetica Neue", "Arial Black", Arial, sans-serif';
+const TAGLINE = 'KEEP THE CONTEXT / CARRY IT FORWARD';
 
 interface Cell { x: number; y: number; covered: boolean; order: number; tint: number }
 interface Title { image: HTMLCanvasElement; cells: Cell[]; size: number; left: number; top: number; right: number; bottom: number }
 
-/** 文字を別のcanvasへ描き、区画ごとに文字を含むかを調べる。 */
+/** ロゴを別のcanvasへ描き、区画ごとに文字を含むかを調べる。 */
 function buildTitle(width: number, height: number): Title | null {
   const image = document.createElement('canvas');
   image.width = Math.round(width);
   image.height = Math.round(height);
   const context = image.getContext('2d', { willReadFrequently: true });
   if (!context) return null;
-  context.font = `900 100px ${FONT}`;
-  const widest = Math.max(...LINES.map((line) => context.measureText(line).width));
-  const fontSize = Math.min((width * 0.8 / widest) * 100, height * 0.34, 190);
-  context.font = `900 ${fontSize}px ${FONT}`;
-  context.textAlign = 'center';
-  context.textBaseline = 'alphabetic';
-  const textWidth = (widest * fontSize) / 100;
-  const top = height * 0.54 - fontSize * 0.92;
-  const gradient = context.createLinearGradient(0, top, 0, top + fontSize * 1.75);
+  // 狭い幅では正方形に積み、文字を大きく保つ。
+  const logo = lockup(width < 720 ? 'square' : 'wide');
+  const scale = Math.min((width * 0.78) / logo.width, (height * 0.6) / logo.height, 12.5);
+  const [logoWidth, logoHeight] = [logo.width * scale, logo.height * scale];
+  const [x0, top] = [(width - logoWidth) / 2, height * 0.54 - logoHeight / 2];
+  const gradient = context.createLinearGradient(0, 0, 0, logo.height);
   gradient.addColorStop(0, '#ffffff');
-  gradient.addColorStop(0.45, '#a8efff');
-  gradient.addColorStop(1, '#22b8e6');
+  gradient.addColorStop(0.5, '#d3f6ff');
+  gradient.addColorStop(1, '#3cc6ee');
+  context.setTransform(scale, 0, 0, scale, x0, top);
+  context.fillStyle = 'rgb(247, 238, 30)';
+  context.fill(new Path2D(logo.strata.d));
   context.fillStyle = gradient;
-  LINES.forEach((line, index) => context.fillText(line, width / 2, top + fontSize * (0.78 + index * 0.9)));
+  for (const { d, x, y } of logo.glyphs) {
+    const placed = new Path2D();
+    placed.addPath(new Path2D(d), new DOMMatrix([1, 0, 0, 1, x, y]));
+    context.fill(placed, 'evenodd');
+  }
 
-  const size = Math.max(6, Math.round(fontSize / 8));
-  const [left, right, bottom] = [(width - textWidth) / 2 - size, (width + textWidth) / 2 + size, top + fontSize * 1.75];
+  const size = Math.max(5, Math.round(scale * 1.25));
+  const [left, right, bottom] = [x0 - size, x0 + logoWidth + size, top + logoHeight];
   const pixels = context.getImageData(0, 0, image.width, image.height).data;
   const random = seededRandom(11);
   const cells: Cell[] = [];
@@ -119,7 +123,7 @@ function drawTitle(done: boolean): Draw {
           continue;
         }
         const drop = (1 - easeOut((progress - cell.order * 0.6) / 0.16)) * size * 9;
-        context.fillStyle = cell.tint > 0.94 ? 'rgba(255, 138, 46, .95)' : `rgba(${60 + cell.tint * 150}, 225, 250, ${cell.covered ? 0.92 : 0.4})`;
+        context.fillStyle = cell.tint > 0.94 ? 'rgba(247, 238, 30, .95)' : `rgba(${60 + cell.tint * 150}, 225, 250, ${cell.covered ? 0.92 : 0.4})`;
         context.fillRect(cell.x + 0.5, cell.y - drop + 0.5, size - 1, size - 1);
       }
     }
@@ -143,6 +147,9 @@ function drawTitle(done: boolean): Draw {
     for (let x = right - 130; x < right; x += 2 + bars() * 5) context.fillRect(x, bottom + 14, 1 + bars() * 2, 12);
     context.fillStyle = 'rgba(45, 212, 245, .8)';
     context.fillRect(left, bottom + 19, (right - left - 150) * frame, 1.5);
+    context.font = '700 12px "Helvetica Neue", Arial, sans-serif';
+    context.fillStyle = '#dbe6ec';
+    context.fillText(TAGLINE, left, bottom + 44);
     context.globalAlpha = 1;
   };
 }
