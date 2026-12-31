@@ -138,6 +138,16 @@ deployは、ユーザーの許可を得てから行う。Worker URL・UID・data
 
 `.deploy/`と、生成される`wrangler.deploy.<env>.json`は`.gitignore`済みである。`AUTH_REQUIRED`と`MCP_OAUTH_ENABLED`は設定項目になく、必ず`1`になる。wranglerはvarsの値を画面に表示するので、出力をissueやPRへ貼らない。
 
+### 意味検索(Workers AI)
+
+`.deploy/<env>.json`の`semanticSearch`を`true`にしてdeployすると、`AI` bindingが加わり、言い換えや文でも記憶を探せる。省略時と`false`では、語の検索だけで動く。切り替えるときは、値を変えてdeployし直す。
+
+- 有効にすると、すべてのprojectの有効な記憶の名前・説明・本文と、検索の質問を、同じCloudflare accountのWorkers AIへ送る。
+- 記憶のベクトルは、書き込みの数秒後にDOのalarmが作る。有効にする前からある記憶は、そのprojectを最初に検索したときから順に作る。移行の作業はない。
+- 無料枠(1日10,000 Neurons、00:00 UTCに戻る)を超えるかWorkers AIが止まると、検索は語の検索だけになる。保存と検索は失敗しない。
+- 失敗は`embedding: …`と`search: query embedding failed`のlogに、段階・エラー名・件数だけを出す。
+- commitする`wrangler.jsonc`には`ai`を書かない。Workers AIのbindingはローカルでも本物のサービスへつながるので、testと`pnpm dev`では常に無効にする。
+
 ### CPU時間を測る
 
 `cloudflare/`で`pnpm exec wrangler tail <Worker名> --format json > .deploy/tail.json`を動かしながらrequestを送り、止めてから`node scripts/tail-summary.mjs .deploy/tail.json`で集計する。接続に約9秒かかる。tailはeventを間引くので、件数も必ず見る。続けて呼ぶと取得できないことがあるため、requestの間に0.8秒ほど空ける。tailの出力はURLとheaderを含むので、`.deploy/`の外へ置かない。

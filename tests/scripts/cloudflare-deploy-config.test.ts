@@ -51,6 +51,17 @@ describe('renderDeployConfig', () => {
     expect(base.name).toBe('ltm-poc');
   });
 
+  test('semanticSearchがtrueのときだけAI bindingを加える', () => {
+    expect(renderDeployConfig(base, { ...settings, semanticSearch: true }, 'staging').ai).toEqual({ binding: 'AI' });
+    for (const value of [undefined, false]) {
+      expect(renderDeployConfig(base, { ...settings, semanticSearch: value }, 'staging')).not.toHaveProperty('ai');
+    }
+  });
+
+  test.each(['true', 1, null])('semanticSearchが真偽値でなければ止める: %s', (value) => {
+    expect(() => renderDeployConfig(base, { ...settings, semanticSearch: value as never }, 'staging')).toThrow('semanticSearchはtrueかfalseにしてください');
+  });
+
   test('baseに認証を切る値があっても、出力は必ず有効にする', () => {
     const config = renderDeployConfig({ ...base, vars: { ...base.vars, AUTH_REQUIRED: '0', MCP_OAUTH_ENABLED: '0' } }, settings, 'staging');
     expect(config.vars).toMatchObject({ AUTH_REQUIRED: '1', MCP_OAUTH_ENABLED: '1' });
@@ -94,7 +105,7 @@ describe('renderDeployConfig', () => {
 
   test('見本の設定は、書き換えないままでは使えない', () => {
     const example = JSON.parse(readFileSync('cloudflare/deploy-settings.example.json', 'utf8'));
-    expect(Object.keys(example).sort()).toEqual(Object.keys(settings).sort());
+    expect(Object.keys(example).sort()).toEqual([...Object.keys(settings), 'semanticSearch'].sort());
     expect(Object.keys(example.firebase).sort()).toEqual(Object.keys(settings.firebase).sort());
     expect(() => renderDeployConfig(base, example, 'staging')).toThrow();
   });
