@@ -18,6 +18,7 @@ const sharedRootTests = [
   'tests/lib/markdown/frontmatter.supersedes.test.ts',
   'tests/lib/memory/mutex.test.ts',
   'tests/lib/memory/rrf.test.ts',
+  'tests/lib/search/embedder.test.ts',
   'tests/lib/search/trigram.test.ts',
   'tests/lib/search/vector.test.ts',
   'tests/lib/maintenance/policy.test.ts',

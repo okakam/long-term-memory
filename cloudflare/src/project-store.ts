@@ -4,6 +4,8 @@ import { AuthorizationError } from '@/lib/auth/access-core';
 import { migrateIndexStore } from '@/lib/db/migrate-core';
 import { CloudMemoryService } from '@/lib/memory/cloud-service';
 import { KeyedMutex } from '@/lib/memory/mutex';
+import type { Embedder } from '@/lib/search/embedder';
+import { EmbeddingIndexer, type EmbeddingState } from '@/lib/search/embedding-indexer';
 import { assertProjectId, SHARED_PROJECT_ID } from '@/lib/slug';
 import { FirestoreMetadataStore } from '@/lib/storage/firestore-metadata';
 // src/lib/db/schema.sqlをText moduleとして読む(wrangler.jsoncのrules)。
@@ -26,6 +28,14 @@ import { DoSqlIndexStore } from './storage/do-sql-index';
 import { R2MarkdownStore } from './storage/r2-markdown';
 
 const PROJECT_ID_KEY = 'project_id';
+const EMBEDDING_STATE_KEY = 'embedding_state';
+/** 書き込みからベクトルを作り始めるまでの時間。続けて届いた書き込みを1回にまとめる。 */
+const EMBEDDING_DELAY_MS = 5_000;
+const EMBEDDING_ERROR_RETRY_MS = 60 * 60_000;
+/** ベクトルのない既存の記憶を見つけるきっかけにする読み取り。 */
+const SEARCH_METHODS: ReadonlySet<PortMethod> = new Set<PortMethod>(['searchAssociative', 'searchSummaries']);
+
+const errorName = (error: unknown) => (error instanceof Error ? error.name : 'unknown error');
 
 /**
  * projectごとに1つのDurable Object(`idFromName(project_id)`、設計書5.3)。
@@ -41,6 +51,8 @@ export class ProjectStore extends DurableObject<Env> {
   private readonly metadata: FirestoreMetadataStore;
   private readonly mutex = new KeyedMutex();
   private service: CloudMemoryService | null = null;
+  /** 意味検索のembedder。nullなら新しいベクトルを作らず、不要になった行を消すだけにする。 */
+  embedder: Embedder | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -61,13 +73,61 @@ export class ProjectStore extends DurableObject<Env> {
     });
     this.service ??= new CloudMemoryService(
       Promise.resolve(this.index),
-      new R2MarkdownStore(this.env.MARKDOWN, { projectId }),
+      this.markdown(projectId),
       this.metadata,
       this.mutex,
       '',
       false,
     );
     return { projectId, service: this.service };
+  }
+
+  private markdown(projectId: string): R2MarkdownStore {
+    return new R2MarkdownStore(this.env.MARKDOWN, { projectId });
+  }
+
+  private indexer(projectId: string): EmbeddingIndexer {
+    const markdown = this.markdown(projectId);
+    return new EmbeddingIndexer({
+      store: this.index,
+      read: (key) => markdown.read(key),
+      loadState: () => this.ctx.storage.get<EmbeddingState>(EMBEDDING_STATE_KEY),
+      saveState: (state) => this.ctx.storage.put(EMBEDDING_STATE_KEY, state),
+      embedder: this.embedder,
+      now: () => Date.now(),
+      log: (entry) => console.error('embedding: failed', entry),
+    });
+  }
+
+  /** `at`(ms)までにalarmを動かす。既にもっと早い予約があれば変えない。 */
+  private async schedule(at: number): Promise<void> {
+    const planned = await this.ctx.storage.getAlarm();
+    if (planned === null || planned > at) await this.ctx.storage.setAlarm(at);
+  }
+
+  /** 呼び出しの後に、必要ならベクトル作成を予約する。失敗しても、済んだ呼び出しの結果は変えない。 */
+  private async scheduleEmbedding(projectId: string, method: PortMethod): Promise<void> {
+    try {
+      if (PORT_METHOD_ACCESS[method] === 'write'
+        || (SEARCH_METHODS.has(method) && await this.indexer(projectId).hasWork(projectId))) {
+        await this.schedule(Date.now() + EMBEDDING_DELAY_MS);
+      }
+    } catch (error) {
+      console.error('embedding: schedule failed', { error: errorName(error) });
+    }
+  }
+
+  /** ベクトルを1回分作る。例外を投げるとCloudflareが短い間隔でやり直すので、自分で1時間後に予約する。 */
+  override async alarm(): Promise<void> {
+    try {
+      const projectId = await this.ctx.storage.get<string>(PROJECT_ID_KEY);
+      if (projectId === undefined) return;
+      const next = await this.indexer(projectId).run(projectId);
+      if (next !== null) await this.schedule(next);
+    } catch (error) {
+      console.error('embedding: alarm failed', { error: errorName(error) });
+      await this.schedule(Date.now() + EMBEDDING_ERROR_RETRY_MS);
+    }
   }
 
   /** projectのmetadata文書を作る(既にあれば何もしない)。Phase 2ではD1のproject作成と同時に呼ぶ。 */
@@ -90,7 +150,9 @@ export class ProjectStore extends DurableObject<Env> {
       throw new AuthorizationError('shared scope is read-only');
     }
     const { service } = await this.bind(projectId);
-    return (service[method] as (...input: unknown[]) => unknown).apply(service, args);
+    const result = await (service[method] as (...input: unknown[]) => unknown).apply(service, args);
+    await this.scheduleEmbedding(projectId, method);
+    return result;
   }
 
   /** `MaintenanceStore`のmethodを実行する。`__shared__`の設定・観測は読み取りだけを許す。 */
