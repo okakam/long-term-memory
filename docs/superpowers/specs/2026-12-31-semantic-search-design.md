@@ -1,7 +1,7 @@
 # 意味検索(Workers AIのEmbedding)設計
 
 - 日付: 2026-12-31
-- 状態: レビュー待ち(未実装)
+- 状態: 承認済み(2026-12-31、ユーザー)。未実装。実装計画は`docs/superpowers/plans/2026-12-31-semantic-search.md`
 
 ## 1. 目的
 
