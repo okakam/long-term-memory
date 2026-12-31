@@ -24,6 +24,7 @@ import {
 } from 'd3-force';
 import { useMemo, useState } from 'react';
 
+import { isEdgeFlowing } from '../cinema/edge-flow';
 import {
   buildKgGraph,
   type KgEdgeKind,
@@ -100,6 +101,7 @@ function MemoryFlowNode({ data }: NodeProps<FlowNode>) {
     <div style={{ color: '#e2e8f0', fontSize: 12 }}>
       <Handle type="target" position={Position.Left} style={{ opacity: 0 }} />
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <i className="kg-crystal" style={{ color: accent.accent }} aria-hidden="true" />
         <strong style={{ color: accent.accent, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{node.label}</strong>
         {node.href ? <Link to={node.href} onClick={(event) => event.stopPropagation()} aria-label={'Open ' + node.label}>↗</Link> : null}
       </div>
@@ -177,7 +179,7 @@ function nodeStyle(node: KgNode, neighbors: Set<string> | null) {
     return {
       width: ENT_W,
       minHeight: ENT_H,
-      borderRadius: 22,
+      borderRadius: 2,
       border: '1px solid rgba(148, 163, 184, .45)',
       background: 'rgba(15, 23, 42, .85)',
       opacity: focused ? 1 : 0.28,
@@ -188,8 +190,9 @@ function nodeStyle(node: KgNode, neighbors: Set<string> | null) {
   return {
     width: MEM_W,
     minHeight: MEM_H,
-    borderRadius: 10,
+    borderRadius: 2,
     border: '1px solid ' + accent.accent,
+    borderLeftWidth: 4,
     boxShadow: '0 0 0 3px ' + accent.ring + ', 0 0 22px ' + accent.ring,
     background: accent.tint,
     opacity: focused ? 1 : 0.28,
@@ -236,6 +239,7 @@ export function KgGraph({ data, projectId }: KgGraphProps) {
       id: edge.id,
       source: edge.source,
       target: edge.target,
+      className: isEdgeFlowing(edge, displayed.edges.length, focused) ? 'kg-edge-flow' : undefined,
       label: edge.kind === 'triple' ? edge.label : EDGE_LABEL[edge.kind],
       style: { stroke: style.stroke, strokeWidth: style.width, opacity: style.opacity },
       labelStyle: { fontSize: 11, fill: '#94a3b8' },

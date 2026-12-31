@@ -30,35 +30,35 @@
 
 **Interfaces:** `sceneFor(pathname: string): Scene`、`Scene = { code; name; accent: 'cyan' | 'amber' | 'azure'; intensity: 'full' | 'calm' }`、`useReducedMotion(): boolean`
 
-- [ ] `sceneFor`が全routeで区画を返し、`full`はトップとログインだけであることのtestを書き、失敗を確かめてから実装する。
+- [x] `sceneFor`が全routeで区画を返し、`full`はトップとログインだけであることのtestを書き、失敗を確かめてから実装する。
 
 ### Task 2: 外枠(背景・場面転換)
 
 **Files:** Create `Backdrop.tsx`, `SceneTransition.tsx`, `canvas.ts`; Modify `routes.tsx`
 
-- [ ] pathnameが変わると転換し、queryだけの変更と「動きを減らす」では転換しないtestを書き、失敗を確かめてから実装する。
+- [x] pathnameが変わると転換し、queryだけの変更と「動きを減らす」では転換しないtestを書き、失敗を確かめてから実装する。
 
 ### Task 3: ログイン
 
 **Files:** Create `TitleSequence.tsx`, `block-assembly.ts`; Modify `SignPage.tsx`
 
-- [ ] 演出中もbuttonが押せること、クリックとキーで完成状態になること、2回目は完成状態で始まることのtestを書き、失敗を確かめてから実装する。
+- [x] 演出中もbuttonが押せること、クリックとキーで完成状態になること、2回目は完成状態で始まることのtestを書き、失敗を確かめてから実装する。
 
 ### Task 4: トップとプロジェクト
 
 **Files:** Create `DeckStage.tsx`, `deck-layout.ts`; Modify `ProjectsView.tsx`, `ProjectView.tsx`
 
-- [ ] 一覧のlink・件数・日時、クリックで寄ってから移ること、修飾キー、途中の離脱のtestを書き、失敗を確かめてから実装する。
+- [x] 一覧のlink・件数・日時、クリックで寄ってから移ること、修飾キー、途中の離脱のtestを書き、失敗を確かめてから実装する。
 
 ### Task 5: ダッシュボードとグラフ
 
 **Files:** Create `ReelNumber.tsx`; Modify `DashboardOverview.tsx`, `DailyLineChart.tsx`, `KgGraph.tsx`
 
-- [ ] 数字の`textContent`が値と一致すること、線が多いときは選んだ記憶の線だけが流れることのtestを書き、失敗を確かめてから実装する。
+- [x] 数字の`textContent`が値と一致すること、線が多いときは選んだ記憶の線だけが流れることのtestを書き、失敗を確かめてから実装する。
 
 ### Task 6: 見た目と確認
 
 **Files:** Modify `globals.css`; Create `cinema.css`; Modify `AGENTS.md`, `cloudflare/README.md`
 
-- [ ] `globals.css`を書き直す。ローカルのWorkerで全画面を1280pxと390pxで撮り、横のはみ出し・consoleのエラー・「動きを減らす」設定を確かめる。
+- [x] `globals.css`を書き直す。ローカルのWorkerで全画面を1280pxと390pxで撮り、横のはみ出し・consoleのエラー・「動きを減らす」設定を確かめる。
 - [ ] 全test・lint・型検査・buildを実行し、最終レビューを受ける。

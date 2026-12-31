@@ -1,5 +1,8 @@
-import { Outlet, ScrollRestoration, type RouteObject } from 'react-router';
+import { Outlet, ScrollRestoration, useLocation, type RouteObject } from 'react-router';
 
+import { Backdrop } from './cinema/Backdrop';
+import { sceneFor } from './cinema/scenes';
+import { SceneTransition } from './cinema/SceneTransition';
 import { Header } from './components/Header';
 import type { MeResponse } from '@/lib/http/view-types';
 
@@ -33,7 +36,17 @@ import { SignPage, SignUpRedirect } from './pages/SignPage';
 
 function AppShell() {
   // 画面を移ったら先頭から表示する。data modeではscriptを描画しないので、CSPに影響しない。
-  return <><Header /><Outlet /><ScrollRestoration /></>;
+  const scene = sceneFor(useLocation().pathname);
+  return (
+    <div className="app" data-accent={scene.accent}>
+      <Backdrop scene={scene} />
+      <Header />
+      <div className="scene-strip" aria-hidden="true"><b>{scene.code}</b><span>{scene.name}</span><i /></div>
+      <Outlet />
+      <SceneTransition />
+      <ScrollRestoration />
+    </div>
+  );
 }
 
 /** SPAの全route。ログインが要る画面は、sessionを確かめる`id: 'session'`のlayoutの`children`へ置く。 */
