@@ -52,6 +52,27 @@ export function defineAuthStoreContract(name: string, open: AuthStoreOpener): vo
       await expect(store.getMembership('alpha', 'user-2')).resolves.toBeNull();
     }));
 
+    test('deleteProjectは対象のprojectとmemberだけを消し、同じ名前で作り直せる', () => run(async (store) => {
+      const created = '2026-12-20T00:00:00.000Z';
+      await store.createProject('alpha', 'user-1', created);
+      await store.addMember('alpha', 'user-2');
+      await store.createProject('beta', 'user-1', created);
+      await store.deleteProject('alpha', created);
+      await expect(store.getProject('alpha')).resolves.toBeNull();
+      await expect(store.listMembers('alpha')).resolves.toEqual([]);
+      await expect(store.getProject('beta')).resolves.toMatchObject({ owner_user_id: 'user-1' });
+      await expect(store.listMembers('beta')).resolves.toHaveLength(1);
+      await store.createProject('alpha', 'user-3', '2026-12-21T00:00:00.000Z');
+      await expect(store.listMembers('alpha')).resolves.toEqual([{ project_id: 'alpha', user_id: 'user-3', role: 'owner' }]);
+    }));
+
+    test('deleteProjectはcreated_atが違えば何も消さない', () => run(async (store) => {
+      await store.createProject('alpha', 'user-1', '2026-12-21T00:00:00.000Z');
+      await store.deleteProject('alpha', '2026-12-20T00:00:00.000Z');
+      await expect(store.getProject('alpha')).resolves.not.toBeNull();
+      await expect(store.listMembers('alpha')).resolves.toHaveLength(1);
+    }));
+
     test('PATは本人だけが失効でき、失効時刻を記録する', () => run(async (store) => {
       await store.insertToken(token());
       await expect(store.findTokenByHash('a'.repeat(64))).resolves.toMatchObject({ id: 'token-1', revoked_at: null });
