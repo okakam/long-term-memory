@@ -1,9 +1,7 @@
 import { getApps, initializeApp } from 'firebase/app';
 import {
-  createUserWithEmailAndPassword,
   getAuth,
   GoogleAuthProvider,
-  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   type Auth,
@@ -51,14 +49,6 @@ async function clientAuth(): Promise<Auth> {
   for (const attach of waitingSubscribers) attach(auth);
   waitingSubscribers.clear();
   return auth;
-}
-
-export async function signInWithPassword(email: string, password: string): Promise<UserCredential> {
-  return signInWithEmailAndPassword(await clientAuth(), email, password);
-}
-
-export async function signUpWithPassword(email: string, password: string): Promise<UserCredential> {
-  return createUserWithEmailAndPassword(await clientAuth(), email, password);
 }
 
 export function createGoogleProvider(): GoogleAuthProvider {

@@ -47,7 +47,7 @@ curatorはGitHub Actionsで実行しません。このrepositoryはpublicで、s
 
 ## 手動実行
 
-ローカルでは`DRY_RUN=1 GITHUB_EVENT_NAME=workflow_dispatch ~/.local/libexec/ltm-curator/run-curation.sh`のように環境変数で上書きして実行します。設定ファイルの値より実行時の`DRY_RUN`が優先されます。`GITHUB_EVENT_NAME`を`schedule`以外にすると手動実行扱いになり、日次cursorを更新しません。手動実行は書き込みを避けるため`DRY_RUN=1`から始めてください。共有集約の期間を指定する場合、UTC `YYYY-MM-DD`の`FROM_DATE`と`TO_DATE`を両方指定します。範囲は`FROM_DATE`当日00:00 UTCを含み、`TO_DATE`当日00:00 UTCを含まない半開区間です。片方だけの指定や存在しない日付、空範囲は拒否します。空欄の場合は初回全履歴（以後は日次cursor）を基準とします。
+ローカルでは`LTM_CURATOR_REPO_ROOT=<installに使ったcheckout> DRY_RUN=1 GITHUB_EVENT_NAME=workflow_dispatch ~/.local/libexec/ltm-curator/run-curation.sh`のように環境変数で上書きして実行します。`LTM_CURATOR_REPO_ROOT`は定期実行ではserviceが設定するので、手動のときだけ渡します。設定ファイルの値より実行時の`DRY_RUN`が優先されます。`GITHUB_EVENT_NAME`を`schedule`以外にすると手動実行扱いになり、日次cursorを更新しません。手動実行は書き込みを避けるため`DRY_RUN=1`から始めてください。共有集約の期間を指定する場合、UTC `YYYY-MM-DD`の`FROM_DATE`と`TO_DATE`を両方指定します。範囲は`FROM_DATE`当日00:00 UTCを含み、`TO_DATE`当日00:00 UTCを含まない半開区間です。片方だけの指定や存在しない日付、空範囲は拒否します。空欄の場合は初回全履歴（以後は日次cursor）を基準とします。
 
 手動write実行でも日次cursorは変更しません。dry-runはproposal作成までで、記憶の変更、outcome checkpoint、cursor更新を行いません(下記の実行報告だけは記録します)。スケジュール実行だけが完了したprojectのcursorを進めます。再実行やbackfillは安定したoperation IDと`source_refs`で重複登録を避けます。project単位でsnapshot・Claude・applyに失敗した場合、そのprojectのcursorは進めません。
 

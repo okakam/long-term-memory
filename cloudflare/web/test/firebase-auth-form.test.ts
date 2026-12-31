@@ -1,4 +1,3 @@
-import { createElement } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -8,12 +7,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../src/firebase-client', () => ({
   establishSession: mocks.establishSession,
   signInWithGoogle: vi.fn(),
-  signInWithPassword: vi.fn(),
-  signUpWithPassword: vi.fn(),
 }));
 
-import { completeFirebaseAuth, FirebaseAuthForm } from '../src/components/FirebaseAuthForm';
-import { staticMarkup } from './static-markup';
+import { completeFirebaseAuth } from '../src/components/FirebaseAuthForm';
 
 afterEach(() => {
   mocks.establishSession.mockClear();
@@ -34,15 +30,4 @@ test('continuationがなければ通常ログインと同じくrootへ遷移す�
   const credential = {} as Parameters<typeof completeFirebaseAuth>[0];
   await completeFirebaseAuth(credential, null, router);
   expect(router.push).toHaveBeenCalledWith('/');
-});
-
-test('ログインフォームの相互リンクはOAuth transactionだけを保持する', () => {
-  const transaction = `ltm_oatx_${'b'.repeat(43)}`;
-  const markup = staticMarkup(createElement(FirebaseAuthForm, {
-    mode: 'sign-in',
-    continuation: `/oauth/authorize?oauth_transaction=${transaction}`,
-  }));
-  expect(markup).toContain(`/sign-up?oauth_transaction=${transaction}`);
-  expect(markup).not.toContain('access_token');
-  expect(markup).not.toContain('code_challenge');
 });

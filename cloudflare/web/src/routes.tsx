@@ -29,7 +29,7 @@ import {
   SearchPage,
   searchLoader,
 } from './pages/read-pages';
-import { SignPage } from './pages/SignPage';
+import { SignPage, SignUpRedirect } from './pages/SignPage';
 
 function AppShell() {
   // 画面を移ったら先頭から表示する。data modeではscriptを描画しないので、CSPに影響しない。
@@ -41,8 +41,8 @@ export const routes: RouteObject[] = [
   {
     element: <AppShell />,
     children: [
-      { path: '/sign-in/*', element: <SignPage mode="sign-in" /> },
-      { path: '/sign-up/*', element: <SignPage mode="sign-up" /> },
+      { path: '/sign-in/*', element: <SignPage /> },
+      { path: '/sign-up/*', element: <SignUpRedirect /> },
       {
         id: 'session',
         loader: ({ request }) => apiGet<MeResponse>('/api/auth/me', request.signal),

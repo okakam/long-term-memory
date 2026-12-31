@@ -49,7 +49,7 @@ R2のMarkdown本文が唯一の本文正本であり、DO SQLiteとD1へ本文�
 - Workerはローカルでも `AUTH_REQUIRED=1` とする。`1`でないWorkerは、loopback以外のhostでは503を返す。
 - ローカルは `MCP_OAUTH_ENABLED=0` を既定とし、PATで接続する。Firebaseのログインを使わずに確かめるときは、`cloudflare/scripts/dev-bootstrap.mjs`でPATかweb sessionを作る。
 - ログインでは、Firebase ID tokenを検証してから、ランダムなsession IDを`ltm_session` cookie(HttpOnly・SameSite=Lax・Path=/)で返す。D1にはhashだけを保存する。
-- 本番のEmail/Password・Google認証は`@okakam.net`だけを許可する。Firebaseの`beforeUserCreated`・`beforeUserSignedIn`とWorkerのFirebase ID token検証で拒否する。`email_verified`がtrueでないtokenも拒否する。
+- 画面のログインはGoogleだけとし、`@okakam.net`だけを許可する。Firebaseの`beforeUserCreated`・`beforeUserSignedIn`とWorkerのFirebase ID token検証で拒否する。`email_verified`がtrueでないtokenも拒否する。
 - Google OAuthの`hd=okakam.net`は表示上のヒントであり、認可判定には使わない。`user@sub.okakam.net`、類似ドメイン、メールアドレスなしは拒否する。
 - WorkerのURLは公開し、web session、OAuth access token、MCP PATによるアプリ層認証を必須にする。
 - web API(`/api/*`のうち`/api/mcp`以外)は`ltm_session` cookieだけ、`/api/mcp`はBearer(OAuth access tokenまたはPAT)だけで認証する。Firebase ID tokenを受け取るのは`POST /api/auth/session`だけである。
@@ -104,7 +104,7 @@ OAuth consentの`/oauth/authorize`では、transaction保存済みのredirect UR
 - `/projects`: Firebaseでログインした作成者がprojectを作成するとmembershipの`owner`になる。ownerだけが登録済み許可ドメインのメールアドレスをmemberへ追加し、role変更・削除を行える。OAuth同意はmembershipを変更せず、MCP requestごとにmembershipを再評価する。ownerは通常project単位で自動棚卸しを有効化し、memory type別review日数とsession archive日数を設定できる。設定はversion付きで保存し、更新競合はHTTP 409として再読み込みを促す。初期状態はdisabledとする。
 - プロジェクト管理画面の`/api/projects/:id/maintenance/history`はowner向けにeventとarchive一覧をページングし、選択した記憶のrevision metadataと現在hashを返す。本文・source URL・本文objectの内部keyは返さない。`/api/projects/:id/maintenance/restore`はsame-originとowner membershipを再確認してからrevisionを復元し、hash競合時はHTTP 409を返す。
 - `__shared__`の履歴GETと`/api/projects/__shared__/maintenance/restore-requests`はcurator UIDだけに許可する。プロジェクト管理画面から共有restore requestを作成できるが、本文やrevision内容を直接書き込まない。共有curator jobはcurator PATと`LTM_MAINTENANCE_TOKEN`を専用curation registryで再検証し、現在hashとrevisionを照合してrequestを適用し、pending/succeeded/failedを記録する。
-- Web UIは `/sign-in` と `/sign-up` をpublicにし、Firebase client SDKのemail/password・Google providerを使う。Firebase公開設定は `/api/auth/config` からno-storeで取得でき、client bundleへ秘密値を埋め込まない。共有scopeでは編集・削除を表示しない。
+- Web UIは `/sign-in` をpublicにし、Firebase client SDKのGoogle providerだけを使う。初めてのログインでアカウントができるので登録画面はなく、`/sign-up`は`/sign-in`へ移す。Firebase公開設定は `/api/auth/config` からno-storeで取得でき、client bundleへ秘密値を埋め込まない。共有scopeでは編集・削除を表示しない。
 
 MCP toolsは次の17個を維持する。
 

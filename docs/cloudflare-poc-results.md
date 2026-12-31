@@ -583,7 +583,7 @@ PR #131で`main`へmergeし、`origin/main`と同じcommit(`739d705`)から`depl
 
 ## 13. Node版の整理(Phase 6b)
 
-計画は`docs/superpowers/plans/2026-12-30-node-adapter-cleanup.md`。Workerが使わないNode版の配線・adapter・script・依存を削除し、testを本番と同じ実装で動かすようにした。Workerの動作、D1とDurable Objectsのschemaは変えていない。本番へは未反映である。
+計画は`docs/superpowers/plans/2026-12-30-node-adapter-cleanup.md`。Workerが使わないNode版の配線・adapter・script・依存を削除し、testを本番と同じ実装で動かすようにした。Workerの動作、D1とDurable Objectsのschemaは変えていない。2026-12-30に本番へ反映した(13.3)。
 
 削除直前のdevelopのcommitは`1e40e30`である。
 
@@ -618,3 +618,17 @@ PR #131で`main`へmergeし、`origin/main`と同じcommit(`739d705`)から`depl
 | `scripts/cloud-run-smoke.ts` | PASS |
 | `/api/migration/*`(GET、same-originのPOST) | 404 |
 | 通常棚卸しのrunner(`DRY_RUN=1`) | 1 projectを読み、失敗0件 |
+
+### 13.3 本番への反映(2026-12-30)
+
+PR #134で`main`へmergeし、`origin/main`と同じcommit(`2aebc1b`)から`deploy.mjs production`でdeployした。D1の未適用migrationは0件だった。
+
+| 確認 | 結果 |
+|---|---|
+| health、認証なしの読み取りAPIとMCP(401)、存在しないasset(404)、`/sign-in`とそのasset、OAuthの`issuer` | 期待どおり |
+| `/api/migration/*`(GET、same-originのPOST) | 404 |
+| 既存のMCP接続での記憶の検索 | 再登録なしで成功 |
+| 棚卸し用のローカルのコピーを`main`へ更新し、`install.sh --check` | 最新と報告 |
+| 通常棚卸しと共有集約の試運転(`DRY_RUN=1`) | 失敗0件 |
+
+- 未確認: 反映後の画面の表示(ユーザーが行う)、更新後の日次の棚卸しとCron(初回は2026-12-31)。
