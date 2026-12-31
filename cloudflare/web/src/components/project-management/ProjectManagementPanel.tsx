@@ -3,6 +3,7 @@ import { type FormEvent, useEffect, useState } from 'react';
 
 import type { AccessibleProject } from '@/lib/http/view-types';
 
+import { DeleteProjectSection } from './DeleteProjectSection';
 import { MemberList, type ProjectMember, type ProjectRole } from './MemberList';
 import { MaintenancePanel } from './MaintenancePanel';
 import { SharedCurationHistory } from './SharedCurationHistory';
@@ -52,6 +53,17 @@ export function ProjectManagementPanel({ initialProjects, currentUserId, selecte
     setSelectedId(nextId);
     setError(null);
     router.push(projectManagementHref(nextId));
+    router.refresh();
+  }
+
+  function projectDeleted(projectId: string) {
+    const remaining = projects.filter((project) => project.project_id !== projectId);
+    setProjects(remaining);
+    setMembers([]);
+    if (remaining[0]) return selectProject(remaining[0].project_id);
+    setSelectedId('');
+    setError(null);
+    router.push('/projects');
     router.refresh();
   }
 
@@ -156,6 +168,7 @@ export function ProjectManagementPanel({ initialProjects, currentUserId, selecte
         <MemberList members={members} currentUserId={currentUserId} canManage={canManage} pendingUserId={typeof pending === 'string' && pending !== 'project' && pending !== 'member' ? pending : null} onRoleChange={updateRole} onRemove={removeMember} />
       </section>
       {canManage ? <MaintenancePanel key={selectedId} projectId={selectedId} /> : null}
+      {canManage ? <DeleteProjectSection key={`delete-${selectedId}`} projectId={selectedId} memberCount={members.length} onDeleted={() => projectDeleted(selectedId)} /> : null}
     </>}
     {canManageShared ? <SharedCurationHistory /> : null}
     {error ? <p className="error-message" role="alert">{error}</p> : null}
