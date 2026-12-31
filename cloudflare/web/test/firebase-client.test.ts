@@ -23,8 +23,6 @@ const mocks = vi.hoisted(() => {
     getAuth: vi.fn(),
     signOut: vi.fn(async () => undefined),
     GoogleAuthProvider: FakeGoogleAuthProvider,
-    createUserWithEmailAndPassword: vi.fn(),
-    signInWithEmailAndPassword: vi.fn(),
     signInWithPopup: vi.fn(),
   };
 });
@@ -35,10 +33,8 @@ vi.mock('firebase/app', () => ({
 }));
 
 vi.mock('firebase/auth', () => ({
-  createUserWithEmailAndPassword: mocks.createUserWithEmailAndPassword,
   getAuth: mocks.getAuth,
   GoogleAuthProvider: mocks.GoogleAuthProvider,
-  signInWithEmailAndPassword: mocks.signInWithEmailAndPassword,
   signInWithPopup: mocks.signInWithPopup,
   signOut: mocks.signOut,
 }));

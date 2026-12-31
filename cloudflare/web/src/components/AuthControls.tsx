@@ -10,6 +10,6 @@ export function AuthControls() {
 
   useEffect(() => subscribeFirebaseAuth(setSignedIn), []);
 
-  if (!signedIn) return <span className="auth-actions"><Link to="/sign-in">ログイン</Link><Link className="button-primary" to="/sign-up">登録</Link></span>;
+  if (!signedIn) return <span className="auth-actions"><Link className="button-primary" to="/sign-in">ログイン</Link></span>;
   return <button className="button-secondary" type="button" onClick={async () => { await signOutFirebase(); router.refresh(); }}>ログアウト</button>;
 }

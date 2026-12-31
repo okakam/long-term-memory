@@ -8,8 +8,6 @@ import type { Memory, MemorySummary } from '@/lib/memory/types';
 vi.mock('../src/firebase-client', () => ({
   establishSession: vi.fn(async () => undefined),
   signInWithGoogle: vi.fn(),
-  signInWithPassword: vi.fn(),
-  signUpWithPassword: vi.fn(),
   signOutFirebase: vi.fn(async () => undefined),
   subscribeFirebaseAuth: vi.fn(() => () => undefined),
 }));
