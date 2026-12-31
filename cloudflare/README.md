@@ -107,7 +107,7 @@ SPAを`wrangler dev`で確かめる。結果は`docs/cloudflare-poc-results.md`�
    document.cookie = 'ltm_session=<値>; Path=/; Secure'
    ```
 
-- Firebaseの値が空なので、`GET /api/auth/config`は503になり、Headerには「ログイン」「登録」が出る。ログアウトは確かめられない。
+- Firebaseの値が空なので、`GET /api/auth/config`は503になり、Headerには「ログイン」が出る。ログアウトは確かめられない。
 - 使い終わった値は共有しない。早く無効にするには、そのcookieを持つbrowserのDevToolsのConsoleで次を実行する。
 
   ```js
@@ -118,7 +118,7 @@ SPAを`wrangler dev`で確かめる。結果は`docs/cloudflare-poc-results.md`�
 
 1. `.dev.vars`の`FIREBASE_PROJECT_ID`・`FIREBASE_API_KEY`・`FIREBASE_AUTH_DOMAIN`・`FIREBASE_APP_ID`に、FirebaseのWeb設定(公開値)を入れる。
 2. Firebaseの承認済みドメインに`localhost`がなければ追加する。
-3. `wrangler dev`を起動し直し、`/sign-in`でGoogle popupとEmail/Passwordのログイン、ログアウト、`/sign-up`を確かめる。本番と同じFirebase projectを使うと、`/sign-up`の登録で実際のアカウントができる。Workerはメール確認済みのアカウントだけを受け付ける。
+3. `wrangler dev`を起動し直し、`/sign-in`でGoogle popupのログインとログアウトを確かめる。本番と同じFirebase projectを使うと、初めてのログインで実際のアカウントができる。Workerはメール確認済みのアカウントだけを受け付ける。
 
 ## deploy
 
