@@ -676,3 +676,12 @@ PR #143・#144を#145で`main`へmergeし、`origin/main`と同じcommit(`e75f5c
 - 上の「見つからなくなった質問」を同じ条件で検索し、正解の記憶が1位で返ることを確かめた。
 - 画面のURL(`/`・`/sign-in`・`/dashboard`)は200、認証なしの読み取りAPIと`initialize`は401、`AI` bindingはありだった。
 - 検索時間とWorkerのlogは、このdeployでは測っていない。
+
+## 16. プロジェクトの削除の本番反映(2026-12-31)
+
+PR #148を#149で`main`へmergeし、`origin/main`と同じcommit(`689111b`)から`deploy.mjs production`でdeployした。D1の未適用migrationは0件だった。設計は[設計書](superpowers/specs/2026-12-31-delete-project-design.md)にある。
+
+- 画面のURL(`/`・`/sign-in`・`/projects`)は200だった。
+- 認証なしの`GET /api/projects`、`tools/list`、`DELETE /api/projects/:id`は401、別originからの`DELETE`は403だった。
+- 配信中のSPAに、削除の画面が含まれていた。
+- 未確認: 本番でログインして、実際にプロジェクトを削除する操作。
