@@ -219,12 +219,18 @@ export interface Relief {
   dispose(): void;
 }
 
+/** 同じcanvasの2回目の`getContext`は、条件を見ずに最初のcontextを返す。初回の判定を覚えておく。 */
+const softwareCanvases = new WeakSet<HTMLCanvasElement>();
+
 /** WebGL2を使えない環境では`null`を返す。そのときは`cinema.css`の静かな背景だけになる。 */
 export function createRelief(canvas: HTMLCanvasElement): Relief | null {
-  const options: WebGLContextAttributes = { alpha: false, antialias: true, powerPreference: 'low-power' };
+  // 描く前は透けるので、shaderを使えないときは`cinema.css`の背景が見える。
+  const options: WebGLContextAttributes = { alpha: true, antialias: true, powerPreference: 'low-power' };
   const fast = canvas.getContext('webgl2', { ...options, failIfMajorPerformanceCaveat: true });
   const gl = fast ?? canvas.getContext('webgl2', options);
   if (!gl) return null;
+  if (!fast) softwareCanvases.add(canvas);
+  const software = softwareCanvases.has(canvas);
 
   function build(vertex: string, fragment: string) {
     const program = gl!.createProgram();
@@ -267,7 +273,7 @@ export function createRelief(canvas: HTMLCanvasElement): Relief | null {
     return array;
   }
   // 狭い幅は処理も弱いことが多いので、面を減らす。
-  const mesh = reliefMesh(window.innerWidth < 720 || !fast ? 200 : 340);
+  const mesh = reliefMesh(window.innerWidth < 720 || software ? 200 : 340);
   const ground = layout(mesh.vertices);
   const faces = gl.createBuffer();
   buffers.push(faces);
@@ -277,7 +283,7 @@ export function createRelief(canvas: HTMLCanvasElement): Relief | null {
   const [lines, points, empty] = [layout(marks.lines), layout(marks.points), gl.createVertexArray()];
 
   return {
-    software: !fast,
+    software,
     render(shot, accent, seconds, ratio) {
       const { width, height } = canvas;
       const aspect = width / height;
@@ -322,7 +328,8 @@ export function createRelief(canvas: HTMLCanvasElement): Relief | null {
       gl.drawElements(gl.TRIANGLES, mesh.indices.length, gl.UNSIGNED_INT, 0);
 
       gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      // 色だけを重ね、canvasは不透明のまま保つ。
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
       gl.useProgram(mark.program);
       gl.uniformMatrix4fv(mark.at('u_view'), false, view);

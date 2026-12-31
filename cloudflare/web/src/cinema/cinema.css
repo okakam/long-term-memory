@@ -1,5 +1,6 @@
 /* 演出。色・面・文字の基本は`globals.css`にある。 */
-.backdrop { position: fixed; z-index: -1; inset: 0; width: 100%; height: 100%; background: radial-gradient(1100px 620px at 82% -12%, rgba(var(--accent), .16), transparent 66%), linear-gradient(rgba(150, 190, 215, .035) 1px, transparent 1px) 0 0 / 56px 56px, linear-gradient(90deg, rgba(150, 190, 215, .035) 1px, transparent 1px) 0 0 / 56px 56px, var(--void); }
+/* `opacity`は、GPUなしのChromiumが、前面の不透明なbuttonに隠れる範囲を上下逆に省き、帯が出るのを防ぐ。 */
+.backdrop { opacity: .999; position: fixed; z-index: -1; inset: 0; width: 100%; height: 100%; background: radial-gradient(1100px 620px at 82% -12%, rgba(var(--accent), .16), transparent 66%), linear-gradient(rgba(150, 190, 215, .035) 1px, transparent 1px) 0 0 / 56px 56px, linear-gradient(90deg, rgba(150, 190, 215, .035) 1px, transparent 1px) 0 0 / 56px 56px, var(--void); }
 
 /* 区画の札 */
 .scene-strip { display: flex; align-items: center; gap: 12px; width: min(1240px, calc(100% - 48px)); margin: 18px auto 0; color: rgb(var(--accent)); font-size: .8rem; font-weight: 700; }

@@ -15,9 +15,18 @@ function drift(shot: Shot, seconds: number): Shot {
   return { ...shot, eye: [x + Math.sin(seconds * 0.1) * 0.7, y + Math.sin(seconds * 0.07) * 0.12, z] };
 }
 
+/** 背景は飾りなので、WebGLを妨げる拡張機能などで例外が出ても、画面を巻き込まない。 */
+function prepare(canvas: HTMLCanvasElement): Relief | null {
+  try {
+    return createRelief(canvas);
+  } catch {
+    return null;
+  }
+}
+
 /** 背景の地形を描き続ける。画面を移ると、次の構図までカメラが飛ぶ。 */
 function runRelief(canvas: HTMLCanvasElement, first: Scene) {
-  let relief: Relief | null = createRelief(canvas);
+  let relief = prepare(canvas);
   let [scene, from, started] = [first, first.shot, -Infinity];
   let [reduced, frame, last, slow] = [true, 0, 0, 0];
   let sharpness = relief?.software ? 0 : 1.25;
@@ -33,7 +42,11 @@ function runRelief(canvas: HTMLCanvasElement, first: Scene) {
     const seconds = still ? 0 : now / 1000;
     const to = scene.intensity === 'full' && !still ? drift(scene.shot, seconds) : scene.shot;
     shown = flightShot(from, to, (now - started) / FLIGHT_MS);
-    relief.render(shown, ACCENT_RGB[scene.accent].split(',').map((value) => Number(value) / 255) as Vec3, seconds, ratio);
+    try {
+      relief.render(shown, ACCENT_RGB[scene.accent].split(',').map((value) => Number(value) / 255) as Vec3, seconds, ratio);
+    } catch {
+      relief = null;
+    }
   }
 
   function tick(now: number) {
@@ -43,16 +56,27 @@ function runRelief(canvas: HTMLCanvasElement, first: Scene) {
       last = now;
       paint(now);
       // 描画が追いつかない環境では、まず粗くし、それでも遅ければ止める。長い空きはtabを隠していた時間なので数えない。
-      if (elapsed < 1000) slow = Math.max(0, slow + (elapsed > 200 ? 3 : elapsed > 70 ? 1 : -1));
+      if (elapsed < 1000) slow = Math.max(0, slow + (elapsed > 200 ? 3 : elapsed > 50 ? 1 : -1));
       if (slow > 5) [sharpness, slow] = [sharpness > 0.7 ? 0.7 : 0, 0];
     }
-    request();
+    if (moving(now)) frame = requestAnimationFrame(tick);
+    else {
+      // 途中の視点で止まらないように、行き先の構図を描いて終える。
+      started = -Infinity;
+      paint(now);
+    }
+  }
+
+  function moving(now: number) {
+    return relief !== null && !reduced && sharpness > 0 && (now - started < FLIGHT_MS || scene.intensity === 'full');
   }
 
   function request() {
-    const flying = performance.now() - started < FLIGHT_MS + FRAME_MS;
-    const moving = !reduced && sharpness > 0 && (flying || scene.intensity === 'full');
-    if (moving && frame === 0) frame = requestAnimationFrame(tick);
+    const now = performance.now();
+    if (frame !== 0 || !moving(now)) return;
+    // 止まっていた時間を、遅いコマとして数えない。
+    last = now;
+    frame = requestAnimationFrame(tick);
   }
 
   const repaint = () => paint(performance.now());
@@ -62,8 +86,9 @@ function runRelief(canvas: HTMLCanvasElement, first: Scene) {
     relief = null;
   }
   function onRestored() {
-    relief = createRelief(canvas);
+    relief = prepare(canvas);
     repaint();
+    request();
   }
   window.addEventListener('resize', repaint);
   canvas.addEventListener('webglcontextlost', onLost);
@@ -74,7 +99,7 @@ function runRelief(canvas: HTMLCanvasElement, first: Scene) {
       if (next !== scene) [from, started] = [shown, nextReduced || sharpness === 0 ? -Infinity : performance.now()];
       [scene, reduced] = [next, nextReduced];
       repaint();
-      if (relief) request();
+      request();
     },
     stop() {
       cancelAnimationFrame(frame);

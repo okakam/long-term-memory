@@ -23,11 +23,15 @@ test('移動の始点と終点は、それぞれの画面の構図と一致す�
   expect(flightShot(from, to, 1)).toEqual(to);
 });
 
-test('輪は、ログインのカメラから地面に隠れずに見える', () => {
+test('輪の中心と上半分は、ログインのカメラから地面に隠れずに見える', () => {
   const { eye } = sceneFor('/sign-in').shot;
-  for (let step = 1; step < 20; step += 1) {
-    const at = (axis: number) => eye[axis] + ((GATE.center[axis] - eye[axis]) * step) / 20;
-    expect(at(1)).toBeGreaterThan(groundAt(at(0), at(2)));
+  const arc = [0, 30, 60, 90, 120, 150, 180].map((degree) => (degree * Math.PI) / 180)
+    .map((angle) => [GATE.center[0] + Math.cos(angle) * GATE.radius, GATE.center[1] + Math.sin(angle) * GATE.radius, GATE.center[2]]);
+  for (const target of [GATE.center, ...arc]) {
+    for (let step = 1; step < 20; step += 1) {
+      const at = (axis: number) => eye[axis] + ((target[axis] - eye[axis]) * step) / 20;
+      expect(at(1)).toBeGreaterThan(groundAt(at(0), at(2)));
+    }
   }
 });
 
