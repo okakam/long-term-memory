@@ -31,7 +31,11 @@ import { FirestoreCurationStore } from '@/lib/curation/firestore-store';
 import type { CurationStore } from '@/lib/curation/store';
 import { mutationMemoryIds, mutationPayloadHash, prepareMutation } from '@/lib/maintenance/mutations';
 import type { MaintenanceMemoryPage, MaintenanceMemorySource, MaintenanceStore, MutationCommitData, MutationRequest, MutationResult } from '@/lib/maintenance/store';
+import { rrfMerge } from '@/lib/memory/rrf';
+import type { QueryVector } from '@/lib/search/embedder';
+import { hasUsableEmbedding } from '@/lib/search/embedding-store';
 import { trigramMatch } from '@/lib/search/trigram';
+import { decodeVector, dot } from '@/lib/search/vector';
 import type { CurationMemoryCursor, CurationSourcePage, CurationWindow } from '@/lib/curation/types';
 
 interface MemoryRow {
@@ -59,12 +63,20 @@ interface SearchRow extends MemoryRow {
 
 /** 3文字検索で返す件数の上限。 */
 const TRIGRAM_LIMIT = 20;
+// 意味検索の設定。値は比較の結果から選んだ(docs/superpowers/specs/2026-12-31-semantic-search-design.md 2.2節)。
+/** これより似ていない記憶は返さない。 */
+export const SEMANTIC_THRESHOLD = 0.45;
+export const SEMANTIC_LIMIT = 20;
+/** 語の検索の順位と合わせるRRFの`k`と、意味検索の重み(語の検索は1)。 */
+export const SEMANTIC_RRF_K = 10;
+export const SEMANTIC_WEIGHT = 1.5;
 
 export interface RemoteSearchOptions {
   type?: Memory['type'];
   tags?: string[];
   limit?: number;
   queryEntities?: string[];
+  queryVector?: QueryVector;
 }
 
 function nowIso(): string {
@@ -869,7 +881,7 @@ export class CloudMemoryService implements MaintenanceMemorySource {
   }
 
   /** `queryEntities`のない`searchAssociative`と同じ順の一覧を、本文を読まずに返す。 */
-  async searchSummaries(projectId: string, query: string, options: { limit?: number } = {}): Promise<MemorySummary[]> {
+  async searchSummaries(projectId: string, query: string, options: Pick<RemoteSearchOptions, 'limit' | 'queryVector'> = {}): Promise<MemorySummary[]> {
     const project = this.requireProject(projectId);
     return this.summaries(await this.index(), await this.searchRows(project, query, options));
   }
@@ -883,14 +895,47 @@ export class CloudMemoryService implements MaintenanceMemorySource {
     return this.hydrateSearchRows(await this.searchRows(this.requireProject(projectId), query, options));
   }
 
-  /** 語の検索の結果。0件のときだけ、日本語を3文字ずつに分けて探し直す。 */
+  /**
+   * 語の検索と意味検索の順位を合わせた結果。
+   * 日本語の3文字検索は、意味検索を使えず、語の検索も0件のときの予備とする。
+   */
   private async searchRows(projectId: string, query: string, options: RemoteSearchOptions): Promise<SearchRow[]> {
     const lexical = await this.lexicalRows(projectId, query, options);
+    const { queryVector } = options;
+    const semantic = queryVector ? await this.semanticRows(projectId, queryVector, options) : [];
+    if (semantic.length > 0) {
+      const merged = rrfMerge([lexical, semantic], (row) => row.id, SEMANTIC_RRF_K, [1, SEMANTIC_WEIGHT]);
+      const limited = options.limit === undefined ? merged : merged.slice(0, safeLimit(options.limit, merged.length));
+      return limited.map((row, index) => ({ ...row, relevance: limited.length - index }));
+    }
     if (lexical.length > 0) return lexical;
+    if (queryVector && await hasUsableEmbedding(await this.index(), projectId, queryVector.model)) return [];
     const match = trigramMatch(query);
     if (match === null) return [];
     const limit = Math.min(safeLimit(options.limit, TRIGRAM_LIMIT), TRIGRAM_LIMIT);
     return this.rankSearchRows(projectId, await this.matchRows(projectId, match, options, limit));
+  }
+
+  /** 質問に意味の近い記憶を、近い順に返す。今の内容から作ったベクトルだけを使い、置き換え済みの記憶は後ろへ回す。 */
+  private async semanticRows(projectId: string, queryVector: QueryVector, options: RemoteSearchOptions): Promise<SearchRow[]> {
+    const { where, params } = activeFilter(projectId, options);
+    const store = await this.index();
+    const rows = await store.query<MemoryRow & { vector: ArrayBuffer | Uint8Array }>(`SELECT m.id, m.project_id, m.name, m.type, m.description,
+      m.body_chars, m.file_path, m.content_hash, m.created_at, m.updated_at, e.vector
+      FROM memories m CROSS JOIN memory_embeddings e ON e.memory_id = m.id
+      WHERE ${where} AND e.content_hash = m.content_hash AND e.model = ? ORDER BY m.updated_at DESC, m.name ASC`, [...params, queryVector.model]);
+    const nearest: SearchRow[] = [];
+    for (const { vector: blob, ...row } of rows) {
+      const vector = decodeVector(blob);
+      if (vector.length !== queryVector.vector.length) continue;
+      const relevance = dot(vector, queryVector.vector);
+      if (relevance >= SEMANTIC_THRESHOLD) nearest.push({ ...row, relevance });
+    }
+    nearest.sort((left, right) => right.relevance - left.relevance);
+    nearest.length = Math.min(nearest.length, SEMANTIC_LIMIT);
+    if (nearest.length === 0) return [];
+    const superseded = await this.supersededByMapFor(store, projectId);
+    return [...nearest.filter((row) => !superseded.has(row.name)), ...nearest.filter((row) => superseded.has(row.name))];
   }
 
   /** 語の検索。`queryEntities`があれば、一致した記憶を起点にグラフをたどる。 */
