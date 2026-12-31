@@ -33,13 +33,20 @@ async function openIndexer(deps: Parameters<Parameters<CloudMemoryServiceContrac
   let now = Date.parse('2027-01-01T00:00:00.000Z');
   let state: EmbeddingState | undefined;
   const logs: unknown[] = [];
+  /** `fails`がtrueを返したkeyの読み取りは、一時的な障害として例外になる。 */
+  const reads = { count: 0, fails: (() => false) as (key: string) => boolean };
+  const read = async (key: string) => {
+    reads.count += 1;
+    if (reads.fails(key)) throw new Error('temporary outage');
+    return memory.markdown.objects.get(key)?.text ?? null;
+  };
   const indexer = (current: Embedder | null) => new EmbeddingIndexer({
-    store: memory.index, read: (key) => memory.markdown.read(key), embedder: current, now: () => now, log: (entry) => logs.push(entry),
+    store: memory.index, read, embedder: current, now: () => now, log: (entry) => logs.push(entry),
     // DOのstorageと同じく、保存した値の写しを返す。
     loadState: async () => structuredClone(state), saveState: async (next) => { state = structuredClone(next); },
   });
   return {
-    ...memory, logs,
+    ...memory, logs, reads,
     embedder: embedder as FakeEmbedder,
     now: () => now,
     advance: (ms: number) => { now += ms; },
@@ -222,6 +229,37 @@ export function defineEmbeddingIndexerContract(name: string, env: CloudMemorySer
       expect(await ctx.run()).toBe(ctx.now() + DAY);
       expect(await ctx.embedded()).toEqual(['good']);
       expect(ctx.logs).toEqual([{ stage: 'read', error: 'unreadable', count: 2 }]);
+    }));
+
+    test('本文を読むときの一時的な障害では飛ばさず、読み取りをすぐ止めて待ち、復旧したら作る', run(async (ctx) => {
+      for (let i = 0; i < 15; i += 1) await ctx.save(`note-${i}`);
+      while (await ctx.run() !== null) { /* 全件を作る */ }
+      for (let i = 0; i < 10; i += 1) await ctx.service.updateAsync('project', `note-${i}`, { tags: ['changed'] });
+      for (let i = 0; i < 10; i += 1) await ctx.save(`new-${i}`);
+      const calls = ctx.embedder.calls.length;
+      ctx.reads.count = 0;
+      ctx.reads.fails = () => true;
+      expect(await ctx.run()).toBe(ctx.now() + MINUTE);
+      expect(ctx.reads.count).toBe(3);
+      expect(ctx.state()!.skipped).toEqual({});
+      expect(ctx.logs).toEqual([{ stage: 'read', error: 'failed', count: 3 }]);
+      expect(await ctx.hasWork()).toBe(false);
+      // 待ち時間中の書き込みでalarmが動いても、待ち時間を延ばさない。
+      expect(await ctx.run()).toBe(ctx.now() + MINUTE);
+      ctx.advance(MINUTE);
+      expect(await ctx.run()).toBe(ctx.now() + 2 * MINUTE);
+      expect(ctx.embedder.calls).toHaveLength(calls);
+      ctx.reads.fails = () => false;
+      ctx.advance(2 * MINUTE);
+      while (await ctx.run() !== null) { /* 残りを作る */ }
+      expect(await ctx.embedded()).toHaveLength(25);
+    }));
+
+    test('1件だけ読み取りが失敗し続けても、ほかの記憶を作る', run(async (ctx) => {
+      for (let i = 0; i < 12; i += 1) await ctx.save(`note-${i}`);
+      ctx.reads.fails = (key) => key.includes('/note-11/');
+      for (let i = 0; i < 3; i += 1) ctx.advance((await ctx.run())! - ctx.now());
+      expect(await ctx.embedded()).toHaveLength(11);
     }));
 
     test('変換中に更新された記憶のベクトルを保存せず、次に作り直す', run(async (ctx) => {

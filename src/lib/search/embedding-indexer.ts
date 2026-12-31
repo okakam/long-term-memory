@@ -17,6 +17,8 @@ const BATCH_ITEMS = 8;
 const BATCH_CHARS = 24_000;
 /** 1回に、hashの直しだけで済むかを確かめる件数(本文を1件ずつ読む)。 */
 const REFRESH_ITEMS = 40;
+/** 本文の読み取りがこの回数失敗したら、保存先の障害とみなして、その回の読み取りをやめる。 */
+const MAX_READ_FAILURES = 3;
 const FIRST_RETRY_MS = 60_000;
 const MAX_RETRY_MS = 60 * 60_000;
 const SKIP_MS = 24 * 60 * 60_000;
@@ -33,8 +35,8 @@ export interface EmbeddingState {
 
 export interface EmbeddingIndexerDeps {
   store: IndexStore;
-  /** 記憶fileの本文を読む。 */
-  read(key: string): Promise<string>;
+  /** 記憶fileの本文を読む。fileがなければnull、一時的な障害では例外にする。 */
+  read(key: string): Promise<string | null>;
   loadState(): Promise<EmbeddingState | undefined>;
   saveState(state: EmbeddingState): Promise<void>;
   /** nullなら意味検索は無効で、古い行を消すだけにする。 */
@@ -42,6 +44,14 @@ export interface EmbeddingIndexerDeps {
   now(): number;
   /** 記憶名・本文・project ID・サービスのエラー文を渡さない。 */
   log(entry: { stage: 'read' | 'embed'; error: string; count: number }): void;
+}
+
+/** 1回の処理で読めなかった記憶。 */
+interface ReadProblems {
+  /** fileがないか、壊れている。内容が変わるまで直らないので飛ばす。 */
+  unreadable: PendingEmbedding[];
+  /** 一時的な障害で読めなかった件数。飛ばさずに、待ってからやり直す。 */
+  failed: number;
 }
 
 interface PreparedInput extends PendingEmbedding {
@@ -61,11 +71,12 @@ export class EmbeddingIndexer {
 
     const state = await this.state();
     const candidates = this.dropFinishedSkips(state, await listPendingEmbeddings(store, projectId, embedder.model), embedder.model);
-    const unreadable: PendingEmbedding[] = [];
+    const problems: ReadProblems = { unreadable: [], failed: 0 };
 
     const batch: PreparedInput[] = [];
     for (const item of candidates.filter(({ inputHash }) => inputHash !== null).slice(0, REFRESH_ITEMS)) {
-      const input = await this.prepare(item, unreadable);
+      if (problems.failed >= MAX_READ_FAILURES) break;
+      const input = await this.prepare(item, problems);
       if (!input) continue;
       if (input.textHash === item.inputHash) {
         await refreshContentHash(store, { memoryId: item.id, model: embedder.model, inputHash: input.textHash, contentHash: item.contentHash });
@@ -75,15 +86,20 @@ export class EmbeddingIndexer {
     }
     if (this.deps.now() >= state.retryAt) {
       for (const item of candidates.filter(({ inputHash }) => inputHash === null)) {
-        if (batch.length >= BATCH_ITEMS) break;
-        const input = await this.prepare(item, unreadable);
+        if (batch.length >= BATCH_ITEMS || problems.failed >= MAX_READ_FAILURES) break;
+        const input = await this.prepare(item, problems);
         if (input && !addWithinLimits(batch, input)) break;
       }
       if (batch.length > 0) await this.embedBatch(embedder, batch, state);
     }
-    if (unreadable.length > 0) {
-      this.deps.log({ stage: 'read', error: 'unreadable', count: unreadable.length });
-      this.skip(state, unreadable, embedder.model);
+    if (problems.unreadable.length > 0) {
+      this.deps.log({ stage: 'read', error: 'unreadable', count: problems.unreadable.length });
+      this.skip(state, problems.unreadable, embedder.model);
+    }
+    if (problems.failed > 0) {
+      this.deps.log({ stage: 'read', error: 'failed', count: problems.failed });
+      // 既に待ち時間中なら延ばさない。
+      if (this.deps.now() >= state.retryAt) this.backOff(state);
     }
     await this.deps.saveState(state);
 
@@ -121,17 +137,29 @@ export class EmbeddingIndexer {
     for (const item of items) state.skipped[item.id] = { contentHash: item.contentHash, model, until: this.deps.now() + SKIP_MS };
   }
 
-  private async prepare(item: PendingEmbedding, unreadable: PendingEmbedding[]): Promise<PreparedInput | null> {
+  /** 失敗の回数に応じて、1分から倍に、最長1時間まで待つ。 */
+  private backOff(state: EmbeddingState): void {
+    state.failures += 1;
+    state.retryAt = this.deps.now() + Math.min(FIRST_RETRY_MS * 2 ** (state.failures - 1), MAX_RETRY_MS);
+  }
+
+  private async prepare(item: PendingEmbedding, problems: ReadProblems): Promise<PreparedInput | null> {
+    let raw: string | null;
     try {
-      const raw = await this.deps.read(item.contentKey);
-      if (computeHash(raw) === item.contentHash) {
+      raw = await this.deps.read(item.contentKey);
+    } catch {
+      problems.failed += 1;
+      return null;
+    }
+    try {
+      if (raw !== null && computeHash(raw) === item.contentHash) {
         const text = embeddingInput(parseMemoryString(raw));
         return { ...item, text, textHash: computeHash(text) };
       }
     } catch {
-      // 読めない記憶も、壊れた記憶と同じく飛ばす。
+      // 解析できない記憶も、壊れた記憶と同じく飛ばす。
     }
-    unreadable.push(item);
+    problems.unreadable.push(item);
     return null;
   }
 
@@ -158,8 +186,9 @@ export class EmbeddingIndexer {
       this.skip(state, batch, embedder.model);
       return;
     }
-    state.failures = failure === null ? 0 : state.failures + 1;
-    state.retryAt = failure === null ? 0 : this.deps.now() + Math.min(FIRST_RETRY_MS * 2 ** (state.failures - 1), MAX_RETRY_MS);
+    if (failure !== null) return this.backOff(state);
+    state.failures = 0;
+    state.retryAt = 0;
   }
 
   private async tryEmbed(embedder: Embedder, items: PreparedInput[]): Promise<EmbeddingFailure | null> {

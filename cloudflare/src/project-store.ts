@@ -92,7 +92,7 @@ export class ProjectStore extends DurableObject<Env> {
     const markdown = this.markdown(projectId);
     return new EmbeddingIndexer({
       store: this.index,
-      read: (key) => markdown.read(key),
+      read: (key) => markdown.readIfExists(key),
       loadState: () => this.ctx.storage.get<EmbeddingState>(EMBEDDING_STATE_KEY),
       saveState: (state) => this.ctx.storage.put(EMBEDDING_STATE_KEY, state),
       embedder: this.embedder,

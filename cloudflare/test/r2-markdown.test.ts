@@ -20,11 +20,13 @@ describe('R2MarkdownStore', () => {
     expect(written.etag).toEqual(expect.any(String));
     expect(written.updatedAt).toBeInstanceOf(Date);
     expect(await store.read(key)).toBe(text);
+    expect(await store.readIfExists(key)).toBe(text);
     expect(await store.head(key)).toMatchObject({ key, sha256: hash, etag: written.etag });
     expect((await store.list(`${project}/memories/`)).map((object) => object.key)).toEqual([key]);
 
     await store.remove(key);
     await expect(store.read(key)).rejects.toThrow(/not found/);
+    expect(await store.readIfExists(key)).toBeNull();
     await expect(store.head(key)).rejects.toThrow(/not found/);
     await expect(store.remove(key)).resolves.toBeUndefined();
     expect(await store.list(`${project}/memories/`)).toEqual([]);

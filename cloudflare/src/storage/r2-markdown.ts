@@ -42,10 +42,15 @@ export class R2MarkdownStore implements MarkdownStore {
   }
 
   async read(key: string): Promise<string> {
-    const safeKey = this.assertKey(key);
-    const object = await this.bucket.get(safeKey);
-    if (!object) throw notFound(safeKey);
-    return object.text();
+    const text = await this.readIfExists(key);
+    if (text === null) throw notFound(key);
+    return text;
+  }
+
+  /** 本文がなければnull。R2の一時的な障害は例外のままにし、呼び出し側が区別できるようにする。 */
+  async readIfExists(key: string): Promise<string | null> {
+    const object = await this.bucket.get(this.assertKey(key));
+    return object ? object.text() : null;
   }
 
   async write(key: string, text: string, options: MarkdownWriteOptions = {}): Promise<StoredObject> {
