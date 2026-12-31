@@ -13,7 +13,7 @@
 ### 実行構成
 
 - Cloud Run: Next.js アプリケーションを実行する唯一の実行基盤
-- Firebase Authentication with Identity Platform: Email/Password・Google 認証
+- Firebase Authentication with Identity Platform: Google 認証(Email/Passwordは2026-12-31に無効化)
 - Firebase Auth Blocking Functions: @okakam.net 以外の新規登録・ログインを拒否
 - Firestore: project、membership、memory metadata、name index、tombstone、MCP PAT hash、OAuth client/grant/token hash、rate counter
 - GCS: Markdown 本文の immutable な正本
@@ -256,7 +256,7 @@ SDK config に含まれる apiKey、authDomain、projectId、appId は、Cloud R
 
 Firebase Console で次を設定します。
 
-1. Authentication → Sign-in method → Email/Password を有効化
+1. Authentication → Sign-in method → Email/Password を無効のままにする(画面のログインはGoogleだけ。本番は2026-12-31に無効化した)
 2. Authentication → Sign-in method → Google を有効化
 3. Authentication → Settings → Authorized domains へOAuthのbrowser hostを追加する。custom domain有効後は `ltm.okakam.net`、移行中は実際のCloud Run `run.app` hostnameを追加する。scheme、path、portは追加しない
 4. Identity Platform / Authentication の設定を対象 project で確認

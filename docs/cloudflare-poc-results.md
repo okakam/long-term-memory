@@ -632,3 +632,17 @@ PR #134で`main`へmergeし、`origin/main`と同じcommit(`2aebc1b`)から`depl
 | 通常棚卸しと共有集約の試運転(`DRY_RUN=1`) | 失敗0件 |
 
 - 未確認: 反映後の画面の表示(ユーザーが行う)、更新後の日次の棚卸しとCron(初回は2026-12-31)。
+
+## 14. Googleだけのログインの本番反映(2026-12-31)
+
+画面からEmail/Passwordの入力と登録画面をなくし、本番のWorkerへdeployした(rollback先は13章のversion)。続けて、FirebaseのEmail/Password providerを無効にした。
+
+| 確認 | 結果 |
+|---|---|
+| health、認証なしの読み取りAPIとMCP(401)、`/sign-in`とそのasset | 期待どおり |
+| `/sign-up`(OAuthの継続用queryつき、幅1280pxと390px) | queryを保って`/sign-in`へ移る。入力欄は0個、横のはみ出しとconsoleのエラーなし |
+| Firebaseの設定の変更前後の差分 | 変えた設定はEmail/Passwordの有効・無効だけ。Google、Blocking Functions、Authorized domainsは変わらない |
+| パスワードでのログインAPI | `PASSWORD_LOGIN_DISABLED`で拒否 |
+
+- 未確認: 反映後の、実在するアカウントでのGoogleログイン(ユーザーが行う)。
+- 戻すときは、Firebase ConsoleのSign-in methodでEmail/Passwordを有効にし、Workerを前のversionへ戻す。
