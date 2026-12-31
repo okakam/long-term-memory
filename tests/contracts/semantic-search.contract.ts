@@ -104,10 +104,15 @@ export function defineSemanticSearchContract(name: string, env: CloudMemoryServi
       expect(await ctx.service.searchSummaries('project', 'ordinary', { queryVector: near, limit: 5 })).toHaveLength(5);
     }));
 
-    test('limitがなければ、語の検索の全件に意味検索の結果が加わる', run(async (ctx) => {
+    test('limitがなければ、語の検索と合わせた結果を上位20件までにする', run(async (ctx) => {
       for (let i = 0; i < 25; i += 1) await save(ctx, `word-${i}`, { description: 'signal' });
       await seed(ctx, await save(ctx, 'meaning'), 0.9);
-      expect(await ctx.service.searchAssociative('project', 'signal', { queryVector: near })).toHaveLength(26);
+      const found = await ctx.service.searchAssociative('project', 'signal', { queryVector: near });
+      expect(found).toHaveLength(20);
+      expect(found[0]!.name).toBe('meaning');
+      expect(await ctx.service.searchAssociative('project', 'signal', { queryVector: near, limit: 50 })).toHaveLength(26);
+      // 意味検索の結果がなければ、語の検索の件数は変えない。
+      expect(await ctx.service.searchAssociative('project', 'signal')).toHaveLength(25);
     }));
 
     test('使えるベクトルが1件でもあれば3文字検索をしない', run(async (ctx) => {

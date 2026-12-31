@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { assertPrivateDirectory } from '../../scripts/search-eval/private-directory';
 import { gate, score, type Question, type Score } from '../../scripts/search-eval/score';
+import { assertCurrentVectors, questionsHash } from '../../scripts/search-eval/vectors';
 
 describe('score', () => {
   test('上位5件に正解があれば数え、答えのない質問は返った件数の平均にする', () => {
@@ -53,6 +54,32 @@ describe('gate', () => {
     ['答えのない質問に返す件数が多い', { hold: { noAnswerAverage: 12.1 } }],
   ])('%sと不合格にする', (_label, change) => {
     expect(failures(change)).toBe(1);
+  });
+});
+
+describe('assertCurrentVectors', () => {
+  const questions: Question[] = [
+    { k: 'para', s: 'new', q: 'q1', a: ['x'] },
+    { k: 'para', s: 'new', q: 'q2', a: ['x'] },
+  ];
+  const vectors = { model: 'm', memories: [[1]], questions: [[1], [1]], questionsHash: questionsHash(questions) };
+
+  test('ベクトルを作ったときと同じ質問なら通す', () => {
+    expect(() => assertCurrentVectors(vectors, 1, questions)).not.toThrow();
+    // 正解の記憶名は、ベクトルに影響しない。
+    expect(() => assertCurrentVectors(vectors, 1, questions.map((question) => ({ ...question, a: ['y'] })))).not.toThrow();
+  });
+
+  test('ベクトルを作ったあとに、質問の文か順序が変わっていれば拒否する', () => {
+    const edited = [{ ...questions[0]!, q: 'q1 edited' }, questions[1]!];
+    for (const changed of [edited, [...questions].reverse()]) {
+      expect(() => assertCurrentVectors(vectors, 1, changed)).toThrow('prepare.tsをやり直してください');
+    }
+  });
+
+  test('件数が違えば拒否する', () => {
+    expect(() => assertCurrentVectors(vectors, 2, questions)).toThrow('prepare.tsをやり直してください');
+    expect(() => assertCurrentVectors({ ...vectors, questions: [[1]] }, 1, questions)).toThrow('prepare.tsをやり直してください');
   });
 });
 

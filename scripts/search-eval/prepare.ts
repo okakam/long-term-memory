@@ -10,6 +10,7 @@ import { assertProjectId } from '@/lib/slug';
 
 import { assertPrivateDirectory, REPOSITORY_ROOT } from './private-directory';
 import type { Question } from './score';
+import { questionsHash, type Vectors } from './vectors';
 
 const SOURCE = 'http://127.0.0.1:8791';
 const PARALLEL_READS = 10;
@@ -56,7 +57,13 @@ async function main(): Promise<void> {
   // 質問の長さの上限は`DoMemoryRouter`と同じ。
   const queries = await embed(questions.map(({ q }) => truncateText(q, 1000)));
   writePrivate(join(directory, 'memories.json'), memories);
-  writePrivate(join(directory, 'vectors.json'), { model: documents.model, memories: documents.vectors, questions: queries.vectors });
+  const vectors: Vectors = {
+    model: documents.model,
+    memories: documents.vectors,
+    questions: queries.vectors,
+    questionsHash: questionsHash(questions),
+  };
+  writePrivate(join(directory, 'vectors.json'), vectors);
   console.log(`記憶 ${memories.length}件、質問 ${questions.length}件`);
 }
 
