@@ -493,7 +493,7 @@ CPU時間の最大値は、本文の取り込みが15 ms、本文の一覧が17 
 
 - この作業に使ったPCのClaude Codeは、再登録後に`list_projects`・検索・保存・更新が成功した。
 - 切替後に、Claudeのカスタムコネクタへの対応を本番Workerへdeployした。claude.aiからOAuthで接続し、`list_projects`がproject 5件を返した(設計は`docs/superpowers/specs/2026-12-30-claude-connector-oauth-design.md`)。
-- 未確認: ほかのPCとCodexの再登録、新環境での日次の棚卸しとCron(初回は2026-12-31)。
+- ほかのPCとCodexの再登録は、2026-12-31にユーザーが確かめた。日次の棚卸しとCronの結果は18章にある。
 - 棚卸し用のローカルのコピーは`main`より古いが、棚卸しのscriptに違いはない。
 
 ### 11.5 Cloud Run関連リソースの削除(2026-12-30)
@@ -579,7 +579,7 @@ PR #131で`main`へmergeし、`origin/main`と同じcommit(`739d705`)から`depl
 - deployの直後に一度だけ、古いHTMLが指すJSが404になった。以後の12回はすべて新しいHTMLとassetがそろっていた。
 - 棚卸し用のローカルのコピーを`main`へ更新し、`install.sh --check`が最新と報告した。
 - 使われなくなったrepository variable `CLOUD_RUN_DEPLOY_ENABLED`、stagingのWorker・D1・R2、Firebase Authの承認済みドメインのうちstagingの1件を削除した。
-- 未確認: 更新後の日次の棚卸しとCron(初回は2026-12-31)。
+- 更新後の日次の棚卸しとCronの結果は18章にある。
 
 ## 13. Node版の整理(Phase 6b)
 
@@ -631,7 +631,7 @@ PR #134で`main`へmergeし、`origin/main`と同じcommit(`2aebc1b`)から`depl
 | 棚卸し用のローカルのコピーを`main`へ更新し、`install.sh --check` | 最新と報告 |
 | 通常棚卸しと共有集約の試運転(`DRY_RUN=1`) | 失敗0件 |
 
-- 未確認: 反映後の画面の表示(ユーザーが行う)、更新後の日次の棚卸しとCron(初回は2026-12-31)。
+- 反映後の画面の表示は、2026-12-31にユーザーが確かめた。更新後の日次の棚卸しとCronの結果は18章にある。
 
 ## 14. Googleだけのログインの本番反映(2026-12-31)
 
@@ -644,7 +644,7 @@ PR #134で`main`へmergeし、`origin/main`と同じcommit(`2aebc1b`)から`depl
 | Firebaseの設定の変更前後の差分 | 変えた設定はEmail/Passwordの有効・無効だけ。Google、Blocking Functions、Authorized domainsは変わらない |
 | パスワードでのログインAPI | `PASSWORD_LOGIN_DISABLED`で拒否 |
 
-- 未確認: 反映後の、実在するアカウントでのGoogleログイン(ユーザーが行う)。
+- 反映後の、実在するアカウントでのGoogleログインは、2026-12-31にユーザーが確かめた。
 - 戻すときは、Firebase ConsoleのSign-in methodでEmail/Passwordを有効にし、Workerを前のversionへ戻す。
 
 ## 15. 意味検索の本番反映(2026-12-31)
@@ -685,3 +685,32 @@ PR #148を#149で`main`へmergeし、`origin/main`と同じcommit(`689111b`)か�
 - 認証なしの`GET /api/projects`、`tools/list`、`DELETE /api/projects/:id`は401、別originからの`DELETE`は403だった。
 - 配信中のSPAに、削除の画面が含まれていた。
 - 未確認: 本番でログインして、実際にプロジェクトを削除する操作。
+
+## 17. 画面の作り直しの本番反映(2026-12-31)
+
+15章・16章より前に、2回に分けて反映した。どちらも画面だけの変更で、Workerの処理、D1とDurable Objectsのschema、設定は変えていない。設計は[設計書](superpowers/specs/2026-12-31-cinematic-ui-design.md)にある。
+
+| 確認 | 動きのある構成(#139、#140で`main`へ) | 背景の作り直し(#141、#142で`main`へ) |
+|---|---|---|
+| deployしたcommit | `4ddfd5c` | `44398d9` |
+| 画面のURL | `/sign-in`をPC幅とスマートフォン幅で表示。崩れとエラーなし | 主な画面がすべて200 |
+| 認証なしのAPIとMCP | 401 | 401 |
+| 配信中のfile | 手元のbuildと一致 | 手元のbuildと一致 |
+| ログインのbutton | Googleのログイン画面が開く | 開く。consoleのエラー0件 |
+
+- ログイン後の実データでの表示と、普段の端末での動きの滑らかさは、同日にユーザーが確かめて問題なしとした。
+
+## 18. 日次の棚卸しとCron(2026-12-31・2027-01-01)
+
+| 実行 | 2026-12-31 | 2027-01-01 |
+|---|---|---|
+| 通常棚卸し(01:05 UTC) | 5 projectを読み、反映1件、失敗0件 | 5 projectを読み、反映0件、失敗0件 |
+| 共有集約(続けて実行) | 候補0件、失敗0件 | 候補0件、失敗0件 |
+| Cron(03:17 UTC) | 記録できず、未確認 | `outcome`は`ok`、例外なし |
+
+2027-01-01のCronは、`wrangler tail`で記録した。
+
+- `scheduled: finished`まで進み、CPU時間は18ms、`wallTime`は約5.1秒だった。
+- 期限切れの行を54行消した(OAuthのaccess token 27、rate limit 27)。ほかの表は0行だった。
+- 参照されていない本文のobjectを4件消した。飛ばしたproject(`skipped_projects`)は0件、`failed`は`false`だった。
+- 2026-12-31のCronは、記録用のprocessが実行前に止まっていたため、結果を確かめていない。
