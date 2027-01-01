@@ -493,7 +493,7 @@ CPU時間の最大値は、本文の取り込みが15 ms、本文の一覧が17 
 
 - この作業に使ったPCのClaude Codeは、再登録後に`list_projects`・検索・保存・更新が成功した。
 - 切替後に、Claudeのカスタムコネクタへの対応を本番Workerへdeployした。claude.aiからOAuthで接続し、`list_projects`がproject 5件を返した(設計は`docs/superpowers/specs/2026-12-30-claude-connector-oauth-design.md`)。
-- 未確認: ほかのPCとCodexの再登録、新環境での日次の棚卸しとCron(初回は2026-12-31)。
+- ほかのPCとCodexの再登録は、2026-12-31にユーザーが確かめた。日次の棚卸しとCronの結果は18章にある。
 - 棚卸し用のローカルのコピーは`main`より古いが、棚卸しのscriptに違いはない。
 
 ### 11.5 Cloud Run関連リソースの削除(2026-12-30)
@@ -579,7 +579,7 @@ PR #131で`main`へmergeし、`origin/main`と同じcommit(`739d705`)から`depl
 - deployの直後に一度だけ、古いHTMLが指すJSが404になった。以後の12回はすべて新しいHTMLとassetがそろっていた。
 - 棚卸し用のローカルのコピーを`main`へ更新し、`install.sh --check`が最新と報告した。
 - 使われなくなったrepository variable `CLOUD_RUN_DEPLOY_ENABLED`、stagingのWorker・D1・R2、Firebase Authの承認済みドメインのうちstagingの1件を削除した。
-- 未確認: 更新後の日次の棚卸しとCron(初回は2026-12-31)。
+- 更新後の日次の棚卸しとCronの結果は18章にある。
 
 ## 13. Node版の整理(Phase 6b)
 
@@ -631,7 +631,7 @@ PR #134で`main`へmergeし、`origin/main`と同じcommit(`2aebc1b`)から`depl
 | 棚卸し用のローカルのコピーを`main`へ更新し、`install.sh --check` | 最新と報告 |
 | 通常棚卸しと共有集約の試運転(`DRY_RUN=1`) | 失敗0件 |
 
-- 未確認: 反映後の画面の表示(ユーザーが行う)、更新後の日次の棚卸しとCron(初回は2026-12-31)。
+- 反映後の画面の表示は、2026-12-31にユーザーが確かめた。更新後の日次の棚卸しとCronの結果は18章にある。
 
 ## 14. Googleだけのログインの本番反映(2026-12-31)
 
@@ -644,5 +644,73 @@ PR #134で`main`へmergeし、`origin/main`と同じcommit(`2aebc1b`)から`depl
 | Firebaseの設定の変更前後の差分 | 変えた設定はEmail/Passwordの有効・無効だけ。Google、Blocking Functions、Authorized domainsは変わらない |
 | パスワードでのログインAPI | `PASSWORD_LOGIN_DISABLED`で拒否 |
 
-- 未確認: 反映後の、実在するアカウントでのGoogleログイン(ユーザーが行う)。
+- 反映後の、実在するアカウントでのGoogleログインは、2026-12-31にユーザーが確かめた。
 - 戻すときは、Firebase ConsoleのSign-in methodでEmail/Passwordを有効にし、Workerを前のversionへ戻す。
+
+## 15. 意味検索の本番反映(2026-12-31)
+
+PR #143・#144を#145で`main`へmergeし、`origin/main`と同じcommit(`e75f5c3`)から`deploy.mjs production`で2回deployした。1回目は`semanticSearch: false`、2回目は`true`である。D1の未適用migrationは0件だった。品質の測定は[設計書](superpowers/specs/2026-12-31-semantic-search-design.md)の2.4・2.5節にある。
+
+検索時間は、このprojectで同じ8問(言い換え4、英語2、語の一致2。`type`で絞った)を、実際のMCP接続から検索し、`wrangler tail`の`POST /api/mcp`の`wallTime`で測った。
+
+| 確認 | 無効(1回目) | 有効(2回目) |
+|---|---|---|
+| 画面のURL | 200 | 200(`/sign-in`だけ確認) |
+| 認証なしの読み取りAPIと`initialize` | 401 | 確認していない |
+| `AI` binding | なし | あり |
+| 検索の`wallTime`(中央値 / 最大) | 178ms / 414ms(8件) | 337ms / 611ms(9件。答えのない質問1問を含む) |
+| 検索のWorkerのCPU時間(中央値 / 最大) | 7ms / 23ms | 7ms / 26ms |
+| outcomeとlog | すべて`ok`、失敗のlogなし | すべて`ok`、失敗のlogなし |
+
+- deploy直後の最初の検索は740msだった。上の「有効」には含めていない。
+- 既存の記憶のベクトルは、最初の検索をきっかけに、9回のalarmで約1分で作り終えた。alarmのCPU時間は最大19ms、`wallTime`は最大1.2秒だった。
+- 記憶を更新すると、約5秒後のalarmがベクトルを作り直した。
+- 無効のとき0件だった言い換えの質問で、正解の記憶が見つかった。英語の質問では、無効のとき結果になかった正解が1位になった。
+- **逆に見つからなくなった質問が1問ある。** 日本語の3文字検索なら正解が1位だったが、有効にすると0件になった。使えるベクトルが1件でもあると、意味検索が0件でも3文字検索をしないためである(設計書5.5節)。同日に直した(下の追記)。
+- 有効にしたあとの検索時間の悪化は、中央値で約0.16秒である。`false`に戻す目安の1秒には届かない。
+- 未確認: 翌日のNeuronsの消費(1日10,000に収まること)、ほかのprojectのベクトルの作成(それぞれの最初の検索か書き込みで始まる)、画面の検索。
+- 止めるときは、deploy用の設定の`semanticSearch`を`false`にして、`origin/main`と同じcommitからdeployする。
+
+**追記(同日): 3文字検索の修正。** 意味検索と語の検索がどちらも0件なら3文字検索を試すようにした(#146、設計書2.6節)。#147で`main`へmergeし、commit `ad300b8`から`semanticSearch: true`のままdeployした。
+
+- 上の「見つからなくなった質問」を同じ条件で検索し、正解の記憶が1位で返ることを確かめた。
+- 画面のURL(`/`・`/sign-in`・`/dashboard`)は200、認証なしの読み取りAPIと`initialize`は401、`AI` bindingはありだった。
+- 検索時間とWorkerのlogは、このdeployでは測っていない。
+
+## 16. プロジェクトの削除の本番反映(2026-12-31)
+
+PR #148を#149で`main`へmergeし、`origin/main`と同じcommit(`689111b`)から`deploy.mjs production`でdeployした。D1の未適用migrationは0件だった。設計は[設計書](superpowers/specs/2026-12-31-delete-project-design.md)にある。
+
+- 画面のURL(`/`・`/sign-in`・`/projects`)は200だった。
+- 認証なしの`GET /api/projects`、`tools/list`、`DELETE /api/projects/:id`は401、別originからの`DELETE`は403だった。
+- 配信中のSPAに、削除の画面が含まれていた。
+- 未確認: 本番でログインして、実際にプロジェクトを削除する操作。
+
+## 17. 画面の作り直しの本番反映(2026-12-31)
+
+15章・16章より前に、2回に分けて反映した。どちらも画面だけの変更で、Workerの処理、D1とDurable Objectsのschema、設定は変えていない。設計は[設計書](superpowers/specs/2026-12-31-cinematic-ui-design.md)にある。
+
+| 確認 | 動きのある構成(#139、#140で`main`へ) | 背景の作り直し(#141、#142で`main`へ) |
+|---|---|---|
+| deployしたcommit | `4ddfd5c` | `44398d9` |
+| 画面のURL | `/sign-in`をPC幅とスマートフォン幅で表示。崩れとエラーなし | 主な画面がすべて200 |
+| 認証なしのAPIとMCP | 401 | 401 |
+| 配信中のfile | 手元のbuildと一致 | 手元のbuildと一致 |
+| ログインのbutton | Googleのログイン画面が開く | 開く。consoleのエラー0件 |
+
+- ログイン後の実データでの表示と、普段の端末での動きの滑らかさは、同日にユーザーが確かめて問題なしとした。
+
+## 18. 日次の棚卸しとCron(2026-12-31・2027-01-01)
+
+| 実行 | 2026-12-31 | 2027-01-01 |
+|---|---|---|
+| 通常棚卸し(01:05 UTC) | 5 projectを読み、反映1件、失敗0件 | 5 projectを読み、反映0件、失敗0件 |
+| 共有集約(続けて実行) | 候補0件、失敗0件 | 候補0件、失敗0件 |
+| Cron(03:17 UTC) | 記録できず、未確認 | `outcome`は`ok`、例外なし |
+
+2027-01-01のCronは、`wrangler tail`で記録した。
+
+- `scheduled: finished`まで進み、CPU時間は18ms、`wallTime`は約5.1秒だった。
+- 期限切れの行を54行消した(OAuthのaccess token 27、rate limit 27)。ほかの表は0行だった。
+- 参照されていない本文のobjectを4件消した。飛ばしたproject(`skipped_projects`)は0件、`failed`は`false`だった。
+- 2026-12-31のCronは、記録用のprocessが実行前に止まっていたため、結果を確かめていない。
